@@ -28,12 +28,24 @@ for s in g1/train/train.ntks g1b/train/train.ntks r1/train/train.ntks r1/train/c
   step "exclude-$(echo "$s" | tr '/' '-')" sh -c "\"$ev\" exclude --protocol r1 < \"$data/$s\""
 done
 step seal "$ev" seal --protocol r1
+
+score() { # role label run: scores a run once its training has finished
+  [ -f "$out/score-$1-$3.json" ] && return
+  # A run is final once training wrote its summary; an intermediate
+  # checkpoint would use up one of the role's fixed slots.
+  if ! ls "$data/$4/runs/$3"/summary-*.json > /dev/null 2>&1; then
+    echo "r1-evaluate: $4/$3 has not finished training; rerun when it has" >&2
+    exit 2
+  fi
+  step "score-$1-$3" sh -c "\"$ev\" score --protocol r1 --role $1 --label $2 < \"$data/$4/runs/$3/checkpoint.safetensors\""
+}
+
 for role in g1 g1b r1; do
   for seed in seed1 seed2 seed3; do
-    step "score-$role-$seed" sh -c "\"$ev\" score --protocol r1 --role $role --label $role-$seed < \"$data/$role/runs/$seed/checkpoint.safetensors\""
+    score "$role" "$role-$seed" "$seed" "$role"
   done
 done
-step score-r1_control-control1 sh -c "\"$ev\" score --protocol r1 --role r1_control --label r1-control1 < \"$data/r1/runs/control1/checkpoint.safetensors\""
+score r1_control r1-control1 control1 r1
 step decision "$ev" decide --protocol r1
 "$ev" log --protocol r1 > "$out/log.jsonl"
 "$ev" public-key > "$out/allowed_signers"
