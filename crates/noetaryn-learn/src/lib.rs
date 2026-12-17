@@ -7,6 +7,7 @@
 //! * [`train`]: deterministic data-parallel AdamW trainer and checkpoints.
 //! * [`eval`], [`ngram`], [`stats`]: one evaluation path for candidate and
 //!   baselines, Witten-Bell n-gram baseline, Wilson intervals.
+//! * [`verdict`]: the pre-registered decision rules, applied mechanically.
 
 pub mod dataset;
 pub mod eval;
@@ -19,6 +20,7 @@ pub mod stats;
 pub mod synth;
 pub mod tokenizer;
 pub mod train;
+pub mod verdict;
 
 /// Target features this binary was compiled for (they change floating-point
 /// rounding, so results are reproducible per build configuration).
