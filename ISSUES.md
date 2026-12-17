@@ -18,6 +18,5 @@ Open after G0-D:
 Open after G1 (EXPERIMENTS.md E002):
 - Multi-digit addition is not learned (H3 rejected). A new registered protocol should test reversed-digit answers, a larger reasoning share and a larger model trained with the GPU's free memory.
 - The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
-- System-wide cuBLAS: the owner installs `libcublas-13-1` (`sudo apt install libcublas-13-1`, which needs the owner's password). Until then the CUDA libraries are found through `LD_LIBRARY_PATH`.
 - Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/ACCELERATION.md, next steps).
 - Independent evaluator, evaluator database role and exam custody are still needed for G2.

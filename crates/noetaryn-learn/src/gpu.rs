@@ -267,7 +267,7 @@ pub fn libraries_present() -> Result<(), GpuError> {
         Ok(())
     } else {
         Err(GpuError(format!(
-            "CUDA libraries not found: {} (see docs/ACCELERATION.md; their directory must be on LD_LIBRARY_PATH)",
+            "CUDA libraries not found: {} (install the CUDA 13.1 NVRTC and cuBLAS packages; see docs/ACCELERATION.md)",
             missing.join(", ")
         )))
     }

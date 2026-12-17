@@ -29,6 +29,19 @@ threads_arg=""
 umask 077
 mkdir -p "$runs"
 
+# The commit the runs are trained with, recorded when the protocol first
+# starts; tools/g1_publish.sh puts it in the lineage. Starting needs a tree
+# without uncommitted changes to tracked files, and the binary must be built
+# from that commit.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+if [ ! -f "$runs/source-revision" ]; then
+  if [ -n "$(git -C "$repo" status --porcelain --untracked-files=no)" ]; then
+    echo "$name: commit the source before starting the protocol" >&2
+    exit 1
+  fi
+  git -C "$repo" rev-parse HEAD > "$runs/source-revision"
+fi
+
 train() { # name seed [--control]
   out=$runs/$1
   if [ -f "$out/summary-$steps.json" ]; then

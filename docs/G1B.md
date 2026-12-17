@@ -40,4 +40,4 @@ These are the G1 rules (docs/G1.md), applied mechanically by `noetaryn-learn ver
 As G1: private raw reports, data and checkpoints (ADR-017); public protocol, code, aggregated metrics with intervals, resource use, failures and limitations; lineage in the catalog (`tools/g1_publish.sh PRIVATE_ROOT g1b g1b-prereg-1`). The evaluation is candidate-side.
 
 ## Amendments
-None yet.
+1. 2026-12-17, before any exam scoring. The first execution started with NVIDIA's cuBLAS 12.8.4 release found through `LD_LIBRARY_PATH`. At step 1,200 of seed 1 the owner installed the system cuBLAS 13.2.1 package. The run was stopped and kept privately as aborted, `gpu-check` passed on cuBLAS 13.2.1 (docs/ACCELERATION.md), and the protocol restarted from step 0 on cuBLAS 13.2.1. No hypothesis, model, data or decision rule changed.

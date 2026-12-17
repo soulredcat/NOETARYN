@@ -20,31 +20,30 @@ Owner directive: maximize the hardware for speed and capability, never ship temp
 
 | Check | Result |
 |---|---|
-| Batch-gradient relative L2 error vs oracle (batch 32) | 1.5e-6 (worst tensor 1.9e-6) |
-| Batch NLL relative difference | 4.1e-9 |
-| Parameters after 20 AdamW steps, relative L2 difference | 6.7e-7 |
+| Batch-gradient relative L2 error vs oracle (batch 32) | 1.5e-6 (worst tensor 1.8e-6) |
+| Batch NLL relative difference | 4.4e-9 |
+| Parameters after 20 AdamW steps, relative L2 difference | 7.3e-7 |
 | Repeated gradient on identical input | bitwise identical |
 | Resume from checkpoint vs uninterrupted run (unit test) | bitwise identical |
 
-**Throughput and memory** (cuBLAS 12.8.4)
+**Throughput and memory** (cuBLAS 13.2.1)
 
 | Batch (sequences of 128) | Training tokens/s | Step time | Engine device memory |
 |---|---|---|---|
-| 32 | 582,000 | 7.0 ms | 0.24 GB |
-| 64 | 636,000 | 12.9 ms | 0.47 GB |
-| 128 | 546,000 | 30.0 ms | 0.92 GB |
-| 256 | 582,000 | 56.3 ms | 1.82 GB |
-| 512 | 575,000 | 113.9 ms | 3.62 GB |
+| 32 | 584,000 | 7.0 ms | 0.24 GB |
+| 64 | 644,000 | 12.7 ms | 0.47 GB |
+| 128 | 662,000 | 24.8 ms | 0.92 GB |
+| 256 | 681,000 | 48.1 ms | 1.82 GB |
+| 512 | 592,000 | 110.7 ms | 3.62 GB |
 
+- With cuBLAS 12.8.4, used before the system package was installed and for G1, the same sweep measured 546,000–636,000 tokens/s and the validation agreed to the same tolerances.
 - The removed CPU trainer reached 22,900 tokens/s on the same comparison (all CPU threads, generic build) and 30,500 tokens/s in the native build used for the first G1 runs.
 - Batch 1,024 did not fit in the device memory that was free at the time.
 - Throughput is flat from batch 32 to 512. At this model size the step is bound by memory traffic: the materialized T×T attention matrices and separate elementwise kernels dominate. Raw GEMM throughput is not the limit.
 
 ## Requirements to run
-- CUDA driver, NVRTC and cuBLAS, with their directories on `LD_LIBRARY_PATH`.
-- NVRTC 13.1 is installed in the CUDA 13.1 toolkit directory.
-- The system-wide cuBLAS package `libcublas-13-1` is installed by the owner (`sudo apt install libcublas-13-1`, which needs the owner's password).
-- Until that package is installed, the validation above and G1 ran with NVIDIA's cuBLAS 12.8.4 release already present on the machine. The code is the same for both versions; only the library search path differs.
+- CUDA driver, NVRTC 13.1 and cuBLAS 13 (package `libcublas-13-1`, cuBLAS 13.2.1), all registered with the system loader. No environment variables are needed.
+- G1 (EXPERIMENTS.md E002) ran before the system cuBLAS was installed, with NVIDIA's cuBLAS 12.8.4 release found through `LD_LIBRARY_PATH`. The code is the same for both versions, and every run records `cublas_version`.
 - Without the libraries, training stops at start-up with a message naming the missing library.
 
 ## Next steps

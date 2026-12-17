@@ -19,7 +19,8 @@ cas=$priv/data/private/cas
 g1=$priv/data/private/$name
 exam=$priv/restricted/$name/exam
 runs=$g1/runs
-rev=$(git -C "$repo" rev-parse HEAD)
+[ -f "$runs/source-revision" ] || { echo "$runs/source-revision missing (written by tools/g1_protocol.sh)" >&2; exit 1; }
+rev=$(cat "$runs/source-revision")
 cd "$priv"
 
 field() { python3 -I -c 'import json,sys; v=json.load(sys.stdin)
