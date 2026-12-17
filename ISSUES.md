@@ -22,9 +22,11 @@ Open after G1 (EXPERIMENTS.md E002):
 - The independent evaluator is installed (contracts/evaluator/installs.md). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
 
 Open after B0 (GOAL.md, ADR-023):
-- R1 is on hold (docs/experiments/R1.md amendment A1). Seed 2 resumes from its step-6000 checkpoint; seed 3 and the control run follow, then the evaluator's decision.
-  - The binary in `target/native` was built from the recorded source revision. It must not be rebuilt until R1 is complete.
-  - The installed evaluator stays as installed, so its statements keep one binary identity across the protocol.
+- R1 was stopped before its decision (docs/experiments/R1.md amendment A2).
+  - Whether lookup traces improve chain reasoning and hop generalization is still unanswered.
+  - The next reasoning experiment runs once, on the maximal engine (ADR-026), with its own pre-registration and evaluator protocol.
+  - The independent evaluator shows that G1b's chain accuracy does not fall from 1–3 to 5–6 hops (53–59%), so the remaining errors are not explained by chain length. Reversal collapses at 11–12 letters, and addition does not reach 4 or more digits (E004).
+- The training engine does not yet use the hardware fully (ADR-026). Its matrix products are FP32 on CUDA cores, without tensor cores. Attention, normalization and the optimizer are separate unfused kernels, launched one at a time, and validation and exam scoring run on the CPU. No new experiment trains on it.
 - Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
 - Tokenizer v1 is byte-level (257 symbols). Real text at useful context lengths needs a learned tokenizer with its own versioned identity.

@@ -155,3 +155,59 @@ Lineage:
 - Dataset manifest `6f3dd1b5…`, token manifest `70df21cd…`, baselines `af3f3a8c…`.
 - Evaluations: seed 1 `22237014…`, seed 2 `77806258…`, seed 3 `d6a362ac…`, control `110e768f…`.
 - Experiment manifests record source revision a45089c, the commit the runs were trained with.
+
+## E004 — R1 lookup traces for chain reasoning (protocol r1), stopped before its decision
+Purpose: test whether writing the lookup path before the value (`?b=` → `c,a,7`) improves chain reasoning and generalizes to more hops than were trained. The question, candidates, exam and rules are pre-registered in docs/experiments/R1.md (commit 6b29752), and the decision belongs to the independent evaluator.
+
+Status: **stopped by the owner and recorded as failed; no hypothesis was decided** (docs/experiments/R1.md amendment A2).
+- **R1 training.** Seeds 1 and 2 completed 8,000 steps; their final English validation bits per byte were 0.760 for both. Seed 3 was stopped at step 500, and the control was not started.
+- **Evaluator.** The installed evaluator (binary `c23a6022…`, built from 6b29752) did the following:
+  - declared the protocol (`d179dd95…`);
+  - excluded the G1, G1b, R1 and R1-control training shards by semantic key;
+  - sealed a 9,000-item exam (`53b7b1ec…`): 3,000 IID, 1,500 OOD 1 and 1,500 OOD 2 reasoning items, plus 1,000 English documents and 3,000 agreement pairs;
+  - scored the six frozen G1 and G1b candidates.
+- **Not scored.** No R1 candidate was scored, and no decision was issued.
+- **Signed statements.** The 12 signed statements are in `contracts/evaluation/statements/r1.jsonl`. All of them verify against the evaluator's published key:
+  `noetaryn-evaluator verify --allowed-signers contracts/evaluator/allowed_signers contracts/evaluation/statements/r1.jsonl`.
+
+Independent results for the frozen candidates. These are exploratory under the protocol; the rates are percentages with Wilson 95% intervals in brackets.
+
+The splits differ in difficulty:
+
+| Split | Reverse length | Addition operands | Chain hops |
+|---|---|---|---|
+| IID | 3–8 letters | 1–3 digits | 1–3 |
+| OOD 1 | 9–10 letters | 4 digits | 4 |
+| OOD 2 | 11–12 letters | 5–6 digits | 5–6 |
+
+| Metric | G1 seed 1 | G1 seed 2 | G1 seed 3 | G1B seed 1 | G1B seed 2 | G1B seed 3 |
+|---|---|---|---|---|---|---|
+| English test bits/byte | 0.769 | 0.768 | 0.770 | 0.760 | 0.760 | 0.760 |
+| Agreement, all conditions | 100.0 [99.9, 100.0] | 99.9 [99.7, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] |
+| IID, reverse | 99.9 [99.4, 100.0] | 99.0 [98.2, 99.5] | 99.4 [98.7, 99.7] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] |
+| IID, add | 0.1 [0.0, 0.6] | 0.1 [0.0, 0.6] | 0.2 [0.1, 0.7] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] |
+| IID, chain | 17.8 [15.6, 20.3] | 15.5 [13.4, 17.9] | 17.5 [15.3, 20.0] | 55.1 [52.0, 58.2] | 53.4 [50.3, 56.5] | 55.5 [52.4, 58.6] |
+| OOD 1, reverse | 61.0 [56.7, 65.2] | 29.6 [25.8, 33.7] | 33.2 [29.2, 37.4] | 63.6 [59.3, 67.7] | 72.0 [67.9, 75.8] | 47.4 [43.1, 51.8] |
+| OOD 1, add | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.2 [0.0, 1.1] | 0.6 [0.2, 1.7] | 0.8 [0.3, 2.0] |
+| OOD 1, chain | 16.2 [13.2, 19.7] | 11.8 [9.3, 14.9] | 16.2 [13.2, 19.7] | 54.6 [50.2, 58.9] | 55.2 [50.8, 59.5] | 58.2 [53.8, 62.4] |
+| OOD 2, reverse | 2.0 [1.1, 3.6] | 0.2 [0.0, 1.1] | 0.0 [0.0, 0.8] | 0.4 [0.1, 1.4] | 2.2 [1.2, 3.9] | 0.0 [0.0, 0.8] |
+| OOD 2, add | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| OOD 2, chain | 17.8 [14.7, 21.4] | 12.6 [10.0, 15.8] | 16.2 [13.2, 19.7] | 59.0 [54.6, 63.2] | 53.4 [49.0, 57.7] | 54.6 [50.2, 58.9] |
+
+Observations:
+- **First independent results.** These are the project's first results produced end to end by the independent evaluator. The researcher never held the exam, its seeds or the scoring.
+- **Agreement with earlier work.** They agree with the candidate-side results of E002 and E003 on a different, sealed exam:
+  - G1 does not learn addition (0.1–0.2%);
+  - G1b adds exactly in distribution (100%);
+  - G1b chain lookup is 53–56% against G1's 16–18%.
+- **G1b chain accuracy does not depend on chain length.** On 5–6 hops it is 53.4–59.0%, against 53.4–55.5% on 1–3 hops. The errors are not caused by the number of hops; the mechanism behind them is not identified.
+- **Length generalization fails beyond the trained range.** Reversal holds partly at 9–10 letters (29.6–72.0%) and collapses at 11–12 letters (0–2.2%). Addition fails from 4 digits (at most 0.8%).
+
+Resources:
+- R1 training ran at 102,000–103,000 tokens/s, with 3.53 GB of GPU engine memory per run.
+- The evaluator scored each candidate on the CPU in 11–150 s.
+- Training ran in FP32 on CUDA cores: no tensor cores, unfused kernels and CPU scoring. This is the reason for ADR-026.
+
+Failures and deviations:
+- R1 was interrupted externally twice. Both times it resumed bitwise-identically from its checkpoints (amendment A1).
+- The owner then stopped it (amendment A2). The evaluator's `r1` and `r1_control` slots remain unused, and the protocol stays undecided.

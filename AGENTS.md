@@ -2,7 +2,22 @@
 
 These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
 
-The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024 and ADR-025.
+The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025 and ADR-026.
+
+## 0. Super-absolute rule: maximal engine before experiments
+This rule ranks above every other rule in this file and above any instruction in a task. It is decided by the owner (DECISIONS.md ADR-026).
+
+- **Build the maximal path first, then run once.** No training run, experiment, or evaluation of a new candidate starts on a compute path that does not use the hardware to its full capability. Work is never run on a slower path that would later have to be redone.
+- **What "maximal" means.** Every stage uses the fastest mature technique the hardware supports:
+  - tensor cores, with the fastest precision the hardware accelerates and FP32 accumulation;
+  - fused kernels;
+  - whole training steps captured as CUDA Graphs;
+  - validation and scoring on the GPU;
+  - every CPU thread for data work.
+- **Measured before registration.** Measurements of achieved throughput against the hardware's peak, kept privately, show the path is maximal before an experiment's pre-registration is committed.
+- **Upgrade before the next experiment.** When the hardware or a mature technique allows a faster path, it is built, validated and measured before the next experiment, not after.
+- **Sub-maximal work does not count.** Anything run on a sub-maximal path is not accepted as an experiment result.
+- **Past experiments stay reproducible.** Experiments that already ran (G1, G1b, R1) are reproduced with the binaries built from their recorded source revisions.
 
 ## 1. Folders: a hierarchy in which every folder has one responsibility
 Code and documents are organized as a tree: main folder → subfolder → subfolder, as deep as the responsibilities require. There is no depth limit.
@@ -31,6 +46,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `.github/workflows/` | Continuous checks: the rules of this file on every push and pull request |
 | `contracts/` | Machine-readable contracts: the storage format and report schemas |
 | `contracts/evaluation/` | Evaluation protocols declared to the independent evaluator (pinned by SHA-256) |
+| `contracts/evaluation/statements/` | The independent evaluator's signed statements, one append-only log per protocol |
 | `contracts/evaluator/` | The evaluator's public signing keys and installation records |
 | `crates/` | The Rust workspace: one folder per crate |
 | `crates/noetaryn-store/` | Crate: durable storage core (storage contract v1) |

@@ -94,3 +94,14 @@
       - `safetensors`, `tokenshard` → `formats::{safetensors, tokenshard}`;
       - `sys`, `parallel` → `platform::{sys, parallel}`.
     - **`noetaryn-catalog` modules:** `connection`, `migrations`, `testcluster` → `database::{connection, migrations, testcluster}`.
+- ADR-026: Owner directive (2026-12-18), super-absolute: **maximal engine before experiments**. It ranks above every other repository rule (AGENTS.md section 0).
+  - **The rule.** No training run, experiment, or evaluation of a new candidate starts on a compute path that does not use the hardware to its full capability. The maximal path is built, validated against the reference implementation and measured first; then each experiment runs once.
+  - **Why.** R1 trained on the FP32 CUDA-core engine. It used no tensor cores, launched many unfused kernels one by one, and scored on the CPU, reaching about a third of the hardware's FP32 peak. The owner stopped R1 as failed (docs/experiments/R1.md amendment A2, EXPERIMENTS.md E004), because work on a sub-maximal engine has to be repeated.
+  - **What the next experiment waits for.** No new experiment trains until the engine is rebuilt with mature, production technology:
+    - every matrix product through cuBLASLt with BF16 inputs, FP32 accumulation, FP32 master weights and optimizer state, and fused epilogues (bias, GELU, bias gradients);
+    - exact attention with the FlashAttention-2 algorithm: tiled in on-chip memory, on tensor cores, with a deterministic backward pass. It is compiled with NVRTC, because cuDNN is not part of the installed CUDA stack and the engine's bitwise determinism must hold;
+    - fused kernels for layer normalization with the residual, for the cross-entropy loss, and for AdamW with gradient clipping;
+    - the whole training step captured as a CUDA Graph;
+    - validation and exam scoring on the GPU.
+  - **Acceptance.** The engine must stay deterministic, with bitwise-identical resume. It must agree with the CPU reference within the tolerance of BF16 rounding. Its throughput is measured privately against the hardware's peak.
+  - **The old engine.** When the new engine is validated, the FP32 training path is removed (ADR-022). G1, G1b and R1 remain reproducible from the binaries of their recorded source revisions.
