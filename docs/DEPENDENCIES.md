@@ -2,13 +2,14 @@
 
 Generated offline from `cargo metadata` over the exact versions pinned in `Cargo.lock`. Every crate was resolved from the local Cargo cache; nothing was downloaded. Regenerate after any `Cargo.lock` change and review new licenses before merging.
 
-Total third-party packages: 87. All licenses are permissive (MIT, Apache-2.0, BSD-style, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
+Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
 
 ## Direct dependencies
 
 | Crate | Version | License | Purpose |
 |---|---|---|---|
 | clap | 4.6.9 | MIT OR Apache-2.0 | command-line parsing |
+| cudarc | 0.19.10 | MIT OR Apache-2.0 | CUDA driver, NVRTC and cuBLAS bindings (libraries loaded at run time) |
 | libc | 0.2.191 | MIT OR Apache-2.0 | renameat2, flock, posix_fadvise, getrusage |
 | serde | 1.0.230 | MIT OR Apache-2.0 | serialization framework |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON parsing and output |
@@ -44,6 +45,7 @@ Total third-party packages: 87. All licenses are permissive (MIT, Apache-2.0, BS
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT |
+| cudarc | 0.19.10 | MIT OR Apache-2.0 |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | fallible-iterator | 0.2.0 | MIT/Apache-2.0 |
@@ -60,6 +62,7 @@ Total third-party packages: 87. All licenses are permissive (MIT, Apache-2.0, BS
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
+| libloading | 0.9.0 | ISC |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |

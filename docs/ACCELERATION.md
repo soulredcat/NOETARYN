@@ -1,20 +1,56 @@
-# Accelerator backend plan
+# GPU training backend
 
-Owner directive: use the available hardware to the maximum (ADR-016, ADR-019). G1 runs on the CPU reference backend (all cores, deterministic, about 30,000 training tokens per second for the 0.84M-parameter model). The development machine also has a GPU that is mostly idle. Larger models need it, so the next engineering step is an accelerator backend for the same model and trainer. Machine specifications stay private (ADR-020).
+Owner directive: maximize the hardware for speed and capability, never ship temporary code, and delete a slower path once a faster one is validated (ADR-016, ADR-019, ADR-022). `noetaryn-learn` trains on the GPU only. The CPU training backend was removed after the GPU backend passed validation and measured about 25 times faster. Machine specifications stay private (ADR-020).
 
-## Requirements
-1. **Same model, same results contract.** The GPU backend implements the existing `noetaryn-learn` model (embedding, pre-LayerNorm attention and MLP blocks, tied output head) and the AdamW step. It passes the same finite-difference gradient check. On identical inputs its loss and gradients agree with the CPU reference within a documented tolerance (relative error ≤ 1e-4 in f32). A run records which backend produced it.
-2. **Deterministic.** No floating-point atomics in reductions: every reduction has a fixed order, so a seed, configuration and build reproduce bit-identical parameters, the same property the CPU trainer has.
-3. **Mature components.** The `cudarc` crate (already in the local cargo cache) provides safe Rust bindings to the CUDA driver, NVRTC runtime compilation and cuBLAS. Dense matrix products go through cuBLAS GEMM, with a deterministic algorithm and no tensor-core reduced precision until its accuracy is measured. Elementwise, softmax, LayerNorm, attention and optimizer kernels are small CUDA C kernels compiled at start-up with NVRTC.
-4. **Shares the GPU politely.** Other programs use the same GPU. The backend reserves a configured memory budget, fails cleanly on out-of-memory instead of degrading other workloads, and reports allocated and peak device memory.
-5. **Measured, not assumed.** Report tokens/s, step-time p50/p95, host-to-device transfer time, device memory and CPU utilization against the CPU backend on the same configuration. Keep the faster backend as the default only when it wins on these measurements.
+## Design (`crates/noetaryn-learn/src/gpu.rs`)
+- **Same model and optimizer.** Embedding, pre-LayerNorm attention and MLP blocks, tied output head, cross-entropy and AdamW with global-norm clipping, all computed for the whole batch on the device. Parameters, gradients, AdamW moments and every saved activation stay resident on the GPU. The host transfers only the token windows in and the per-token losses and gradient-norm partials out. It reads parameters back only for validation scoring and checkpoints.
+- **Mature components.** `cudarc` 0.19 provides the CUDA driver, NVRTC and cuBLAS bindings. The libraries are loaded at run time. Dense products, including the batched per-head attention products, are cuBLAS strided-batched SGEMM in the default math mode: FP32 without TF32 conversion. The 18 remaining kernels (LayerNorm, softmax, GELU, head split and merge, cross-entropy, embedding gradients, AdamW) are CUDA C compiled for the device's compute capability at start-up.
+- **Deterministic.** One stream, no floating-point atomics, and every reduction in a fixed order:
+  - power-of-two block trees inside rows;
+  - ordered partial sums across row chunks;
+  - a host-built, position-ordered token index for the embedding gradient (O(N·d), independent of vocabulary size);
+  - f64 partials for the gradient norm.
 
-## Prerequisite
-The CUDA runtime compiler (NVRTC) is installed. The cuBLAS library is not installed system-wide. The owner installs the distribution package `libcublas-13-1` (`sudo apt install libcublas-13-1`, which needs the owner's password). The backend loads it dynamically and refuses to start without it, with a clear message.
+  Two runs on the same device, driver and library versions are bitwise identical, including across checkpoint resume. Each run records `backend` and `cublas_version`.
+- **Verified against an oracle.** `src/reference.rs` holds the sequential CPU implementation of the gradient (the hand-derived backward pass, itself checked against finite differences) and of AdamW. It is used only by the tests and by `noetaryn-learn gpu-check`.
 
-## Order of work
-1. Device buffers, NVRTC kernel compilation and a cuBLAS handle; forward pass only, compared with the CPU reference.
-2. Backward pass and AdamW on device; gradient check; bitwise determinism test across two runs.
-3. Throughput and memory measurement against the CPU backend; adopt the winner per configuration.
-4. Mixed precision (bf16 storage with f32 accumulation) only after measuring its effect on G1 metrics.
-5. Multi-GPU data parallelism only when more than one device is allocated and measured scaling justifies it (docs/HARDWARE.md).
+## Validation and measurements (`gpu-check`, registered G1 model, 842,624 parameters)
+
+**Correctness and determinism**
+
+| Check | Result |
+|---|---|
+| Batch-gradient relative L2 error vs oracle (batch 32) | 1.5e-6 (worst tensor 1.9e-6) |
+| Batch NLL relative difference | 4.1e-9 |
+| Parameters after 20 AdamW steps, relative L2 difference | 6.7e-7 |
+| Repeated gradient on identical input | bitwise identical |
+| Resume from checkpoint vs uninterrupted run (unit test) | bitwise identical |
+
+**Throughput and memory** (cuBLAS 12.8.4)
+
+| Batch (sequences of 128) | Training tokens/s | Step time | Engine device memory |
+|---|---|---|---|
+| 32 | 582,000 | 7.0 ms | 0.24 GB |
+| 64 | 636,000 | 12.9 ms | 0.47 GB |
+| 128 | 546,000 | 30.0 ms | 0.92 GB |
+| 256 | 582,000 | 56.3 ms | 1.82 GB |
+| 512 | 575,000 | 113.9 ms | 3.62 GB |
+
+- The removed CPU trainer reached 22,900 tokens/s on the same comparison (all CPU threads, generic build) and 30,500 tokens/s in the native build used for the first G1 runs.
+- Batch 1,024 did not fit in the device memory that was free at the time.
+- Throughput is flat from batch 32 to 512. At this model size the step is bound by memory traffic: the materialized T×T attention matrices and separate elementwise kernels dominate. Raw GEMM throughput is not the limit.
+
+## Requirements to run
+- CUDA driver, NVRTC and cuBLAS, with their directories on `LD_LIBRARY_PATH`.
+- NVRTC 13.1 is installed in the CUDA 13.1 toolkit directory.
+- The system-wide cuBLAS package `libcublas-13-1` is installed by the owner (`sudo apt install libcublas-13-1`, which needs the owner's password).
+- Until that package is installed, the validation above and G1 ran with NVIDIA's cuBLAS 12.8.4 release already present on the machine. The code is the same for both versions; only the library search path differs.
+- Without the libraries, training stops at start-up with a message naming the missing library.
+
+## Next steps
+The aim of each step is more throughput or capability. Each is validated against the oracle and measured before it replaces the path it supersedes.
+1. **Fused attention.** A flash-style kernel that keeps scores in on-chip memory, never materializing the T×T matrices. Removes the dominant memory traffic and lets context length grow.
+2. **Epilogue fusion.** Bias, GELU and residual additions are applied in the GEMM epilogue (cuBLASLt), and LayerNorm is fused with the residual. This cuts kernel count and memory passes.
+3. **Tensor-core precision.** BF16 operands with FP32 accumulation and FP32 master weights. Adopted after its effect on the G1 metrics is measured against the FP32 path.
+4. **GPU evaluation.** A batched forward-only and greedy-decoding scorer on the device, replacing the CPU scorer used for validation and exams once it agrees with it.
+5. **Multiple GPUs.** Data-parallel and then tensor-parallel training with deterministic collective order (NCCL), when more than one device is available.

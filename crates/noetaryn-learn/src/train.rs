@@ -1,13 +1,11 @@
-//! Deterministic data-parallel training with AdamW.
+//! Deterministic AdamW training loop and resumable checkpoints.
 //!
-//! Each step samples `batch_sequences` windows from the packed token stream.
-//! The batch is split into a fixed number of gradient groups; every group
-//! accumulates its sequences in order into its own buffer, groups are summed
-//! in group order, and every parameter-space pass works on fixed-size chunks
-//! whose partial results are combined in chunk order. The result is bitwise
-//! reproducible for a given seed, configuration and build, whatever the
-//! thread count. Checkpoints carry parameters, optimizer moments, step and
-//! the data-sampler state, so a resumed run continues the same trajectory.
+//! Each step samples `batch_sequences` windows from the packed token stream
+//! on the host (so the data order depends only on the seed) and hands them to
+//! a [`Stepper`], the compute backend: the CUDA backend ([`crate::gpu`]) for
+//! training, [`crate::reference`] for verification. Checkpoints carry
+//! parameters, optimizer moments, step and the data-sampler state, so a
+//! resumed run continues the same trajectory bit for bit on the same backend.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,11 +17,9 @@ use noetaryn_store::safetensors::{self, Dtype, Safetensors, TensorRef};
 use serde::{Deserialize, Serialize};
 
 use crate::eval::{language, LanguageMetrics, ModelScorer};
-use crate::model::{forward_backward, Layout, ModelConfig, Workspace};
-use crate::parallel::par_each;
+use crate::model::{Layout, ModelConfig};
 use crate::rng::Rng;
 
-const CHUNK: usize = 1 << 15;
 pub const CHECKPOINT_FORMAT: &str = "noetaryn.g1-checkpoint";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -32,7 +28,6 @@ pub struct TrainConfig {
     pub seed: u64,
     pub steps: u64,
     pub batch_sequences: usize,
-    pub grad_groups: usize,
     pub lr: f32,
     pub min_lr: f32,
     pub warmup_steps: u64,
@@ -49,8 +44,8 @@ pub struct TrainConfig {
 impl TrainConfig {
     pub fn validate(&self) -> Result<(), String> {
         self.model.validate()?;
-        if self.grad_groups == 0 || self.batch_sequences % self.grad_groups != 0 {
-            return Err(format!("batch {} must be a positive multiple of grad_groups {}", self.batch_sequences, self.grad_groups));
+        if self.batch_sequences == 0 {
+            return Err("batch must be positive".into());
         }
         if self.steps == 0 || self.lr <= 0.0 || self.min_lr < 0.0 || self.min_lr > self.lr {
             return Err("steps must be positive and 0 <= min_lr <= lr".into());
@@ -95,7 +90,7 @@ impl TokenStream {
         self.tokens.is_empty()
     }
 
-    fn window(&self, start: usize, len: usize, out: &mut Vec<u32>) {
+    pub fn window(&self, start: usize, len: usize, out: &mut Vec<u32>) {
         out.clear();
         out.extend(self.tokens[start..start + len].iter().map(|&t| u32::from(t)));
     }
@@ -155,19 +150,34 @@ pub struct TrainSummary {
     pub tokens_per_second: f64,
     pub approx_train_flops: f64,
     pub threads: usize,
+    /// Training backend; absent in summaries written before it was recorded
+    /// (those runs used the CPU reference).
+    #[serde(default)]
+    pub backend: String,
     pub final_train_loss: f64,
     pub final_valid: Option<LanguageMetrics>,
 }
 
-/// Every parameter's weight-decay factor (1 for matrices and embeddings).
-fn decay_mask(layout: &Layout) -> Vec<f32> {
-    let mut mask = vec![0f32; layout.total];
-    for t in layout.tensors.iter().filter(|t| t.decay) {
-        mask[t.offset..t.offset + t.len()].fill(1.0);
-    }
-    mask
+/// One optimizer step: the batch gradient of the mean next-token NLL,
+/// global-norm clipping and a decoupled-weight-decay AdamW update. A backend
+/// may keep parameters and moments elsewhere (device memory) between
+/// [`Stepper::sync`] calls.
+pub trait Stepper {
+    /// `windows` holds `batch_sequences` windows of `ctx + 1` tokens. Uses
+    /// `state.step` for bias correction and `lr` as the step's learning rate;
+    /// does not advance `state.step`. Returns the summed NLL (nats) and the
+    /// pre-clip gradient norm.
+    fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)>;
+    /// Makes `state.params`, `state.m` and `state.v` current.
+    fn sync(&mut self, state: &mut TrainState) -> io::Result<()>;
+    /// Short backend description recorded in the run summary.
+    fn backend(&self) -> String;
 }
 
+/// Runs steps until `min(stop_at, cfg.steps)`. Batches are sampled on the
+/// host from `state.sampler`, so the data order is the same on every
+/// backend; validation (scored on `threads` CPU threads) and checkpoints
+/// first [`Stepper::sync`] the state.
 #[allow(clippy::too_many_arguments)]
 pub fn train(
     cfg: &TrainConfig,
@@ -175,6 +185,7 @@ pub fn train(
     stream: &TokenStream,
     valid_docs: &[String],
     state: &mut TrainState,
+    stepper: &mut dyn Stepper,
     threads: usize,
     stop_at: u64,
     checkpoint_path: Option<&Path>,
@@ -185,13 +196,7 @@ pub fn train(
     if stream.len() <= span {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "token stream shorter than one window"));
     }
-    let groups = cfg.grad_groups;
-    let per_group = cfg.batch_sequences / groups;
     let total = layout.total;
-    let mask = decay_mask(layout);
-    let mut grads: Vec<Vec<f32>> = (0..groups).map(|_| vec![0f32; total]).collect();
-    let mut workspaces: Vec<Workspace> = (0..groups).map(|_| Workspace::new(&cfg.model)).collect();
-    let loss_scale = 1.0 / (cfg.batch_sequences * cfg.model.ctx) as f32;
     let tokens_per_step = (cfg.batch_sequences * cfg.model.ctx) as u64;
     let start_step = state.step;
     let started = Instant::now();
@@ -199,64 +204,18 @@ pub fn train(
     let mut window_tokens = 0u64;
     let mut last_loss = f64::NAN;
     let mut final_valid = None;
+    let mut windows = Vec::with_capacity(cfg.batch_sequences * span);
+    let mut window = Vec::with_capacity(span);
 
     while state.step < target {
-        let offsets: Vec<usize> =
-            (0..cfg.batch_sequences).map(|_| state.sampler.index(stream.len() - span + 1)).collect();
-
-        // Forward/backward per gradient group.
-        let params = &state.params;
-        let work: Vec<(&mut Vec<f32>, &mut Workspace)> = grads.iter_mut().zip(workspaces.iter_mut()).collect();
-        let losses = par_each(work, threads, |g, (grad, ws)| {
-            grad.fill(0.0);
-            let mut window = Vec::with_capacity(span);
-            let mut nll = 0f64;
-            for &start in &offsets[g * per_group..(g + 1) * per_group] {
-                stream.window(start, span, &mut window);
-                nll += forward_backward(layout, params, grad, ws, &window, loss_scale).0;
-            }
-            nll
-        });
-        let loss = losses.iter().sum::<f64>() / tokens_per_step as f64;
-
-        // Sum groups into group 0 and take squared norms, chunk by chunk.
-        let (first, rest) = grads.split_first_mut().expect("at least one group");
-        let rest: &[Vec<f32>] = rest;
-        let sq = par_each(first.chunks_mut(CHUNK).collect(), threads, |c, chunk: &mut [f32]| {
-            let base = c * CHUNK;
-            let len = chunk.len();
-            for other in rest {
-                for (a, b) in chunk.iter_mut().zip(&other[base..base + len]) {
-                    *a += b;
-                }
-            }
-            chunk.iter().map(|&x| f64::from(x) * f64::from(x)).sum::<f64>()
-        });
-        let grad_norm = sq.iter().sum::<f64>().sqrt();
-        let clip = if grad_norm > f64::from(cfg.grad_clip) { (f64::from(cfg.grad_clip) / grad_norm) as f32 } else { 1.0 };
-
-        // AdamW (decoupled weight decay), chunk-parallel.
+        windows.clear();
+        for _ in 0..cfg.batch_sequences {
+            stream.window(state.sampler.index(stream.len() - span + 1), span, &mut window);
+            windows.extend_from_slice(&window);
+        }
         let lr = cfg.lr_at(state.step);
-        let t = (state.step + 1) as i32;
-        let bc1 = 1.0 - cfg.beta1.powi(t);
-        let bc2 = 1.0 - cfg.beta2.powi(t);
-        let grad = &grads[0];
-        let chunks: Vec<_> = state
-            .params
-            .chunks_mut(CHUNK)
-            .zip(state.m.chunks_mut(CHUNK))
-            .zip(state.v.chunks_mut(CHUNK))
-            .collect();
-        par_each(chunks, threads, |c, ((p, m), v)| {
-            let base = c * CHUNK;
-            for i in 0..p.len() {
-                let g = grad[base + i] * clip;
-                m[i] = cfg.beta1 * m[i] + (1.0 - cfg.beta1) * g;
-                v[i] = cfg.beta2 * v[i] + (1.0 - cfg.beta2) * g * g;
-                let update = (m[i] / bc1) / ((v[i] / bc2).sqrt() + cfg.eps);
-                p[i] -= lr * (update + cfg.weight_decay * mask[base + i] * p[i]);
-            }
-        });
+        let (nll, grad_norm) = stepper.step(&windows, state, lr)?;
+        let loss = nll / tokens_per_step as f64;
 
         state.step += 1;
         last_loss = loss;
@@ -275,6 +234,7 @@ pub fn train(
             window_tokens = 0;
         }
         if (cfg.eval_every > 0 && step % cfg.eval_every == 0) || step == target {
+            stepper.sync(state)?;
             let scorer = ModelScorer { layout, params: &state.params };
             let metrics = language(&scorer, valid_docs, threads);
             on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
@@ -282,11 +242,13 @@ pub fn train(
         }
         if let Some(path) = checkpoint_path {
             if (cfg.checkpoint_every > 0 && step % cfg.checkpoint_every == 0) || step == target {
+                stepper.sync(state)?;
                 let digest = save_checkpoint(path, cfg, layout, state)?;
                 on_event(&Event::Checkpoint { step, sha256: digest })?;
             }
         }
     }
+    stepper.sync(state)?;
     let seconds = started.elapsed().as_secs_f64();
     let tokens_trained = (state.step - start_step) * tokens_per_step;
     Ok(TrainSummary {
@@ -298,6 +260,7 @@ pub fn train(
         tokens_per_second: tokens_trained as f64 / seconds.max(1e-9),
         approx_train_flops: cfg.model.train_flops_per_token(layout) * tokens_trained as f64,
         threads,
+        backend: stepper.backend(),
         final_train_loss: last_loss,
         final_valid,
     })
@@ -416,16 +379,15 @@ pub fn peak_rss_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tokenizer::encode_document;
 
-    fn setup(steps: u64) -> (TrainConfig, Layout, TokenStream, Vec<String>) {
+    #[test]
+    fn lr_schedule_shape() {
         let model = ModelConfig { vocab: 257, ctx: 16, d_model: 16, n_layer: 2, n_head: 2, d_ff: 32 };
         let cfg = TrainConfig {
             model,
             seed: 5,
-            steps,
+            steps: 100,
             batch_sequences: 8,
-            grad_groups: 4,
             lr: 3e-3,
             min_lr: 3e-4,
             warmup_steps: 5,
@@ -438,51 +400,6 @@ mod tests {
             eval_every: 0,
             checkpoint_every: 0,
         };
-        let docs: Vec<Vec<u32>> = (0..200).map(|i| encode_document(&format!("the cat {} sleeps. the dogs sleep.", i % 7))).collect();
-        (cfg, Layout::new(model), TokenStream::pack(docs, 5), vec!["the cat 3 sleeps.".to_owned()])
-    }
-
-    #[test]
-    fn training_learns_and_is_thread_count_invariant() {
-        let (cfg, layout, stream, valid) = setup(60);
-        let mut runs = Vec::new();
-        for threads in [1, 3] {
-            let mut state = TrainState::fresh(&layout, cfg.seed);
-            let mut first = None;
-            let summary = train(&cfg, &layout, &stream, &valid, &mut state, threads, u64::MAX, None, |e| {
-                if let Event::Step(s) = e {
-                    first.get_or_insert(s.loss);
-                }
-                Ok(())
-            })
-            .unwrap();
-            assert!(summary.final_train_loss < first.unwrap() * 0.75, "{} vs {:?}", summary.final_train_loss, first);
-            runs.push(state.params);
-        }
-        assert_eq!(runs[0], runs[1], "bitwise identical across thread counts");
-    }
-
-    #[test]
-    fn checkpoint_resume_continues_the_same_trajectory() {
-        let (cfg, layout, stream, valid) = setup(30);
-        let mut full = TrainState::fresh(&layout, cfg.seed);
-        train(&cfg, &layout, &stream, &valid, &mut full, 2, u64::MAX, None, |_| Ok(())).unwrap();
-
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("ckpt.safetensors");
-        let mut state = TrainState::fresh(&layout, cfg.seed);
-        train(&cfg, &layout, &stream, &valid, &mut state, 2, 12, Some(&path), |_| Ok(())).unwrap();
-        let mut loaded = load_checkpoint(&fs::read(&path).unwrap()).unwrap();
-        assert_eq!(loaded.state.step, 12);
-        assert_eq!(loaded.state.params, state.params);
-        assert_eq!(loaded.config, cfg);
-        train(&cfg, &layout, &stream, &valid, &mut loaded.state, 2, u64::MAX, None, |_| Ok(())).unwrap();
-        assert_eq!(loaded.state.params, full.params, "resume is bitwise identical");
-    }
-
-    #[test]
-    fn lr_schedule_shape() {
-        let (cfg, ..) = setup(100);
         assert!(cfg.lr_at(0) < cfg.lr_at(4));
         assert!((cfg.lr_at(4) - cfg.lr).abs() < 1e-9);
         assert!((cfg.lr_at(100) - cfg.min_lr).abs() < 1e-7);

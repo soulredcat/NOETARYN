@@ -16,7 +16,8 @@ use noetaryn_learn::ngram::NGram;
 use noetaryn_learn::stats::{Proportion, Spread};
 use noetaryn_learn::synth::{Corpus, SplitSeeds, SynthConfig};
 use noetaryn_learn::verdict::{decide, Inputs};
-use noetaryn_learn::train::{self, load_checkpoint, peak_rss_bytes, write_atomic, TokenStream, TrainConfig, TrainState};
+use noetaryn_learn::gpu::GpuStepper;
+use noetaryn_learn::train::{self, load_checkpoint, peak_rss_bytes, write_atomic, Stepper, TokenStream, TrainConfig, TrainState};
 use noetaryn_learn::{build_features, tokenizer};
 use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
@@ -25,7 +26,7 @@ use serde_json::{json, Value};
 pub const PROTOCOL: &str = "g1-prereg-1";
 
 #[derive(Parser, Debug)]
-#[command(name = "noetaryn-learn", version, about = "G1 from-scratch baseline research (English only, CPU)")]
+#[command(name = "noetaryn-learn", version, about = "G1 from-scratch baseline research (English only; CUDA training)")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -46,7 +47,7 @@ enum Cmd {
         #[arg(long)]
         exam_out: PathBuf,
     },
-    /// Train a model from random initialization (or resume a checkpoint).
+    /// Train a model on the GPU from random initialization (or resume a checkpoint).
     Train(TrainArgs),
     /// Evaluate a checkpoint, or a random-init model, on the exam.
     Evaluate {
@@ -84,6 +85,28 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Check the CUDA backend against the reference oracle (gradient, a short
+    /// training trajectory, determinism) and measure its throughput and
+    /// memory over increasing batch sizes.
+    GpuCheck {
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Batch for the gradient and trajectory comparison.
+        #[arg(long, default_value_t = 32)]
+        batch: usize,
+        /// Steps of the CPU/GPU trajectory comparison.
+        #[arg(long, default_value_t = 20)]
+        steps: u64,
+        #[arg(long, value_delimiter = ',', default_value = "32,64,128,256,512,1024")]
+        bench_batches: Vec<usize>,
+        #[arg(long, default_value_t = 30)]
+        bench_steps: u64,
+        /// CUDA device ordinal.
+        #[arg(long, default_value_t = 0)]
+        device: usize,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Mean, deviation and range of evaluation metrics across runs.
     Summarize {
         #[arg(long = "eval", required = true)]
@@ -107,6 +130,7 @@ struct TrainArgs {
     /// Continue from `<out>/checkpoint.safetensors`.
     #[arg(long)]
     resume: bool,
+    /// CPU threads for validation scoring.
     #[arg(long)]
     threads: Option<usize>,
     /// Stop early at this step (the schedule still spans --steps).
@@ -116,8 +140,6 @@ struct TrainArgs {
     steps: u64,
     #[arg(long, default_value_t = 32)]
     batch: usize,
-    #[arg(long, default_value_t = 16)]
-    grad_groups: usize,
     #[arg(long, default_value_t = 1e-3)]
     lr: f32,
     #[arg(long, default_value_t = 1e-4)]
@@ -144,6 +166,9 @@ struct TrainArgs {
     eval_every: u64,
     #[arg(long, default_value_t = 500)]
     checkpoint_every: u64,
+    /// CUDA device ordinal.
+    #[arg(long, default_value_t = 0)]
+    cuda_device: usize,
 }
 
 /// Pre-registered dataset sizes (docs/G1.md).
@@ -240,7 +265,6 @@ fn run_train(a: TrainArgs) -> io::Result<()> {
             seed: a.seed,
             steps: a.steps,
             batch_sequences: a.batch,
-            grad_groups: a.grad_groups,
             lr: a.lr,
             min_lr: a.min_lr,
             warmup_steps: a.warmup,
@@ -262,6 +286,7 @@ fn run_train(a: TrainArgs) -> io::Result<()> {
     let document_count = docs.len();
     let stream = TokenStream::pack(docs, cfg.seed);
     let valid = dataset::read_lines(&a.data.join("english-valid.txt"))?;
+    let mut backend = GpuStepper::new(&cfg, &layout, &state, a.cuda_device)?;
     let run = json!({
         "format": "noetaryn.g1-run",
         "format_version": 1,
@@ -273,13 +298,16 @@ fn run_train(a: TrainArgs) -> io::Result<()> {
         "documents": document_count,
         "stream_tokens": stream.len(),
         "threads": threads,
+        "backend": backend.backend(),
+        "cublas_version": backend.engine().cublas_version()?,
         "build_features": build_features(),
         "resumed_from_step": state.step,
     });
     write_json(&a.out.join(format!("run-from-{}.json", state.step)), &run)?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(a.out.join("log.jsonl"))?;
     let mut stderr = io::stderr();
-    let summary = train::train(&cfg, &layout, &stream, &valid, &mut state, threads, a.stop_at.unwrap_or(u64::MAX), Some(&ckpt), |e| {
+    let stop_at = a.stop_at.unwrap_or(u64::MAX);
+    let summary = train::train(&cfg, &layout, &stream, &valid, &mut state, &mut backend, threads, stop_at, Some(&ckpt), |e| {
         emit(&mut log, e)?;
         emit(&mut stderr, e)
     })?;
@@ -388,6 +416,11 @@ fn run(cli: Cli) -> io::Result<()> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(io::Error::other)?);
         }
         Cmd::Train(a) => run_train(a)?,
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, out } => {
+            let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, device)?;
+            write_json(&out, &report)?;
+            println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
+        }
         Cmd::Evaluate { exam, checkpoint, init_seed, out, threads } => {
             let threads = threads_or_default(threads);
             let started = Instant::now();
@@ -469,6 +502,156 @@ fn run(cli: Cli) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// `gpu-check`: the CUDA backend against the reference oracle, then
+/// throughput and memory over increasing batch sizes.
+mod gpu_check {
+    use std::io;
+    use std::time::Instant;
+
+    use noetaryn_learn::gpu::{GpuEngine, GpuStepper};
+    use noetaryn_learn::model::Layout;
+    use noetaryn_learn::reference::{self, ReferenceStepper};
+    use noetaryn_learn::rng::Rng;
+    use noetaryn_learn::train::{Stepper, TrainConfig, TrainState};
+    use serde_json::{json, Value};
+
+    use crate::DEFAULT_MODEL;
+
+    fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
+        let diff: f64 = a.iter().zip(b).map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2)).sum();
+        let norm: f64 = b.iter().map(|&y| f64::from(y).powi(2)).sum();
+        (diff / norm.max(1e-300)).sqrt()
+    }
+
+    fn config(seed: u64, batch: usize, steps: u64) -> TrainConfig {
+        TrainConfig {
+            model: DEFAULT_MODEL,
+            seed,
+            steps,
+            batch_sequences: batch,
+            lr: 1e-3,
+            min_lr: 1e-4,
+            warmup_steps: steps.div_ceil(4),
+            weight_decay: 0.1,
+            beta1: 0.9,
+            beta2: 0.95,
+            eps: 1e-8,
+            grad_clip: 1.0,
+            log_every: 1,
+            eval_every: 0,
+            checkpoint_every: 0,
+        }
+    }
+
+    /// Byte-valued windows from a seeded generator: the comparison needs
+    /// identical inputs on both sides, not natural text.
+    fn windows(rng: &mut Rng, batch: usize, span: usize) -> Vec<u32> {
+        (0..batch * span).map(|_| rng.below(256) as u32).collect()
+    }
+
+    pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_steps: u64, device: usize) -> io::Result<Value> {
+        let span = DEFAULT_MODEL.ctx + 1;
+        let tokens = |b: usize| (b * DEFAULT_MODEL.ctx) as u64;
+
+        // 1. One batch gradient against the oracle, and GPU repeatability.
+        let cfg = config(seed, batch, steps);
+        let layout = Layout::new(cfg.model);
+        let fresh = TrainState::fresh(&layout, seed);
+        let mut data = Rng::stream(seed, "gpu-check-data");
+        let batch0 = windows(&mut data, batch, span);
+        let scale = 1.0 / tokens(batch) as f32;
+        let (ref_nll, ref_grad) = reference::batch_gradient(&layout, &fresh.params, &batch0, scale);
+        let mut engine = GpuEngine::new(&layout, batch, &fresh, device)?;
+        let gpu_nll = engine.gradients(&batch0, scale)?;
+        let gpu_grad = engine.gradient_host()?;
+        engine.gradients(&batch0, scale)?;
+        let repeat_identical = engine.gradient_host()? == gpu_grad;
+        let worst = layout
+            .tensors
+            .iter()
+            .map(|t| (t.name.clone(), rel_l2(&gpu_grad[t.offset..t.offset + t.len()], &ref_grad[t.offset..t.offset + t.len()])))
+            .fold((String::new(), 0f64), |a, b| if b.1 > a.1 { b } else { a });
+        let cublas_version = engine.cublas_version()?;
+        drop(engine);
+
+        // 2. A short trajectory (gradients and AdamW) from the same state and data.
+        let batches: Vec<Vec<u32>> = (0..steps).map(|_| windows(&mut data, batch, span)).collect();
+        let trajectory = |stepper: &mut dyn Stepper| -> io::Result<(TrainState, Vec<f64>)> {
+            let mut state = fresh.clone();
+            let mut losses = Vec::new();
+            for w in &batches {
+                let lr = cfg.lr_at(state.step);
+                let (nll, _) = stepper.step(w, &mut state, lr)?;
+                losses.push(nll / tokens(batch) as f64);
+                state.step += 1;
+            }
+            stepper.sync(&mut state)?;
+            Ok((state, losses))
+        };
+        let (ref_state, ref_losses) = trajectory(&mut ReferenceStepper::new(&cfg, &layout))?;
+        let (gpu_state, gpu_losses) = trajectory(&mut GpuStepper::new(&cfg, &layout, &fresh, device)?)?;
+        let max_loss_diff = ref_losses.iter().zip(&gpu_losses).map(|(a, b)| (a - b).abs()).fold(0f64, f64::max);
+
+        // 3. Throughput and memory over increasing batch sizes.
+        let mut bench = Vec::new();
+        for &b in bench_batches {
+            let cfg_b = config(seed, b, bench_steps + 3);
+            let mut state = TrainState::fresh(&layout, seed);
+            let mut stepper = match GpuStepper::new(&cfg_b, &layout, &state, device) {
+                Ok(s) => s,
+                Err(e) => {
+                    bench.push(json!({"batch": b, "error": e.to_string()}));
+                    break;
+                }
+            };
+            let memory = stepper.engine().memory()?;
+            let batch_windows = windows(&mut data, b, span);
+            let mut timed = 0f64;
+            for i in 0..bench_steps + 3 {
+                let started = Instant::now();
+                let lr = cfg_b.lr_at(state.step);
+                stepper.step(&batch_windows, &mut state, lr)?;
+                state.step += 1;
+                if i >= 3 {
+                    timed += started.elapsed().as_secs_f64();
+                }
+            }
+            bench.push(json!({
+                "batch": b,
+                "tokens_per_second": (tokens(b) * bench_steps) as f64 / timed,
+                "seconds_per_step": timed / bench_steps as f64,
+                "engine_bytes": memory.engine_bytes,
+                "device_free_bytes_after_alloc": memory.device_free_bytes,
+            }));
+        }
+
+        Ok(json!({
+            "format": "noetaryn.gpu-check",
+            "format_version": 2,
+            "model": cfg.model,
+            "parameters": layout.total,
+            "cublas_version": cublas_version,
+            "gradient": {
+                "batch": batch,
+                "nll_relative_difference": (gpu_nll - ref_nll).abs() / ref_nll,
+                "relative_l2_error": rel_l2(&gpu_grad, &ref_grad),
+                "worst_tensor": worst.0,
+                "worst_tensor_relative_l2_error": worst.1,
+                "repeat_bitwise_identical": repeat_identical,
+            },
+            "trajectory": {
+                "steps": steps,
+                "batch": batch,
+                "final_loss_reference": ref_losses.last(),
+                "final_loss_gpu": gpu_losses.last(),
+                "max_abs_loss_difference": max_loss_diff,
+                "final_params_relative_l2_difference": rel_l2(&gpu_state.params, &ref_state.params),
+            },
+            "throughput": bench,
+        }))
+    }
 }
 
 fn main() -> ExitCode {

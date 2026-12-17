@@ -7,8 +7,10 @@
 #   tools/g1_protocol.sh PRIVATE_ROOT
 #
 # PRIVATE_ROOT must hold data/private/g1/train (from `noetaryn-learn
-# generate`) and restricted/g1/exam. NOETARYN_LEARN overrides the binary
-# (default: the native-CPU release build). NOETARYN_THREADS sets threads.
+# generate`) and restricted/g1/exam. Training runs on the CUDA backend: the
+# CUDA driver, NVRTC and cuBLAS must be loadable (docs/ACCELERATION.md).
+# NOETARYN_LEARN overrides the binary (default: the native release build);
+# NOETARYN_THREADS sets the CPU threads used for scoring.
 set -eu
 priv=${1:?usage: tools/g1_protocol.sh PRIVATE_ROOT}
 bin=${NOETARYN_LEARN:-target/native/release/noetaryn-learn}

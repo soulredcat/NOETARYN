@@ -7,7 +7,7 @@
 - ADR-005: Smoke metrics do not constitute a capability benchmark or AGI progress percentage.
 
 - Durable systems language: Rust. Training orchestration may use Python native numerical libraries. PostgreSQL metadata + immutable CAS large objects; columnar analytics separate. Incremental schema migration rather than a temporary storage foundation.
-- Hardware: maximize useful measured throughput inside approved allocations, never all detected hardware by default. No small-device capability ceiling.
+- Hardware: maximize measured throughput and capability on all available hardware (ADR-016, ADR-022). No small-device capability ceiling.
 
 ## G0-D implementation decisions (Rust storage core and PostgreSQL catalog)
 
@@ -27,3 +27,9 @@
 - ADR-019: Owner decision (2026-12-17): the README statements framing internet access as "not a substitute for intelligence" and hardware efficiency as "a research objective rather than a mandatory restriction" are removed. Available hardware is used to the maximum (ADR-016); every code checkpoint is committed and pushed to `main`.
 - ADR-020: Owner decision (2026-12-17): hardware specifications of test and development machines are never published. Public reports give results (throughput, time, memory use of the job) without machine specifications; raw inventories and benchmark outputs stay private. The local pre-commit hook refuses staged additions naming the machine's CPU, GPU or disk models.
 - ADR-021: Owner decision (2026-12-17): all repository text is English: code, comments, documentation, data schemas, logs written to the repository and commit messages. Local hooks refuse staged additions and commit messages that read as Indonesian. Conversation with the owner may use any language; what lands in the repository is English.
+- ADR-022: Owner directive (2026-12-17, made binding): maximize the hardware for speed and capability, and never build temporary code.
+  - Every compute path uses all hardware available to it by default: all CPU threads, and the CUDA GPU whenever one is usable (`--device auto`), with buffers sized from the device's free memory. Memory already held by other processes is never taken. This supersedes the remaining "per-experiment approval" limit of ADR-016 for training and evaluation. Pre-registered protocols still pin their backend so their results stay comparable.
+  - Implementations use the most capable mature technology available: cuBLAS and NVRTC-compiled kernels on the GPU; vectorized, fused-multiply-add CPU kernels; release builds with LTO. The CPU forward and backward pass stays only as the reference that every accelerated path is validated against.
+  - No temporary code is merged: no placeholders, prototype-only paths, stopgap formats, "for now" versions or workarounds that a later rewrite must remove. When a prerequisite is missing (a library or an approval), the work waits for the prerequisite and the missing step is stated; no substitute is shipped.
+  - When a faster, more advanced implementation is validated against the reference and measured faster, the slower implementation is deleted, not kept as an option or a fallback. The only code kept beside it is the reference used to verify correctness (tests and `gpu-check`); it does not run in production paths. Earlier results stay reproducible from the commit recorded in their experiment entry.
+  - `tools/check_permanence.sh` enforces the marker part of this rule. It runs in the pre-commit hook and refuses stopgap markers in added code lines; `--all` scans the whole tree.

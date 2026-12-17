@@ -1,6 +1,6 @@
 [package]
 name = "noetaryn-learn"
-description = "From-scratch neural baseline research (G1): synthetic data, byte tokenizer, CPU transformer training and evaluation"
+description = "From-scratch neural baseline research (G1): synthetic data, byte tokenizer, CUDA transformer training, evaluation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 clap.workspace = true
+# CUDA training backend (src/gpu.rs); libraries are loaded at run time.
+cudarc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

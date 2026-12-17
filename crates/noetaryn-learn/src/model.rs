@@ -45,20 +45,22 @@ impl ModelConfig {
     }
 }
 
+/// Offsets of one block's tensors in the flat parameter vector. Every
+/// LayerNorm bias directly follows its gain.
 #[derive(Debug, Clone, Copy)]
-struct LayerOffsets {
-    ln1_g: usize,
-    ln1_b: usize,
-    w_qkv: usize,
-    b_qkv: usize,
-    w_o: usize,
-    b_o: usize,
-    ln2_g: usize,
-    ln2_b: usize,
-    w_fc: usize,
-    b_fc: usize,
-    w_proj: usize,
-    b_proj: usize,
+pub struct LayerOffsets {
+    pub ln1_g: usize,
+    pub ln1_b: usize,
+    pub w_qkv: usize,
+    pub b_qkv: usize,
+    pub w_o: usize,
+    pub b_o: usize,
+    pub ln2_g: usize,
+    pub ln2_b: usize,
+    pub w_fc: usize,
+    pub b_fc: usize,
+    pub w_proj: usize,
+    pub b_proj: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +125,33 @@ impl Layout {
         let lnf_b = add("lnf.b".into(), vec![d], false);
         let total = tensors.last().map_or(0, |t| t.offset + t.len());
         Self { config, tensors, total, tok, pos, layers, lnf_g, lnf_b }
+    }
+
+    /// Offset of the token embedding (also the tied output projection).
+    pub fn tok(&self) -> usize {
+        self.tok
+    }
+
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+
+    pub fn layers(&self) -> &[LayerOffsets] {
+        &self.layers
+    }
+
+    /// Offset of the final LayerNorm gain (its bias follows).
+    pub fn lnf_g(&self) -> usize {
+        self.lnf_g
+    }
+
+    /// Per-parameter weight-decay factor: 1 for matrices and embeddings.
+    pub fn decay_mask(&self) -> Vec<f32> {
+        let mut mask = vec![0f32; self.total];
+        for t in self.tensors.iter().filter(|t| t.decay) {
+            mask[t.offset..t.offset + t.len()].fill(1.0);
+        }
+        mask
     }
 
     /// Random initialization: N(0, 0.02) for matrices and embeddings,
