@@ -1,0 +1,4 @@
+Repository: soulredcat/NOETARYN
+Description: Independent research towards artificial general intelligence (AGI), cognitive architectures, continual learning, reasoning, and cross-domain generalization.
+Topics: artificial-general-intelligence, agi-research, artificial-intelligence, cognitive-architecture, continual-learning, reasoning, machine-learning, ai-research, generalization, neurosymbolic-ai
+Tagline: Beyond memorization. Towards general intelligence.

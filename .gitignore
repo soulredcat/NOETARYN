@@ -1,0 +1,12 @@
+.env
+.env.*
+*.pem
+*.key
+*.pt
+*.pth
+*.safetensors
+artifacts/
+runs/
+checkpoints/
+data/
+__pycache__/
