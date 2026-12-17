@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Bounded worker pool built on `std::thread::scope` and a bounded channel.
 //! Memory stays O(jobs) regardless of how many items are produced, so it can
 //! drive scans over billions of objects.

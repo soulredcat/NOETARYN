@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Safetensors container, the storage contract's checkpoint weight format:
 //! an 8-byte little-endian header length, a JSON header, then raw
 //! little-endian tensor bytes. Implemented from the public format

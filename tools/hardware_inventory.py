@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Read-only local hardware inventory. No scheduler, network, or device changes."""
 import argparse, json, os, platform, shutil, subprocess
 from pathlib import Path

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Open synthetic smoke evaluation, separate from the learner's fitting logic."""
 from dataclasses import dataclass
 import hashlib

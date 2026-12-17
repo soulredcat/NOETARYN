@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Crash-window tests: a simulated crash at every step of the publication
 //! protocol must leave either no object or a complete valid object, and
 //! recovery must restore a clean store without touching published data.

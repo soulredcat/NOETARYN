@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Catalog operations. Ordering rule (storage contract v1): objects are
 //! verified durable in the object store first; only then is one PostgreSQL
 //! transaction committed that references them. A failure between the two

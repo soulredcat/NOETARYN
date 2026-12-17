@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Forward-only schema migrations, embedded in the binary and pinned by
 //! SHA-256 so an edited migration file can never be applied silently.
 

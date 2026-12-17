@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Prints the R1 evaluation protocol (docs/R1.md) as declared to the
 # independent evaluator, with the SHA-256 of every training shard read from
 # the dataset records in PRIVATE_ROOT. Run once the R1 data exists:

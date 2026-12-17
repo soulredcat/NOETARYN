@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! SHA-256 logical identity of exact uncompressed bytes.
 
 use std::fmt;

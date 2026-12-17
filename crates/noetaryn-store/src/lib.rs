@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! NOETARYN durable storage core (storage contract v1).
 //!
 //! * [`Digest`]: SHA-256 logical object identity (hardware accelerated where the

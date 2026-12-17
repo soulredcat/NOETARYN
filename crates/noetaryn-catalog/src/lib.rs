@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Transactional PostgreSQL catalog (metadata authority) for the NOETARYN
 //! storage contract v1. Objects live in an [`noetaryn_store::ObjectStore`];
 //! the catalog records them only after they are verified durable there.

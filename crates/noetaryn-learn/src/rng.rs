@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Deterministic pseudo-random numbers: xoshiro256** (Blackman and Vigna)
 //! seeded through SplitMix64. Implemented here rather than taken from a crate
 //! so that streams can never change with a dependency upgrade: an experiment

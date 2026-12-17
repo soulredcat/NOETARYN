@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Runs the installed independent evaluator as its own account (see
 # tools/evaluator_install.sh). Arguments pass through, for example:
 #   tools/evaluator.sh status --protocol r1

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Connection settings. The catalog speaks plaintext only where the traffic
 //! cannot leave the host: Unix sockets and loopback addresses. Passwords are
 //! never printed and are handed to PostgreSQL tools through the environment,

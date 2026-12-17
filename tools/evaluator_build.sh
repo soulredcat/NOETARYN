@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Builds the independent evaluator from the committed source and records
 # which commit the binary came from (docs/EVALUATOR.md).
 #

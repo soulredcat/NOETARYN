@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Sequential CPU reference for verifying the training backend: the batch
 //! gradient from the hand-derived backward pass ([`forward_backward`], itself
 //! checked against finite differences) and the AdamW update, written plainly

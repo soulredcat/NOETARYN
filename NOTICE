@@ -1,0 +1,14 @@
+NOETARYN
+Copyright 2026 soulredcat and NOETARYN contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The license covers the material published in the NOETARYN repository
+(https://github.com/soulredcat/NOETARYN). Model weights, checkpoints,
+optimizer states, datasets, evaluation material and other private research
+materials are maintained separately, are not published, and are not licensed
+under it.
+
+Third-party software keeps its own license (docs/DEPENDENCIES.md). NVIDIA
+CUDA, NVRTC and cuBLAS are proprietary NVIDIA software; they are not included
+in or distributed with this product.

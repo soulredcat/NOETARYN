@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! One evaluation path for every scorer (trained model, random-init model,
 //! n-gram), so candidate and baselines are measured identically.
 

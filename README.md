@@ -40,5 +40,26 @@ cargo build --offline --release -p noetaryn-cli
 
 The catalog connection is read from `--pg`, `$NOETARYN_PG`, or `NOETARYN_PG` in a `.env` file in the working directory. Keep that file outside this repository (or git-ignored, mode 0600); a pre-commit check refuses secret files.
 
+## License
+The software and documentation in this repository are licensed under the [Apache License 2.0](LICENSE) (SPDX: `Apache-2.0`); see also [NOTICE](NOTICE). This covers:
+- the Rust source and the CUDA kernels;
+- the storage, catalog, testing and evaluation infrastructure;
+- the published neural and cognitive architecture;
+- the research protocols and the technical documentation.
+
+NOETARYN is open-source **software**, not an open-source AI model. The license does not cover, and this repository does not contain:
+- trained model weights, checkpoints and optimizer states;
+- training datasets, evaluation data, blind exams and their seeds;
+- restricted "super core" material and other private research artifacts;
+- hardware inventories and specifications, credentials, and private databases and object stores.
+
+These are maintained separately and are not published.
+
+Third-party components keep their own licenses (docs/DEPENDENCIES.md). In particular, the NVIDIA CUDA driver, NVRTC and cuBLAS are proprietary NVIDIA software: users install them separately, and this repository neither contains nor relicenses them.
+
+**Name and branding.** The Apache License grants no permission to use the NOETARYN name or branding (Section 6), except to describe the origin of the work and to reproduce the NOTICE file. The name is not a registered trademark; the owner keeps whatever rights in it exist.
+
+Contributions: [CONTRIBUTING.md](CONTRIBUTING.md). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Security reports: [SECURITY.md](SECURITY.md).
+
 ## Research disclosure
-See [PUBLICATION.md](PUBLICATION.md). No open-source license is granted unless one is explicitly added by the owner; public visibility is not permission to reuse this material.
+See [PUBLICATION.md](PUBLICATION.md).

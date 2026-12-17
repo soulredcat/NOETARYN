@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Thin wrappers over mature POSIX/Linux system calls used by the CAS:
 //! `renameat2(RENAME_NOREPLACE)`, `flock`, `posix_fadvise`, `getrusage` and
 //! `/proc/self/io`. All `unsafe` code of the crate lives in this module.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Runs the R1 evaluation (docs/R1.md) through the installed independent
 # evaluator: declare, exclude every training shard, seal, score all ten
 # candidates, decide. Restartable: steps already done are skipped. Signed

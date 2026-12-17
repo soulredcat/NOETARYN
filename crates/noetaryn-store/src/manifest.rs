@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Manifest format v1 (`noetaryn.manifest`).
 //!
 //! A manifest is an RFC 8785 canonical JSON document stored as a CAS object; its

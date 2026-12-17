@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Byte-level tokenizer v1: every UTF-8 byte is a token (0-255) and token 256
 //! marks the beginning of a document. No vocabulary is learned, so the
 //! tokenizer is fixed, lossless and identical for every experiment; its

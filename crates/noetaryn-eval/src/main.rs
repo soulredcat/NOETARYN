@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `noetaryn-evaluator`: the independent evaluator's command line.
 //!
 //! Every command except `verify` runs as the evaluator account, normally

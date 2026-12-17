@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! End-to-end operator workflow through the real binary: store files, build a
 //! manifest, migrate and publish to an ephemeral catalog, detect corruption.
 

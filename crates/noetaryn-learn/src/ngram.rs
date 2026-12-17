@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Byte n-gram language model with interpolated Witten-Bell smoothing: the
 //! classical baseline a neural model must beat. It sees at most `order - 1`
 //! previous tokens, so it cannot resolve dependencies longer than that.

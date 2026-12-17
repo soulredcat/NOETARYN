@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! RFC 8785 JSON Canonicalization Scheme (JCS), restricted to the subset that
 //! NOETARYN manifests use: ASCII object keys, unsigned integers no larger than
 //! 2^53 - 1, strings, booleans, null, arrays and objects. Floating point numbers

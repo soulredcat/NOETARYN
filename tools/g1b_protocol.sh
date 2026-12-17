@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Runs g1b-prereg-1 (docs/G1B.md) with its registered model and optimizer.
 #   tools/g1b_protocol.sh PRIVATE_ROOT
 set -eu

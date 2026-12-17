@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Statements signed with OpenSSH signatures (SSHSIG, Ed25519).
 //!
 //! OpenSSH's `ssh-keygen -Y` is the mature, widely deployed implementation of

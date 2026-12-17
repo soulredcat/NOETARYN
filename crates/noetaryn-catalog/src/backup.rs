@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Consistent backups and non-destructive restores.
 //!
 //! A backup is taken at one catalog snapshot: a read-only REPEATABLE READ

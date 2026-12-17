@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! CUDA training backend: the training path of `noetaryn-learn` (ADR-022).
 //!
 //! Implements the model of [`crate::model`] and the AdamW step for a whole

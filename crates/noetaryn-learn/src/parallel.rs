@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Order-preserving parallel map on scoped threads. Items are split into
 //! contiguous blocks, one per thread; results come back in input order, so
 //! every reduction over them is deterministic regardless of thread count.

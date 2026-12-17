@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Runs a registered G1-family protocol end to end: three seeds and a
 # label-shuffled control, exam evaluation, random-initialization and n-gram
 # baselines, summary. Restartable: finished stages are skipped, interrupted

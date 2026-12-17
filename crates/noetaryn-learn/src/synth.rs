@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Synthetic, locally generated data for G1. Every byte comes from this
 //! program and its seeds: no third-party text (rights are unambiguous) and
 //! the generating distribution is fully known, so held-out results can be

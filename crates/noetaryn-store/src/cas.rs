@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Content-addressed object store.
 //!
 //! [`ObjectStore`] is the backend-neutral contract; [`LocalCas`] implements it

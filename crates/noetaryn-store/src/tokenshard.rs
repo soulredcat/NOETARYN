@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Token shard format v1: immutable little-endian token arrays with document
 //! boundaries, bound to the exact tokenizer that produced them. Written in a
 //! single streaming pass (document offsets go in a footer), read with full

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Human-invoked offline smoke command; report writes are explicit and atomic."""
 import argparse
 import json

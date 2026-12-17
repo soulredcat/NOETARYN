@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Deterministic synthetic byte streams for benchmarks and tests. Generated on
 //! the fly (SplitMix64), so multi-GiB inputs never occupy RAM. Not a source of
 //! research data and not cryptographically random.

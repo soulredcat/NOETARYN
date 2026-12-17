@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `noetaryn-store`: operator CLI for the NOETARYN content-addressed object
 //! store and its PostgreSQL catalog. Machine-readable JSON goes to stdout,
 //! diagnostics to stderr. Exit status: 0 success, 1 error, 3 integrity

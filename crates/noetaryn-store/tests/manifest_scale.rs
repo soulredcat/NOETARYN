@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! End-to-end: a 200 000-entry object list stored as a segmented manifest tree
 //! in the CAS with the production fan-out, then read back by walking from the
 //! pinned root digest. Proves the v1 format scales past one document.

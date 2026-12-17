@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Installs the independent evaluator (docs/EVALUATOR.md). The owner runs it
 # with sudo; it needs administrator rights once, to create the evaluator's
 # own account and the rule that lets the researcher account start the

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Trains the R1 candidates (docs/R1.md): the G1b model and optimizer on the
 # R1 data (chain answers written as lookup traces). Candidate-side exam
 # results are a development cross-check only; the R1 decision is the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Evaluation protocols: the exam specification, candidate roles with fixed
 //! submission slots and answer interfaces, and the decision rules. A
 //! protocol is declared to the evaluator before its exam is sealed and can

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The evaluator's private state directory and its custody checks.
 //!
 //! The state (signing key, exam seeds, exam items, audit log) lives in one

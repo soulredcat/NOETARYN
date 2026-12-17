@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! On-disk layout of a generated G1 dataset. Generation writes two
 //! directories so the exam never sits beside training inputs:
 //!

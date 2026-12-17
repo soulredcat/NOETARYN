@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `noetaryn-learn`: generate G1 data, train, evaluate and compare against
 //! baselines. Every command writes JSON; nothing touches the network.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! G0-D acceptance tests for the local CAS: streaming round-trip, exact dedup,
 //! concurrent publish, corruption detection, path rejection and recovery.
 

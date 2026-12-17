@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Proportions with Wilson score intervals, and summaries across seeds.
 
 use serde::{Deserialize, Serialize};

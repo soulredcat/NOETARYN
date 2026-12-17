@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Real persistence integration tests (gate G0-D). Every test runs against its
 //! own ephemeral native PostgreSQL cluster (initdb + pg_ctl, Unix socket only)
 //! and its own object store. Set NOETARYN_REQUIRE_PG=1 to fail instead of

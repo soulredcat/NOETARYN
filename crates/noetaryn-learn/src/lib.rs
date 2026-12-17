@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! G1: from-scratch neural baseline research on locally generated English
 //! and reasoning data, trained on the GPU (deterministic CUDA backend). See
 //! `docs/G1.md` and `docs/ACCELERATION.md`.

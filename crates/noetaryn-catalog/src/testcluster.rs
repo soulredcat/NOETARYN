@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Ephemeral native PostgreSQL clusters for integration tests (no containers).
 //! Each cluster lives in its own temporary directory, listens only on a Unix
 //! socket inside it (no TCP), runs as the current user with trust auth, and

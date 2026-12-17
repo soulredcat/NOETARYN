@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Deterministic AdamW training loop and resumable checkpoints.
 //!
 //! Each step samples `batch_sequences` windows from the packed token stream

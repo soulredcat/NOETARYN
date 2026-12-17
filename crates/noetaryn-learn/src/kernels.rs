@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Dense f32 kernels written so LLVM vectorizes them (contiguous inner loops;
 //! reductions split over 8 independent accumulators, because strict IEEE
 //! semantics forbid the compiler from reassociating a single sum). Matrices

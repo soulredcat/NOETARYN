@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Records G1 lineage in the PostgreSQL catalog after tools/g1_protocol.sh:
 #   dataset -> tokens -> experiment (per run) -> checkpoint -> evaluation
 # Objects go into the private CAS; manifests are published with full

@@ -43,3 +43,14 @@
   - Conversation comes first (B1): an independently trained English conversational model behind a native `noetaryn chat`, with no hardcoded responses, external inference or third-party pretrained weights.
   - Qualification thresholds (90/100 per primary discipline, 95/100 conversation, 90/100 for cross-domain reasoning, generalization, retention and metacognitive accuracy) are internal research targets, defined before the corresponding experiments, and never met by synthetic or familiar task families alone.
   - Earlier owner decisions stay in force: from-scratch training, English only, no containers, maximize the hardware and never build temporary code, and no hardware specifications in public.
+
+## Licensing
+
+- ADR-024: Owner directive (2026-12-18): the project-owned material in this repository is licensed under the Apache License 2.0 (SPDX `Apache-2.0`).
+  - LICENSE holds the unmodified official text (SHA-256 cfc7749b…, as served at apache.org); NOTICE names the project and its copyright holder, "soulredcat and NOETARYN contributors". That is the repository owner, who authored every commit, plus the contributors, including the authors of the bootstrap material; no legal entity is claimed.
+  - Every project-owned source file carries an SPDX header, except the applied SQL migrations, whose bytes are identity-pinned (ADR-011); LICENSE covers them.
+  - Cargo packages declare `Apache-2.0`. The Python reference harness has no package metadata, so its files carry SPDX headers only.
+  - The license covers only what is published here. Model weights, checkpoints, optimizer states, datasets, evaluation material and seeds, super core, private artifacts, hardware information, credentials, and private databases and stores remain separately controlled and unpublished (PUBLICATION.md). NOETARYN is described as open-source software, not as an open-source AI model.
+  - Third-party software keeps its own license and is never relicensed. NVIDIA's CUDA driver, NVRTC and cuBLAS are proprietary and are loaded at run time, not distributed.
+  - `tools/check_licenses.py` (stdlib Python over `cargo metadata`; no new dependency) enforces: the license text, the SPDX headers, Apache-2.0 metadata on every workspace package, a compatible-license allowlist for the Linux build closure, and an up-to-date dependency inventory. The local pre-commit hook runs it.
+  - Apache-2.0 grants no trademark rights; NOETARYN is not a registered trademark, and the owner keeps whatever rights in the name exist.

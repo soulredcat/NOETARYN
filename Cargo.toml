@@ -12,7 +12,7 @@ members = [
 version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
-license = "LicenseRef-NOETARYN-All-Rights-Reserved"
+license = "Apache-2.0"
 publish = false
 
 # Mature, widely used crates only. Versions are pinned exactly by Cargo.lock and

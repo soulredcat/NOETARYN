@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Mechanical application of the pre-registered G1 decision rules
 //! (docs/G1.md, protocol g1-prereg-1) to evaluation reports. No judgement is
 //! involved: every hypothesis is a fixed comparison of rates or Wilson 95%

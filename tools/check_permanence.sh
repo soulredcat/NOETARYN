@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # ADR-022: no temporary code. Rejects stopgap markers in code.
 #
 #   tools/check_permanence.sh           # lines added in the staged diff

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Narrow exact-affine baseline. No tool calls or autonomous execution."""
 from dataclasses import dataclass
 from fractions import Fraction

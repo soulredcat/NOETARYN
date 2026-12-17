@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Independent evaluator (docs/EVALUATOR.md).
 //!
 //! The evaluator runs as its own operating-system account. It holds the

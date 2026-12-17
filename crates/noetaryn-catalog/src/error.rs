@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 use noetaryn_store::{CasError, Digest, ManifestError};
 
 #[derive(Debug, thiserror::Error)]
