@@ -18,6 +18,7 @@ mod buffers;
 mod engine;
 mod gradients;
 mod launch;
+pub mod blas;
 pub mod matmul;
 #[cfg(test)]
 mod tests;

@@ -34,7 +34,7 @@ tempfile = "3.27"
 # Operating-system randomness for evaluator exam seeds.
 getrandom = "0.4.4"
 # CUDA driver, NVRTC and cuBLAS bindings; libraries are loaded at run time.
-cudarc = { version = "0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cublas", "dynamic-loading", "cuda-13010"] }
+cudarc = { version = "0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cublas", "cublaslt", "dynamic-loading", "cuda-13010"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

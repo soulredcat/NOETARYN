@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+//! cuBLASLt descriptors, matrix layouts and the algorithm chosen for one
+//! product.
+//!
+//! A row-major matrix is the column-major view of its transpose, so the
+//! row-major `D = op(A)·op(B)` is issued as the column-major
+//! `Dᵀ = op(B)ᵀ·op(A)ᵀ`: cuBLASLt's first operand is the row-major B and
+//! its second the row-major A.
+
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::ptr::null_mut;
+
+use cudarc::cublas::sys::cublasOperation_t;
+use cudarc::cublaslt::{result as lt, sys};
+
+use super::*;
+
+pub(super) struct Plan {
+    pub(super) desc: sys::cublasLtMatmulDesc_t,
+    /// cuBLASLt's first operand: the row-major B.
+    pub(super) lt_a: sys::cublasLtMatrixLayout_t,
+    /// cuBLASLt's second operand: the row-major A.
+    pub(super) lt_b: sys::cublasLtMatrixLayout_t,
+    pub(super) d: sys::cublasLtMatrixLayout_t,
+    pub(super) algo: sys::cublasLtMatmulAlgo_t,
+}
+
+/// Sets one descriptor attribute from a host value.
+///
+/// # Safety
+/// `desc` must be live and `T` the attribute's C type.
+unsafe fn set<T>(desc: sys::cublasLtMatmulDesc_t, attr: sys::cublasLtMatmulDescAttributes_t, value: &T) -> Result<(), GpuError> {
+    // SAFETY: guaranteed by the caller; cuBLASLt copies the value.
+    unsafe { lt::set_matmul_desc_attribute(desc, attr, (value as *const T).cast(), size_of::<T>()) }.map_err(err)
+}
+
+impl Plan {
+    pub(super) fn new(handle: sys::cublasLtHandle_t, g: &Gemm, workspace: usize) -> Result<Self, GpuError> {
+        use sys::cublasLtEpilogue_t as E;
+        use sys::cublasLtMatmulDescAttributes_t as A;
+        use sys::cudaDataType::{CUDA_R_16BF, CUDA_R_32F};
+        let op = |t: bool| if t { cublasOperation_t::CUBLAS_OP_T } else { cublasOperation_t::CUBLAS_OP_N };
+        let (m, n, k) = (g.m as u64, g.n as u64, g.k as u64);
+        let desc = lt::create_matmul_desc(sys::cublasComputeType_t::CUBLAS_COMPUTE_32F, CUDA_R_32F).map_err(err)?;
+        // SAFETY: cublasLtMatmulAlgo_t is plain data, filled by the heuristic
+        // below before it is used.
+        let algo = unsafe { std::mem::zeroed() };
+        let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo };
+        plan.lt_a = if g.tb { lt::create_matrix_layout(CUDA_R_16BF, k, n, k as i64) } else { lt::create_matrix_layout(CUDA_R_16BF, n, k, n as i64) }.map_err(err)?;
+        plan.lt_b = if g.ta { lt::create_matrix_layout(CUDA_R_16BF, m, k, m as i64) } else { lt::create_matrix_layout(CUDA_R_16BF, k, m, k as i64) }.map_err(err)?;
+        let out = match g.out {
+            Out::Bf16 => CUDA_R_16BF,
+            Out::F32 => CUDA_R_32F,
+        };
+        plan.d = lt::create_matrix_layout(out, n, m, n as i64).map_err(err)?;
+        let (epilogue, bias_type) = match g.epilogue {
+            Epilogue::Plain => (E::CUBLASLT_EPILOGUE_DEFAULT, None),
+            Epilogue::Bias => (E::CUBLASLT_EPILOGUE_BIAS, Some(out)),
+            Epilogue::GeluAuxBias => (E::CUBLASLT_EPILOGUE_GELU_AUX_BIAS, Some(CUDA_R_16BF)),
+            Epilogue::DGelu => (E::CUBLASLT_EPILOGUE_DGELU, None),
+            Epilogue::BiasGradOfB => (E::CUBLASLT_EPILOGUE_BGRADA, Some(CUDA_R_32F)),
+        };
+        // SAFETY: `desc` is live and every value has its attribute's C type.
+        unsafe {
+            set(desc, A::CUBLASLT_MATMUL_DESC_TRANSA, &op(g.tb))?;
+            set(desc, A::CUBLASLT_MATMUL_DESC_TRANSB, &op(g.ta))?;
+            set(desc, A::CUBLASLT_MATMUL_DESC_EPILOGUE, &epilogue)?;
+            if let Some(t) = bias_type {
+                set(desc, A::CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE, &t)?;
+            }
+            if matches!(g.epilogue, Epilogue::GeluAuxBias | Epilogue::DGelu) {
+                set(desc, A::CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_LD, &(n as i64))?;
+                set(desc, A::CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_DATA_TYPE, &CUDA_R_16BF)?;
+            }
+        }
+        let pref = lt::create_matmul_pref().map_err(err)?;
+        let bytes = workspace as u64;
+        // SAFETY: `pref` is live; the attribute is a uint64_t. The layouts and
+        // descriptor are live; `pref` is destroyed once, after the query.
+        let found = unsafe {
+            lt::set_matmul_pref_attribute(pref, sys::cublasLtMatmulPreferenceAttributes_t::CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, (&raw const bytes).cast(), size_of::<u64>())
+                .map_err(err)
+                .and_then(|()| lt::get_matmul_algo_heuristic(handle, desc, plan.lt_a, plan.lt_b, plan.d, plan.d, pref).map_err(|e| GpuError(format!("no cuBLASLt algorithm for {g:?}: {e:?}"))))
+        };
+        // SAFETY: created above and not used again.
+        unsafe { lt::destroy_matmul_pref(pref) }.map_err(err)?;
+        plan.algo = found?.algo;
+        Ok(plan)
+    }
+
+    /// Points the epilogue at this call's bias and auxiliary buffers.
+    ///
+    /// # Safety
+    /// The descriptor must be live; the addresses are the caller's operands.
+    pub(super) unsafe fn set_pointers(&self, g: &Gemm, ops: Operands) -> Result<(), GpuError> {
+        use sys::cublasLtMatmulDescAttributes_t as A;
+        let (bias, aux) = (ops.bias as *const c_void, ops.aux as *const c_void);
+        // SAFETY: guaranteed by the caller; pointer attributes are `void*`.
+        unsafe {
+            if matches!(g.epilogue, Epilogue::Bias | Epilogue::GeluAuxBias | Epilogue::BiasGradOfB) {
+                set(self.desc, A::CUBLASLT_MATMUL_DESC_BIAS_POINTER, &bias)?;
+            }
+            if matches!(g.epilogue, Epilogue::GeluAuxBias | Epilogue::DGelu) {
+                set(self.desc, A::CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_POINTER, &aux)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Plan {
+    fn drop(&mut self) {
+        // SAFETY: each object was created by `new` and is destroyed once.
+        unsafe {
+            for layout in [self.lt_a, self.lt_b, self.d] {
+                if !layout.is_null() {
+                    lt::destroy_matrix_layout(layout).ok();
+                }
+            }
+            lt::destroy_matmul_desc(self.desc).ok();
+        }
+    }
+}

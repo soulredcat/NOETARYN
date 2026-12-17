@@ -78,6 +78,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |
 | `crates/noetaryn-learn/src/compute/cpu/` | CPU kernels, thread-parallel helpers and the reference stepper (the oracle) |
 | `crates/noetaryn-learn/src/compute/cuda/` | CUDA engine: kernels, buffers, launches, gradients, updates, BF16 tensor-core products |
+| `crates/noetaryn-learn/src/compute/cuda/blas/` | Tensor-core matrix products through cuBLASLt: BF16 operands, FP32 accumulation, fused epilogues, plan cache |
 | `crates/noetaryn-learn/src/training/` | Training state, the deterministic loop and resumable checkpoints |
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |

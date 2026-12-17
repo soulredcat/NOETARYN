@@ -9,7 +9,7 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | Crate | Version | License | Purpose |
 |---|---|---|---|
 | clap | 4.6.9 | MIT OR Apache-2.0 | command-line parsing |
-| cudarc | 0.19.10 | MIT OR Apache-2.0 | CUDA driver, NVRTC and cuBLAS bindings (libraries loaded at run time) |
+| cudarc | 0.19.10 | MIT OR Apache-2.0 | CUDA driver, NVRTC, cuBLAS and cuBLASLt bindings (libraries loaded at run time) |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 | operating-system randomness for the evaluator's exam seeds |
 | libc | 0.2.191 | MIT OR Apache-2.0 | renameat2, flock, posix_fadvise, getrusage, umask, geteuid |
 | serde | 1.0.230 | MIT OR Apache-2.0 | serialization framework |
@@ -118,12 +118,12 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 - **Compatibility.** Every package in the closure has an SPDX expression that can be met with permissive licenses compatible with Apache-2.0 distribution (Apache-2.0, MIT, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense). There is no copyleft license, and none is unknown or unverified.
 - **Redistribution obligations.** This repository does not vendor dependencies. Cargo fetches them, under their own licenses, from crates.io using `Cargo.lock`. No binaries are distributed (`publish = false`; there are no releases). If binaries are ever distributed, they must carry the license texts and copyright notices of the bundled crates, which each crate ships in its own source package. MIT, BSD, ISC, Zlib, Unicode and BSL all require this.
 - **Copyright notices.** No third-party source code is copied into this repository. The copyright notices stay in each crate's own files and are not reproduced or relicensed here.
-- **Proprietary components.** The NVIDIA CUDA driver, NVRTC and cuBLAS are proprietary NVIDIA software under NVIDIA's license terms. `cudarc` loads them at run time from the system installation. They are not part of this repository, not distributed with it, and not covered by its license. The CUDA kernels in `crates/noetaryn-learn` are project source, compiled at run time by NVRTC.
+- **Proprietary components.** The NVIDIA CUDA driver, NVRTC, cuBLAS and cuBLASLt are proprietary NVIDIA software under NVIDIA's license terms. `cudarc` loads them at run time from the system installation. They are not part of this repository, not distributed with it, and not covered by its license. The CUDA kernels in `crates/noetaryn-learn` are project source, compiled at run time by NVRTC.
 
 ## Non-Rust runtime dependencies
 
 - PostgreSQL 18 server and client tools (`pg_dump`, `pg_restore`; `initdb`, `pg_ctl`, `createdb` for ephemeral test clusters), from the operating system packages (PostgreSQL License). Located via `$NOETARYN_PG_BINDIR` or `pg_config --bindir`.
-- NVIDIA CUDA driver, NVRTC and cuBLAS (proprietary, NVIDIA license terms), loaded at run time; see License compliance.
+- NVIDIA CUDA driver, NVRTC, cuBLAS and cuBLASLt (proprietary, NVIDIA license terms; cuBLASLt ships in the cuBLAS package), loaded at run time; see License compliance.
 - OpenSSH `ssh-keygen` (`/usr/bin/ssh-keygen`, BSD-style license) for the independent evaluator's Ed25519 signatures (docs/evaluation/EVALUATOR.md); `sudo` for running the evaluator as its own account.
 - Linux kernel interfaces: `renameat2(RENAME_NOREPLACE)` (fallback: link + unlink), `flock`, `posix_fadvise`, `/proc/self/io`, `/proc/self/clear_refs`.
 - No containers, no network services other than the local PostgreSQL server.
