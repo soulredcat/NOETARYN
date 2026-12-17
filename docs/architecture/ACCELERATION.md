@@ -2,7 +2,7 @@
 
 Owner directive: maximize the hardware for speed and capability, never ship temporary code, and delete a slower path once a faster one is validated (ADR-016, ADR-019, ADR-022). `noetaryn-learn` trains on the GPU only. The CPU training backend was removed after the GPU backend passed validation and measured about 25 times faster. Machine specifications stay private (ADR-020).
 
-## Design (`crates/noetaryn-learn/src/gpu.rs`)
+## Design (`crates/noetaryn-learn/src/compute/cuda/`)
 - **Same model and optimizer.** Embedding, pre-LayerNorm attention and MLP blocks, tied output head, cross-entropy and AdamW with global-norm clipping, all computed for the whole batch on the device. Parameters, gradients, AdamW moments and every saved activation stay resident on the GPU. The host transfers only the token windows in and the per-token losses and gradient-norm partials out. It reads parameters back only for validation scoring and checkpoints.
 - **Mature components.** `cudarc` 0.19 provides the CUDA driver, NVRTC and cuBLAS bindings. The libraries are loaded at run time. Dense products, including the batched per-head attention products, are cuBLAS strided-batched SGEMM in the default math mode: FP32 without TF32 conversion. The 18 remaining kernels (LayerNorm, softmax, GELU, head split and merge, cross-entropy, embedding gradients, AdamW) are CUDA C compiled for the device's compute capability at start-up.
 - **Deterministic.** One stream, no floating-point atomics, and every reduction in a fixed order:
@@ -12,7 +12,7 @@ Owner directive: maximize the hardware for speed and capability, never ship temp
   - f64 partials for the gradient norm.
 
   Two runs on the same device, driver and library versions are bitwise identical, including across checkpoint resume. Each run records `backend` and `cublas_version`.
-- **Verified against an oracle.** `src/reference.rs` holds the sequential CPU implementation of the gradient (the hand-derived backward pass, itself checked against finite differences) and of AdamW. It is used only by the tests and by `noetaryn-learn gpu-check`.
+- **Verified against an oracle.** `src/compute/cpu/reference.rs` holds the sequential CPU implementation of the gradient (the hand-derived backward pass, itself checked against finite differences) and of AdamW. It is used only by the tests and by `noetaryn-learn gpu-check`.
 
 ## Validation and measurements (`gpu-check`, registered G1 model, 842,624 parameters)
 
@@ -46,10 +46,28 @@ Owner directive: maximize the hardware for speed and capability, never ship temp
 - G1 (EXPERIMENTS.md E002) ran before the system cuBLAS was installed, with NVIDIA's cuBLAS 12.8.4 release found through `LD_LIBRARY_PATH`. The code is the same for both versions, and every run records `cublas_version`.
 - Without the libraries, training stops at start-up with a message naming the missing library.
 
-## Next steps
-The aim of each step is more throughput or capability. Each is validated against the oracle and measured before it replaces the path it supersedes.
-1. **Fused attention.** A flash-style kernel that keeps scores in on-chip memory, never materializing the T×T matrices. Removes the dominant memory traffic and lets context length grow.
-2. **Epilogue fusion.** Bias, GELU and residual additions are applied in the GEMM epilogue (cuBLASLt), and LayerNorm is fused with the residual. This cuts kernel count and memory passes.
-3. **Tensor-core precision.** BF16 operands with FP32 accumulation and FP32 master weights. Adopted after its effect on the G1 metrics is measured against the FP32 path.
-4. **GPU evaluation.** A batched forward-only and greedy-decoding scorer on the device, replacing the CPU scorer used for validation and exams once it agrees with it.
-5. **Multiple GPUs.** Data-parallel and then tensor-parallel training with deterministic collective order (NCCL), when more than one device is available.
+## Maximal engine (ADR-026)
+No experiment runs until this engine is built, validated against the oracle and measured (AGENTS.md section 0). It trains the same model as the FP32 engine above, which stays only to reproduce G1, G1b and R1. Measurements stay private (ADR-020).
+
+1. **Tensor-core products with fused epilogues: built** (`compute/cuda/blas/`).
+   - Every dense product runs through cuBLASLt with BF16 operands and FP32 accumulation.
+   - Bias, GELU with its stored pre-activation, the GELU derivative, residual accumulation into FP32 and the FP32 bias gradient of weight products are fused into the product's epilogue.
+   - Each distinct product is planned once.
+   - Tests compare every epilogue with FP64 host products and check bitwise repeatability.
+2. **Attention: built** (`compute/cuda/attention/`). NOETARYN's own kernels, compiled with NVRTC for the model's head dimension (a multiple of 16 up to 128).
+   - Exact causal attention computed tile by tile in shared memory and registers, with an online softmax on BF16 tensor cores. The T×T score matrix is never stored.
+   - The forward pass keeps each query's base-2 log-sum-exp, from which the backward pass rebuilds the probabilities.
+   - The backward pass reduces key and value gradients in one kernel per key tile and query gradients in one kernel per query tile. It recomputes scores instead of using atomics, so gradients are bitwise reproducible.
+   - Tests compare outputs and gradients with FP64 attention of the same BF16 inputs for head dimensions 16 to 128, partial tiles, sharp softmaxes and a single position: errors stay within BF16 rounding.
+3. **Mixed-precision training step.**
+   - FP32 master weights and AdamW moments, with a BF16 copy of the weights written by the fused AdamW kernel.
+   - FP32 residual stream.
+   - Fused LayerNorm forward and backward.
+   - Chunked logits with fused cross-entropy.
+   - Gradient norm and clipping on the device.
+   - Validated against the oracle within BF16 tolerance, with a bitwise repeatability and resume check.
+4. **Whole step as one CUDA Graph**, with learning rate and bias corrections read from device memory.
+5. **GPU evaluation.** Batched scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer.
+6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.
+
+Multiple GPUs come after this: data-parallel and then tensor-parallel training with a deterministic collective order, when more than one device is available.

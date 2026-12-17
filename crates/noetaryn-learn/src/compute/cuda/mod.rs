@@ -13,11 +13,14 @@
 //!
 //! The CUDA driver, NVRTC and cuBLAS are loaded at run time; requirements
 //! are in docs/architecture/ACCELERATION.md. BF16 tensor-core products are in [`matmul`].
+//! The maximal engine (ADR-026) is built from [`blas`] (cuBLASLt products with
+//! fused epilogues) and [`attention`] (NOETARYN's own attention kernels).
 
 mod buffers;
 mod engine;
 mod gradients;
 mod launch;
+pub mod attention;
 pub mod blas;
 pub mod matmul;
 #[cfg(test)]
