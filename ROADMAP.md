@@ -1,9 +1,18 @@
 # Research direction
 
-1. Reproducible experimental foundations and measurable baselines.
-2. Research into learning, reasoning, memory and generalization.
-3. Independent evaluation across unfamiliar task families.
-4. Human-supervised AI-assisted scientific research and capability assessment.
-5. Long-term research towards general intelligence, subject to scientific evidence and safety review.
+The charter is GOAL.md (ADR-023). The long-term research objective is artificial general intelligence; nothing here is a timeline or a claim that it has been achieved.
 
-These are research directions, not a guaranteed timeline or a claim of AGI. Public results will be selected after review.
+## Development sequence
+
+| Phase | Objective | Status (verified) |
+|---|---|---|
+| B0 | Current-state audit: repository, running experiments, model artifacts, evaluator installation, architectural compatibility | Done 2026-12-18 (PROGRESS.md, B0 audit) |
+| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | Next. Its English corpus and human-written dialogue need owner authorization for network acquisition and source boundaries |
+| B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication | Not started |
+| B3 | Memory research: working, semantic, episodic and associative memory, with retention and retrieval tests | Not started |
+| B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline | Not started |
+| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning | Synthetic reasoning experiments only (G1, G1b, R1) |
+| B6 | Integrated evaluation of one candidate across independently authored tasks | Not started |
+| B7 | Research-assistant qualification under independent human review | Not started |
+
+Each phase advances on evidence, not on the number of modules built. The evidence gates in docs/GATES.md still apply: B1–B5 build toward G2 (integrated cognitive evaluation), B6 is the G2 evaluation itself, and B7 corresponds to G3–G4.

@@ -12,7 +12,7 @@ Open after G0-D:
 - Storage device: on the current development machine, large-object ingest is bounded by the storage device, not the CPU (E001; measurements and machine specifications are private). A faster volume for the hot object store is an owner hardware decision.
 - Small-object durability: one fsync per object limits durable ingest, backup and restore to about 300 objects/s (E001). Implement group commit (batched durability barriers) before any workload stores many small objects; bulk data already goes into shards.
 - No off-host or second-device backup exists yet; backups currently land on the same volume as the store. Choose a backup target on a different physical device.
-- Not implemented: Zstandard representations, Parquet object lists, token-shard and Safetensors writers, multi-host backends, TLS for remote catalogs, tombstones for legal deletion.
+- Not implemented: Zstandard representations, Parquet object lists, multi-host backends, TLS for remote catalogs, tombstones for legal deletion. (Token-shard and Safetensors writers exist since G1.)
 - Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
 
 Open after G1 (EXPERIMENTS.md E002):
@@ -20,3 +20,10 @@ Open after G1 (EXPERIMENTS.md E002):
 - The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
 - Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/ACCELERATION.md, next steps).
 - The independent evaluator is implemented but not yet installed (`sudo tools/evaluator_install.sh`, owner). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
+
+Open after B0 (GOAL.md, ADR-023):
+- Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.
+- The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
+- Tokenizer v1 is byte-level (257 symbols). Real text at useful context lengths needs a learned tokenizer with its own versioned identity.
+- Training is FP32 on cuBLAS at a 128-token context. Conversation-scale models need BF16 tensor-core matrix products with FP32 accumulation, fused attention and long contexts, validated against the FP32 reference.
+- There is no inference interface (`noetaryn chat`), no conversational evaluation protocol, and no memory, routing or metacognitive component yet.

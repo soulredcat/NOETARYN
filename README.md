@@ -2,7 +2,7 @@
 
 **Beyond memorization. Towards general intelligence.**
 
-NOETARYN is an independent research initiative investigating artificial general intelligence (AGI), cognitive architectures, reasoning, continual learning, knowledge acquisition, and cross-domain generalization. The long-term research objective is general intelligence, not a claim that AGI has been achieved.
+NOETARYN is an independent research initiative investigating artificial general intelligence (AGI) through a brain-inspired cognitive architecture: learning mechanisms, differentiated memory, reasoning, knowledge acquisition and cross-domain generalization. The charter is [GOAL.md](GOAL.md). The long-term research objective is general intelligence, not a claim that AGI has been achieved.
 
 Research explores learning and reasoning from first principles, with locally developed models and evidence-driven evaluation.
 
@@ -13,7 +13,7 @@ Research explores learning and reasoning from first principles, with locally dev
 - Which architectures offer the best measured capability at a given resource budget?
 
 ## Status
-**Early research initiative.** The durable storage and catalog foundation (gate G0-D) is implemented and tested; see PROGRESS.md. No AGI, superintelligence, or trained foundation-model release is claimed. Results will be published selectively when reviewed, with reproducibility details and limitations where appropriate.
+**Early research initiative.** The durable storage and catalog foundation (G0-D), from-scratch neural baselines on a native CUDA backend (G1, G1b) and an independent evaluator are implemented and tested; see PROGRESS.md. No AGI, superintelligence, or trained foundation-model release is claimed. Results will be published selectively when reviewed, with reproducibility details and limitations where appropriate.
 
 ## Source code
 Since 2026-12-17 the research source code is developed in this repository (owner decision; see [PUBLICATION.md](PUBLICATION.md)). Credentials, private data, raw hardware inventory and blind evaluation material are never committed here.
@@ -23,6 +23,8 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `crates/noetaryn-store` | Rust content-addressed object store (SHA-256), canonical and segmented manifests, safetensors and token-shard formats |
 | `crates/noetaryn-catalog` | PostgreSQL catalog: pinned forward-only migrations, transactional publication, rights admission, integrity checks, backup/restore |
 | `crates/noetaryn-cli` | `noetaryn-store` operator CLI and the E001 storage benchmark |
+| `crates/noetaryn-learn` | From-scratch training (native CUDA and cuBLAS, validated against a CPU reference), synthetic data generators, evaluation |
+| `crates/noetaryn-eval` | Independent evaluator: hidden exams, exposure exclusion, OpenSSH-signed scores and decisions |
 | `db/migrations`, `contracts` | SQL schema and storage contract |
 | `noetaryn`, `tests`, `tools` | G0 Python reference harness and contract tests |
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |

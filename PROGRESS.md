@@ -4,11 +4,25 @@
 - G0-D (durable infrastructure): implemented and measured; see below and EXPERIMENTS.md E001 (storage benchmark, 2026-12-17).
 - G1 (from-scratch baselines): protocol g1-prereg-1 completed on the GPU backend (EXPERIMENTS.md E002, 2026-12-17). H1 (language) and H2 (agreement) are accepted; H3 (IID reasoning) is rejected because multi-digit addition was not learned. The evaluation is candidate-side.
 - G1b (scaled model, least-significant-digit-first addition): protocol g1b-prereg-1 completed (EXPERIMENTS.md E003, 2026-12-18). H1, H2 and H3 are accepted. Addition reaches 100% in distribution (G1: 0.1–0.4%) but does not generalize to 4-digit operands. Chain lookup rises from 17–19% to 53–56%. The evaluation is candidate-side.
-- Independent evaluator (docs/EVALUATOR.md): implemented, tested, and run end to end on the G1 and G1b candidates in a throwaway state directory. It is not yet installed under its own operating-system account; installation needs the owner's administrator rights.
-- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; training in progress.
+- Independent evaluator (docs/EVALUATOR.md): implemented, tested, and installed 2026-12-18 under its own operating-system account (contracts/evaluator/installs.md); custody checks passed after installation.
+- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; exam sealed by the installed evaluator; training in progress.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/ACCELERATION.md); the CPU trainer was removed under ADR-022.
-- G2–G6: not started. G2 needs an independent evaluator.
+- G2–G6: not started. The independent evaluator G2 requires is installed (docs/EVALUATOR.md, contracts/evaluator/installs.md).
+- Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - No pretrained model, AGI, or independent capability qualification exists.
+
+## B0 current-state audit (2026-12-18)
+
+Charter adoption (GOAL.md, ADR-023) started with an audit of what exists. No completed work was reset or rebuilt.
+
+| Item | Verified state |
+|---|---|
+| Repository | `main` at 4f5e07d, identical to `origin/main`; clean working tree; one branch |
+| Running experiments | R1 training was stopped externally at step 4,450 of seed 1. It resumed from its step-4,000 checkpoint, and the losses at the five steps logged before and after the stop are bitwise identical (deterministic recovery on a real interruption). R1 evaluation: exam sealed (sha256 53b7b1ec…); 5 of the 6 frozen G1/G1b candidates scored before the stop. The interrupted sixth score signed nothing and used no slot. |
+| Model artifacts | All eight G1 and G1b checkpoints (3 seeds + control each) match the SHA-256 recorded by their training runs |
+| Evaluator | Installed binary c23a6022… built from 6b29752. The researcher account cannot list the state directory; the binary is root-owned; sudo permits only that binary as the evaluator account; a state-path override is ignored |
+| Tests | Library tests 58 passed (store 25, learn 26, eval 7) and workspace clippy clean on 2026-12-18; PostgreSQL integration suites last passed at G0-D |
+| Compatibility with the charter | Rust, native CUDA and cuBLAS, Safetensors, token shards, SHA-256 and the CAS/PostgreSQL catalog are in place. The gaps are listed in ISSUES.md under "Open after B0". |
 
 ## G0-D evidence (2026-12-17)
 Implemented in Rust (`crates/`), validated against real PostgreSQL 18.7:

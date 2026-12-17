@@ -33,3 +33,13 @@
   - No temporary code is merged: no placeholders, prototype-only paths, stopgap formats, "for now" versions or workarounds that a later rewrite must remove. When a prerequisite is missing (a library or an approval), the work waits for the prerequisite and the missing step is stated; no substitute is shipped.
   - When a faster, more advanced implementation is validated against the reference and measured faster, the slower implementation is deleted, not kept as an option or a fallback. The only code kept beside it is the reference used to verify correctness (tests and `gpu-check`); it does not run in production paths. Earlier results stay reproducible from the commit recorded in their experiment entry.
   - `tools/check_permanence.sh` enforces the marker part of this rule. It runs in the pre-commit hook and refuses stopgap markers in added code lines; `--all` scans the whole tree.
+
+## Brain-inspired cognitive architecture charter
+
+- ADR-023: Owner directive (2026-12-18): GOAL.md, "NOETARYN — brain-inspired cognitive architecture", is the project charter. It supersedes the bootstrap research charter, which stays in the private workspace's history. Consequences:
+  - The Transformer stays the validated baseline. Brain-inspired mechanisms (sparse, recurrent, modular or routed computation; differentiated memory; predictive correction; metacognition) enter only as registered, bounded experiments against it, at matched resource budgets where possible, each with a documented decision.
+  - Neural units and synapses are represented as dense or sparse tensors in CPU or GPU memory and persisted as immutable Safetensors artifacts. There is no per-neuron software object, and no weights live in PostgreSQL rows.
+  - The development sequence B0–B7 (ROADMAP.md) runs inside the existing evidence gates (docs/GATES.md); approval boundaries are never crossed automatically.
+  - Conversation comes first (B1): an independently trained English conversational model behind a native `noetaryn chat`, with no hardcoded responses, external inference or third-party pretrained weights.
+  - Qualification thresholds (90/100 per primary discipline, 95/100 conversation, 90/100 for cross-domain reasoning, generalization, retention and metacognitive accuracy) are internal research targets, defined before the corresponding experiments, and never met by synthetic or familiar task families alone.
+  - Earlier owner decisions stay in force: from-scratch training, English only, no containers, maximize the hardware and never build temporary code, and no hardware specifications in public.
