@@ -29,7 +29,7 @@ pub enum Epilogue {
 }
 
 /// A row-major product `D[m×n] = op(A)·op(B)`, where op(A) is m×k and op(B)
-/// is k×n.
+/// is k×n. Leading dimensions are row strides in elements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Gemm {
     pub m: usize,
@@ -39,18 +39,31 @@ pub struct Gemm {
     pub ta: bool,
     /// B is stored n×k and used transposed.
     pub tb: bool,
+    pub lda: usize,
+    pub ldb: usize,
+    pub ldd: usize,
     pub out: Out,
-    /// Adds the product to the existing D instead of overwriting it.
+    /// Adds the summand C (D itself unless [`Operands::c`] is given) to the product.
     pub accumulate: bool,
     pub epilogue: Epilogue,
 }
 
-/// Device addresses of a product's operands. `bias` and `aux` are read only
-/// by the epilogues that use them.
+impl Gemm {
+    /// `D = op(A)·op(B)` of densely packed operands, overwriting an FP32 D.
+    pub fn new(m: usize, n: usize, k: usize, ta: bool, tb: bool) -> Self {
+        let (lda, ldb) = (if ta { m } else { k }, if tb { k } else { n });
+        Self { m, n, k, ta, tb, lda, ldb, ldd: n, out: Out::F32, accumulate: false, epilogue: Epilogue::Plain }
+    }
+}
+
+/// Device addresses of a product's operands, each aligned to 16 bytes. `c`
+/// is the summand of an accumulating product (0: D itself); `bias` and
+/// `aux` are read only by the epilogues that use them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Operands {
     pub a: u64,
     pub b: u64,
+    pub c: u64,
     pub d: u64,
     pub bias: u64,
     pub aux: u64,

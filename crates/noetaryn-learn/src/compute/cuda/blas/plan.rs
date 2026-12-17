@@ -14,6 +14,7 @@ use std::ptr::null_mut;
 use cudarc::cublas::sys::cublasOperation_t;
 use cudarc::cublaslt::{result as lt, sys};
 
+use super::lt::ALIGN;
 use super::*;
 
 pub(super) struct Plan {
@@ -47,13 +48,14 @@ impl Plan {
         // below before it is used.
         let algo = unsafe { std::mem::zeroed() };
         let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo };
-        plan.lt_a = if g.tb { lt::create_matrix_layout(CUDA_R_16BF, k, n, k as i64) } else { lt::create_matrix_layout(CUDA_R_16BF, n, k, n as i64) }.map_err(err)?;
-        plan.lt_b = if g.ta { lt::create_matrix_layout(CUDA_R_16BF, m, k, m as i64) } else { lt::create_matrix_layout(CUDA_R_16BF, k, m, k as i64) }.map_err(err)?;
+        let (lda, ldb) = (g.lda as i64, g.ldb as i64);
+        plan.lt_a = if g.tb { lt::create_matrix_layout(CUDA_R_16BF, k, n, ldb) } else { lt::create_matrix_layout(CUDA_R_16BF, n, k, ldb) }.map_err(err)?;
+        plan.lt_b = if g.ta { lt::create_matrix_layout(CUDA_R_16BF, m, k, lda) } else { lt::create_matrix_layout(CUDA_R_16BF, k, m, lda) }.map_err(err)?;
         let out = match g.out {
             Out::Bf16 => CUDA_R_16BF,
             Out::F32 => CUDA_R_32F,
         };
-        plan.d = lt::create_matrix_layout(out, n, m, n as i64).map_err(err)?;
+        plan.d = lt::create_matrix_layout(out, n, m, g.ldd as i64).map_err(err)?;
         let (epilogue, bias_type) = match g.epilogue {
             Epilogue::Plain => (E::CUBLASLT_EPILOGUE_DEFAULT, None),
             Epilogue::Bias => (E::CUBLASLT_EPILOGUE_BIAS, Some(out)),
@@ -74,12 +76,17 @@ impl Plan {
                 set(desc, A::CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_DATA_TYPE, &CUDA_R_16BF)?;
             }
         }
+        use sys::cublasLtMatmulPreferenceAttributes_t as P;
         let pref = lt::create_matmul_pref().map_err(err)?;
-        let bytes = workspace as u64;
-        // SAFETY: `pref` is live; the attribute is a uint64_t. The layouts and
-        // descriptor are live; `pref` is destroyed once, after the query.
+        let (bytes, align) = (workspace as u64, ALIGN as u32);
+        // Operands may start at any 16-byte boundary (cuBLASLt otherwise assumes 256).
+        let aligned = [P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_A_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_B_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_C_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_D_BYTES];
+        // SAFETY: `pref` is live; the workspace attribute is a uint64_t and the
+        // alignments are uint32_t. The layouts and descriptor are live; `pref`
+        // is destroyed once, after the query.
         let found = unsafe {
-            lt::set_matmul_pref_attribute(pref, sys::cublasLtMatmulPreferenceAttributes_t::CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, (&raw const bytes).cast(), size_of::<u64>())
+            lt::set_matmul_pref_attribute(pref, P::CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, (&raw const bytes).cast(), size_of::<u64>())
+                .and_then(|()| aligned.iter().try_for_each(|&a| lt::set_matmul_pref_attribute(pref, a, (&raw const align).cast(), size_of::<u32>())))
                 .map_err(err)
                 .and_then(|()| lt::get_matmul_algo_heuristic(handle, desc, plan.lt_a, plan.lt_b, plan.d, plan.d, pref).map_err(|e| GpuError(format!("no cuBLASLt algorithm for {g:?}: {e:?}"))))
         };

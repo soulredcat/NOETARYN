@@ -14,7 +14,8 @@
 //! The CUDA driver, NVRTC and cuBLAS are loaded at run time; requirements
 //! are in docs/architecture/ACCELERATION.md. BF16 tensor-core products are in [`matmul`].
 //! The maximal engine (ADR-026) is built from [`blas`] (cuBLASLt products with
-//! fused epilogues) and [`attention`] (NOETARYN's own attention kernels).
+//! fused epilogues), [`attention`] (NOETARYN's own attention kernels) and
+//! [`mixed`] (the mixed-precision training step).
 
 mod buffers;
 mod engine;
@@ -23,6 +24,7 @@ mod launch;
 pub mod attention;
 pub mod blas;
 pub mod matmul;
+pub mod mixed;
 #[cfg(test)]
 mod tests;
 mod update;
@@ -58,7 +60,7 @@ fn err(e: impl fmt::Debug) -> GpuError {
     GpuError(format!("{e:?}"))
 }
 
-/// True when the CUDA driver, NVRTC and cuBLAS libraries can be loaded.
+/// True when the CUDA driver, NVRTC, cuBLAS and cuBLASLt libraries can be loaded.
 pub fn libraries_present() -> Result<(), GpuError> {
     // SAFETY: each call only tries to load the library and reports success.
     let found = unsafe {
@@ -66,6 +68,7 @@ pub fn libraries_present() -> Result<(), GpuError> {
             ("CUDA driver", cudarc::driver::sys::is_culib_present()),
             ("NVRTC", cudarc::nvrtc::sys::is_culib_present()),
             ("cuBLAS", cudarc::cublas::sys::is_culib_present()),
+            ("cuBLASLt", cudarc::cublaslt::sys::is_culib_present()),
         ]
     };
     let missing: Vec<&str> = found.iter().filter(|(_, ok)| !ok).map(|(n, _)| *n).collect();

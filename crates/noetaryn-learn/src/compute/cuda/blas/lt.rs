@@ -14,6 +14,8 @@ use super::*;
 
 /// Workspace for split reductions inside cuBLASLt kernels.
 const WORKSPACE_BYTES: usize = 32 << 20;
+/// Alignment, in bytes, every operand address must have.
+pub(super) const ALIGN: u64 = 16;
 
 /// cuBLASLt handle, workspace and the plans of every product run so far.
 pub struct Lt {
@@ -43,6 +45,9 @@ impl Lt {
     /// device buffer on the stream's context holding the operand at the
     /// shape `g` describes (row-major, densely packed).
     pub unsafe fn run(&self, g: Gemm, ops: Operands) -> Result<(), GpuError> {
+        if [ops.a, ops.b, ops.c, ops.d, ops.bias, ops.aux].iter().any(|p| p % ALIGN != 0) {
+            return Err(GpuError(format!("cuBLASLt operands of {g:?} are not {ALIGN}-byte aligned")));
+        }
         let mut plans = self.plans.borrow_mut();
         let plan = match plans.entry(g) {
             Entry::Occupied(e) => e.into_mut(),
@@ -55,6 +60,7 @@ impl Lt {
             plan.set_pointers(&g, ops)?;
             let (alpha, beta) = (1f32, if g.accumulate { 1f32 } else { 0f32 });
             let d = ops.d as *mut c_void;
+            let c = if ops.c == 0 { d } else { ops.c as *mut c_void };
             lt::matmul(
                 self.handle,
                 plan.desc,
@@ -65,7 +71,7 @@ impl Lt {
                 plan.lt_a,
                 ops.a as *const c_void,
                 plan.lt_b,
-                d,
+                c,
                 plan.d,
                 d,
                 plan.d,

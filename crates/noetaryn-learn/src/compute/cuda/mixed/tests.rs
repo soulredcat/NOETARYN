@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The mixed-precision step against the CPU oracle: gradients, a training
+//! trajectory, bitwise repeatability and checkpoint resume.
+
+use std::fs;
+
+use super::*;
+use crate::compute::cpu::reference::{self, ReferenceStepper};
+use crate::corpus::tokenizer::encode_document;
+use crate::model::{Layout, ModelConfig};
+use crate::support::rng::Rng;
+use crate::training::{load_checkpoint, train, Event, Stepper, TokenStream, TrainConfig, TrainState};
+
+fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
+    let diff: f64 = a.iter().zip(b).map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2)).sum();
+    let norm: f64 = b.iter().map(|&y| f64::from(y).powi(2)).sum();
+    (diff / norm.max(1e-300)).sqrt()
+}
+
+/// The tests need a CUDA device with BF16 tensor cores; without one they report and pass.
+fn engine_or_skip(layout: &Layout, batch: usize, state: &TrainState) -> Option<MixedEngine> {
+    match MixedEngine::new(layout, batch, state, 0) {
+        Ok(e) => Some(e),
+        Err(e) => {
+            eprintln!("SKIPPED: {e}");
+            None
+        }
+    }
+}
+
+/// Two layers, head dimension 32, a context that leaves a partial attention
+/// tile and a vocabulary that needs padding.
+const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 80, d_model: 64, n_layer: 2, n_head: 2, d_ff: 128 };
+
+#[test]
+fn gradients_match_the_oracle_within_bf16_rounding() {
+    let layout = Layout::new(MODEL);
+    let state = TrainState::fresh(&layout, 7);
+    let batch = 3;
+    let Some(mut engine) = engine_or_skip(&layout, batch, &state) else { return };
+    let mut rng = Rng::new(11);
+    let windows: Vec<u32> = (0..batch * (MODEL.ctx + 1)).map(|_| rng.below(256) as u32).collect();
+    let scale = 1.0 / (batch * MODEL.ctx) as f32;
+    let (cpu_nll, cpu_grad) = reference::batch_gradient(&layout, &state.params, &windows, scale);
+    let nll = engine.gradients(&windows, scale).unwrap();
+    let grad = engine.gradient_host().unwrap();
+    let total = rel_l2(&grad, &cpu_grad);
+    eprintln!("nll {nll} vs {cpu_nll}; gradient relative L2 {total:.3e}");
+    for t in &layout.tensors {
+        let r = t.offset..t.offset + t.len();
+        eprintln!("  {:>12} {:.3e}", t.name, rel_l2(&grad[r.clone()], &cpu_grad[r]));
+    }
+    // BF16 operands carry 8 significant bits (relative rounding 2^-9).
+    assert!((nll - cpu_nll).abs() / cpu_nll < 1e-4, "nll {nll} vs {cpu_nll}");
+    assert!(total < 1e-2, "gradient relative L2 error {total}");
+    for t in &layout.tensors {
+        let r = t.offset..t.offset + t.len();
+        let e = rel_l2(&grad[r.clone()], &cpu_grad[r]);
+        assert!(e < 2e-2, "tensor {}: relative L2 error {e}", t.name);
+    }
+    engine.gradients(&windows, scale).unwrap();
+    assert!(engine.gradient_host().unwrap() == grad, "repeated gradients differ");
+}
+
+#[test]
+fn micro_batches_accumulate_the_whole_batch_gradient() {
+    let layout = Layout::new(MODEL);
+    let state = TrainState::fresh(&layout, 3);
+    let batch = 4;
+    let Ok(mut whole) = MixedEngine::build(&layout, (batch, Some(batch)), &state, 0) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let mut split = MixedEngine::build(&layout, (batch, Some(2)), &state, 0).unwrap();
+    assert!(MixedEngine::build(&layout, (batch, Some(3)), &state, 0).is_err());
+    let mut rng = Rng::new(13);
+    let windows: Vec<u32> = (0..batch * (MODEL.ctx + 1)).map(|_| rng.below(256) as u32).collect();
+    let scale = 1.0 / (batch * MODEL.ctx) as f32;
+    let (nll_whole, nll_split) = (whole.gradients(&windows, scale).unwrap(), split.gradients(&windows, scale).unwrap());
+    let (g_whole, g_split) = (whole.gradient_host().unwrap(), split.gradient_host().unwrap());
+    // Same products and kernels; only the order of the batch sums differs.
+    assert!((nll_whole - nll_split).abs() / nll_whole < 1e-6, "nll {nll_whole} vs {nll_split}");
+    let e = rel_l2(&g_split, &g_whole);
+    eprintln!("micro-batches of 2 vs whole batch: gradient relative L2 {e:.3e}");
+    assert!(e < 1e-4, "split gradient differs by {e}");
+    let (_, cpu) = reference::batch_gradient(&layout, &state.params, &windows, scale);
+    assert!(rel_l2(&g_split, &cpu) < 1e-2);
+}
+
+fn config(steps: u64) -> TrainConfig {
+    TrainConfig {
+        model: ModelConfig { vocab: 257, ctx: 32, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64 },
+        seed: 5,
+        steps,
+        batch_sequences: 8,
+        lr: 3e-3,
+        min_lr: 3e-4,
+        warmup_steps: 5,
+        weight_decay: 0.1,
+        beta1: 0.9,
+        beta2: 0.95,
+        eps: 1e-8,
+        grad_clip: 1.0,
+        log_every: 1,
+        eval_every: 0,
+        checkpoint_every: 0,
+    }
+}
+
+fn corpus() -> TokenStream {
+    let docs: Vec<Vec<u32>> = (0..200).map(|i| encode_document(&format!("the cat {} sleeps. the dogs sleep.", i % 7))).collect();
+    TokenStream::pack(docs, 5)
+}
+
+/// Trains `state` with `stepper` up to `stop_at`; returns the step losses.
+fn run(cfg: &TrainConfig, state: &mut TrainState, stepper: &mut dyn Stepper, stop_at: u64, ckpt: Option<&std::path::Path>) -> Vec<f64> {
+    let layout = Layout::new(cfg.model);
+    let valid = vec!["the cat 3 sleeps.".to_owned()];
+    let mut losses = Vec::new();
+    train(cfg, &layout, &corpus(), &valid, state, stepper, 2, stop_at, ckpt, |e| {
+        if let Event::Step(s) = e {
+            losses.push(s.loss);
+        }
+        Ok(())
+    })
+    .unwrap();
+    losses
+}
+
+#[test]
+fn training_follows_the_oracle_trajectory() {
+    let cfg = config(40);
+    let layout = Layout::new(cfg.model);
+    let fresh = TrainState::fresh(&layout, cfg.seed);
+    let Ok(mut mixed) = MixedStepper::new(&cfg, &layout, &fresh, 0) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let (mut a, mut b) = (fresh.clone(), fresh);
+    let got = run(&cfg, &mut a, &mut mixed, u64::MAX, None);
+    let want = run(&cfg, &mut b, &mut ReferenceStepper::new(&cfg, &layout), u64::MAX, None);
+    let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w).fold(0.0, f64::max);
+    eprintln!("losses {:.4} -> {:.4} (oracle {:.4} -> {:.4}); worst relative step-loss gap {worst:.3e}", got[0], got[got.len() - 1], want[0], want[want.len() - 1]);
+    assert_eq!(got.len(), want.len());
+    assert!(worst < 5e-3, "loss trajectory departs from the oracle by {worst}");
+    assert!(got[got.len() - 1] < got[0] * 0.75, "training did not learn: {got:?}");
+    assert!(rel_l2(&a.params, &b.params) < 2e-2, "final weights differ by {}", rel_l2(&a.params, &b.params));
+}
+
+#[test]
+fn training_is_bitwise_reproducible_and_resumes_bitwise() {
+    let cfg = config(30);
+    let layout = Layout::new(cfg.model);
+    let fresh = TrainState::fresh(&layout, cfg.seed);
+    let stepper = |state: &TrainState| MixedStepper::new(&cfg, &layout, state, 0);
+    let Ok(mut first) = stepper(&fresh) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let mut full = fresh.clone();
+    run(&cfg, &mut full, &mut first, u64::MAX, None);
+    let mut again = fresh.clone();
+    run(&cfg, &mut again, &mut stepper(&fresh).unwrap(), u64::MAX, None);
+    assert!(again.params == full.params && again.m == full.m && again.v == full.v, "two runs differ");
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ckpt.safetensors");
+    let mut part = fresh.clone();
+    run(&cfg, &mut part, &mut stepper(&fresh).unwrap(), 13, Some(&path));
+    let mut loaded = load_checkpoint(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!((loaded.state.step, &loaded.state.params), (13, &part.params));
+    run(&cfg, &mut loaded.state, &mut stepper(&part).unwrap(), u64::MAX, None);
+    assert!(loaded.state.params == full.params, "resume is not bitwise identical");
+}

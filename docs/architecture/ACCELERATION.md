@@ -50,7 +50,7 @@ Owner directive: maximize the hardware for speed and capability, never ship temp
 No experiment runs until this engine is built, validated against the oracle and measured (AGENTS.md section 0). It trains the same model as the FP32 engine above, which stays only to reproduce G1, G1b and R1. Measurements stay private (ADR-020).
 
 1. **Tensor-core products with fused epilogues: built** (`compute/cuda/blas/`).
-   - Every dense product runs through cuBLASLt with BF16 operands and FP32 accumulation.
+   - Every dense product runs through cuBLASLt with BF16 operands and FP32 accumulation, with explicit leading dimensions, an optional separate summand, and operands aligned to 16 bytes.
    - Bias, GELU with its stored pre-activation, the GELU derivative, residual accumulation into FP32 and the FP32 bias gradient of weight products are fused into the product's epilogue.
    - Each distinct product is planned once.
    - Tests compare every epilogue with FP64 host products and check bitwise repeatability.
@@ -59,13 +59,21 @@ No experiment runs until this engine is built, validated against the oracle and 
    - The forward pass keeps each query's base-2 log-sum-exp, from which the backward pass rebuilds the probabilities.
    - The backward pass reduces key and value gradients in one kernel per key tile and query gradients in one kernel per query tile. It recomputes scores instead of using atomics, so gradients are bitwise reproducible.
    - Tests compare outputs and gradients with FP64 attention of the same BF16 inputs for head dimensions 16 to 128, partial tiles, sharp softmaxes and a single position: errors stay within BF16 rounding.
-3. **Mixed-precision training step.**
-   - FP32 master weights and AdamW moments, with a BF16 copy of the weights written by the fused AdamW kernel.
-   - FP32 residual stream.
-   - Fused LayerNorm forward and backward.
-   - Chunked logits with fused cross-entropy.
-   - Gradient norm and clipping on the device.
-   - Validated against the oracle within BF16 tolerance, with a bitwise repeatability and resume check.
+3. **Mixed-precision training step: built** (`compute/cuda/mixed/`).
+   - FP32 master weights and AdamW moments. The fused AdamW kernel also writes a BF16 copy of the weights, which every product reads; the copy pads the token embedding to a multiple of 64 rows.
+   - FP32 residual stream. The residual additions, biases, GELU and its derivative, and bias gradients run in product epilogues.
+   - LayerNorm forward and backward run one warp per row. The backward also writes the BF16 copy of its gradient.
+   - Logits are computed a chunk of rows at a time, with cross-entropy fused into the chunk, so their memory stays bounded for any vocabulary.
+   - The gradient norm, the clipping factor and the step's learning rate and bias corrections all live in device memory.
+   - **Micro-batches.** A batch that does not fit is split into the largest micro-batches the memory plan holds, and their gradients accumulate in a fixed order. The plan uses a fixed share of the device's total memory, never the memory that happens to be free, so a run and its resumption split alike. The run records the micro-batch in its backend string.
+   - **Validation against the oracle:**
+     - gradients agree within BF16 rounding, with a relative L2 error of 3e-3 overall and at most 6e-3 per tensor;
+     - micro-batched gradients agree with whole-batch gradients;
+     - a 40-step training run follows the oracle's loss trajectory within 4e-4;
+     - runs and checkpoint resumes are bitwise identical.
+   - **Measured privately:**
+     - about three times the FP32 engine's throughput on the R1 model;
+     - the planned B1 model now trains on the development GPU, where the FP32 engine runs out of memory.
 4. **Whole step as one CUDA Graph**, with learning rate and bias corrections read from device memory.
 5. **GPU evaluation.** Batched scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer.
 6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.

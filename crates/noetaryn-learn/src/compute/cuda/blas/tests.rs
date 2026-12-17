@@ -57,8 +57,8 @@ fn random(rng: &mut Rng, len: usize) -> Vec<f32> {
 
 /// Row-major `op(A)·op(B)` in FP64.
 fn product(g: &Gemm, a: &[f32], b: &[f32]) -> Vec<f64> {
-    let at = |i: usize, p: usize| f64::from(if g.ta { a[p * g.m + i] } else { a[i * g.k + p] });
-    let bt = |p: usize, j: usize| f64::from(if g.tb { b[j * g.k + p] } else { b[p * g.n + j] });
+    let at = |i: usize, p: usize| f64::from(if g.ta { a[p * g.lda + i] } else { a[i * g.lda + p] });
+    let bt = |p: usize, j: usize| f64::from(if g.tb { b[j * g.ldb + p] } else { b[p * g.ldb + j] });
     (0..g.m * g.n).map(|e| (0..g.k).map(|p| at(e / g.n, p) * bt(p, e % g.n)).sum()).collect()
 }
 
@@ -67,17 +67,12 @@ fn max_rel(got: &[f32], want: &[f64]) -> f64 {
     got.iter().zip(want).map(|(g, w)| (f64::from(*g) - w).abs() / scale).fold(0.0, f64::max)
 }
 
-/// `op(A)·op(B)` overwriting an FP32 result; tests vary the rest.
-fn gemm(m: usize, n: usize, k: usize, ta: bool, tb: bool) -> Gemm {
-    Gemm { m, n, k, ta, tb, out: Out::F32, accumulate: false, epilogue: Epilogue::Plain }
-}
-
 #[test]
 fn products_of_every_orientation_match_f64() {
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(1, "lt-orientation");
     for (ta, tb) in [(false, false), (true, false), (false, true), (true, true)] {
-        let g = gemm(96, 80, 64, ta, tb);
+        let g = Gemm::new(96, 80, 64, ta, tb);
         let (a, ah) = dev.bf16(&random(&mut rng, g.m * g.k));
         let (b, bh) = dev.bf16(&random(&mut rng, g.k * g.n));
         let d = dev.stream.alloc_zeros::<f32>(g.m * g.n).unwrap();
@@ -92,13 +87,13 @@ fn products_of_every_orientation_match_f64() {
 fn bias_epilogues_add_the_bias_in_both_output_types() {
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(2, "lt-bias");
-    let g16 = Gemm { out: Out::Bf16, epilogue: Epilogue::Bias, ..gemm(64, 96, 128, false, false) };
+    let g16 = Gemm { out: Out::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(64, 96, 128, false, false) };
     let (a, ah) = dev.bf16(&random(&mut rng, 64 * 128));
     let (b, bh) = dev.bf16(&random(&mut rng, 128 * 96));
     let (bias16, biash) = dev.bf16(&random(&mut rng, 96));
     let d16 = dev.stream.alloc_zeros::<u16>(64 * 96).unwrap();
     // SAFETY: operands match `g16`.
-    unsafe { dev.lt.run(g16, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d16), bias: dev.ptr(&bias16), aux: 0 }) }.unwrap();
+    unsafe { dev.lt.run(g16, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d16), bias: dev.ptr(&bias16), ..Default::default() }) }.unwrap();
     let want: Vec<f64> = product(&g16, &ah, &bh).iter().enumerate().map(|(e, v)| v + f64::from(biash[e % 96])).collect();
     assert!(max_rel(&dev.bf16s(&d16), &want) < 8e-3);
 
@@ -109,7 +104,7 @@ fn bias_epilogues_add_the_bias_in_both_output_types() {
     let d32 = dev.stream.clone_htod(&d0).unwrap();
     let bias32 = dev.stream.clone_htod(&bias32h).unwrap();
     // SAFETY: operands match `g32`.
-    unsafe { dev.lt.run(g32, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d32), bias: dev.ptr(&bias32), aux: 0 }) }.unwrap();
+    unsafe { dev.lt.run(g32, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d32), bias: dev.ptr(&bias32), ..Default::default() }) }.unwrap();
     let want: Vec<f64> = product(&g32, &ah, &bh).iter().enumerate().map(|(e, v)| v + f64::from(d0[e]) + f64::from(bias32h[e % 96])).collect();
     assert!(max_rel(&dev.f32s(&d32), &want) < 1e-5);
 }
@@ -119,23 +114,23 @@ fn gelu_epilogues_match_the_reference_activation_and_derivative() {
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(3, "lt-gelu");
     let (m, n, k) = (64, 128, 96);
-    let fwd = Gemm { out: Out::Bf16, epilogue: Epilogue::GeluAuxBias, ..gemm(m, n, k, false, false) };
+    let fwd = Gemm { out: Out::Bf16, epilogue: Epilogue::GeluAuxBias, ..Gemm::new(m, n, k, false, false) };
     let (a, ah) = dev.bf16(&random(&mut rng, m * k));
     let (b, bh) = dev.bf16(&random(&mut rng, k * n));
     let (bias, biash) = dev.bf16(&random(&mut rng, n));
     let d = dev.stream.alloc_zeros::<u16>(m * n).unwrap();
     let aux = dev.stream.alloc_zeros::<u16>(m * n).unwrap();
     // SAFETY: operands match `fwd`; aux holds the m×n pre-activation.
-    unsafe { dev.lt.run(fwd, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: dev.ptr(&bias), aux: dev.ptr(&aux) }) }.unwrap();
+    unsafe { dev.lt.run(fwd, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: dev.ptr(&bias), aux: dev.ptr(&aux), ..Default::default() }) }.unwrap();
     let pre: Vec<f64> = product(&fwd, &ah, &bh).iter().enumerate().map(|(e, v)| v + f64::from(biash[e % n])).collect();
     assert!(max_rel(&dev.bf16s(&aux), &pre) < 8e-3, "pre-activation");
     let act: Vec<f64> = pre.iter().map(|&u| f64::from(gelu(u as f32))).collect();
     assert!(max_rel(&dev.bf16s(&d), &act) < 1e-2, "activation");
 
     // Backward through the activation: D = (A·B) ∘ gelu'(aux).
-    let bwd = Gemm { out: Out::Bf16, epilogue: Epilogue::DGelu, ..gemm(m, n, k, false, false) };
+    let bwd = Gemm { out: Out::Bf16, epilogue: Epilogue::DGelu, ..Gemm::new(m, n, k, false, false) };
     // SAFETY: operands match `bwd`; aux is the pre-activation stored above.
-    unsafe { dev.lt.run(bwd, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: 0, aux: dev.ptr(&aux) }) }.unwrap();
+    unsafe { dev.lt.run(bwd, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), aux: dev.ptr(&aux), ..Default::default() }) }.unwrap();
     let auxh = dev.bf16s(&aux);
     let dpre: Vec<f64> = product(&bwd, &ah, &bh).iter().zip(&auxh).map(|(v, &u)| v * f64::from(gelu_grad(u))).collect();
     assert!(max_rel(&dev.bf16s(&d), &dpre) < 1e-2, "activation gradient");
@@ -147,13 +142,13 @@ fn weight_gradients_fuse_the_bias_gradient() {
     let mut rng = Rng::stream(4, "lt-bgrad");
     // gW[in×out] = Xᵀ·dY with X rows×in and dY rows×out; gb = Σ_rows dY.
     let (rows, inp, out) = (256, 64, 96);
-    let g = Gemm { epilogue: Epilogue::BiasGradOfB, ..gemm(inp, out, rows, true, false) };
+    let g = Gemm { epilogue: Epilogue::BiasGradOfB, ..Gemm::new(inp, out, rows, true, false) };
     let (x, xh) = dev.bf16(&random(&mut rng, rows * inp));
     let (dy, dyh) = dev.bf16(&random(&mut rng, rows * out));
     let gw = dev.stream.alloc_zeros::<f32>(inp * out).unwrap();
     let gb = dev.stream.alloc_zeros::<f32>(out).unwrap();
     // SAFETY: operands match `g`.
-    unsafe { dev.lt.run(g, Operands { a: dev.ptr(&x), b: dev.ptr(&dy), d: dev.ptr(&gw), bias: dev.ptr(&gb), aux: 0 }) }.unwrap();
+    unsafe { dev.lt.run(g, Operands { a: dev.ptr(&x), b: dev.ptr(&dy), d: dev.ptr(&gw), bias: dev.ptr(&gb), ..Default::default() }) }.unwrap();
     assert!(max_rel(&dev.f32s(&gw), &product(&g, &xh, &dyh)) < 1e-5);
     let colsum: Vec<f64> = (0..out).map(|j| (0..rows).map(|r| f64::from(dyh[r * out + j])).sum()).collect();
     assert!(max_rel(&dev.f32s(&gb), &colsum) < 1e-5);
@@ -164,16 +159,36 @@ fn products_are_bitwise_reproducible() {
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(5, "lt-determinism");
     let (rows, inp, out) = (4096, 768, 2304);
-    let g = Gemm { epilogue: Epilogue::BiasGradOfB, ..gemm(inp, out, rows, true, false) };
+    let g = Gemm { epilogue: Epilogue::BiasGradOfB, ..Gemm::new(inp, out, rows, true, false) };
     let (x, _) = dev.bf16(&random(&mut rng, rows * inp));
     let (dy, _) = dev.bf16(&random(&mut rng, rows * out));
     let run = || {
         let gw = dev.stream.alloc_zeros::<f32>(inp * out).unwrap();
         let gb = dev.stream.alloc_zeros::<f32>(out).unwrap();
         // SAFETY: operands match `g`.
-        unsafe { dev.lt.run(g, Operands { a: dev.ptr(&x), b: dev.ptr(&dy), d: dev.ptr(&gw), bias: dev.ptr(&gb), aux: 0 }) }.unwrap();
+        unsafe { dev.lt.run(g, Operands { a: dev.ptr(&x), b: dev.ptr(&dy), d: dev.ptr(&gw), bias: dev.ptr(&gb), ..Default::default() }) }.unwrap();
         let bits = |v: Vec<f32>| v.into_iter().map(f32::to_bits).collect::<Vec<_>>();
         (bits(dev.f32s(&gw)), bits(dev.f32s(&gb)))
     };
     assert!(run() == run(), "two runs of the same product differ");
+}
+
+#[test]
+fn strided_operands_and_a_separate_summand() {
+    let Some(dev) = device() else { return };
+    let mut rng = Rng::stream(6, "lt-strided");
+    // D = C + op(A)·B + bias with A stored k×lda (lda > m, as for a padded
+    // vocabulary) and C a different buffer from D; both FP32.
+    let (m, n, k, lda) = (40, 48, 64, 56);
+    let g = Gemm { lda, accumulate: true, epilogue: Epilogue::Bias, ..Gemm::new(m, n, k, true, false) };
+    let (a, ah) = dev.bf16(&random(&mut rng, k * lda));
+    let (b, bh) = dev.bf16(&random(&mut rng, k * n));
+    let (ch, biash) = (random(&mut rng, m * n), random(&mut rng, n));
+    let (c, bias) = (dev.stream.clone_htod(&ch).unwrap(), dev.stream.clone_htod(&biash).unwrap());
+    let d = dev.stream.alloc_zeros::<f32>(m * n).unwrap();
+    // SAFETY: operands match `g`.
+    unsafe { dev.lt.run(g, Operands { a: dev.ptr(&a), b: dev.ptr(&b), c: dev.ptr(&c), d: dev.ptr(&d), bias: dev.ptr(&bias), aux: 0 }) }.unwrap();
+    let want: Vec<f64> = product(&g, &ah, &bh).iter().enumerate().map(|(e, v)| v + f64::from(ch[e]) + f64::from(biash[e % n])).collect();
+    assert!(max_rel(&dev.f32s(&d), &want) < 1e-5);
+    assert_eq!(dev.f32s(&c), ch, "the summand is read, not written");
 }
