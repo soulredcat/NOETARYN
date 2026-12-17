@@ -1,0 +1,7 @@
+# Language and implementation decisions
+
+Rust is the primary language for durable systems code: storage, DB adapter, data intake, token shards, hashing/dedup, runtime, bounded concurrency, observability and native inference interfaces. Maintain a stable Rust workspace with clear crates and typed versioned interfaces; no premature microservices. Use audited pinned libraries, lockfiles, dependency licenses, reproducible builds and tests. Prefer safe Rust; isolate unsafe code and require measured justification, tests and review. Use PostgreSQL SQL migrations and transactions for durable metadata; no ORM requirement. Parquet/Arrow/DuckDB for read-mostly analysis, not the authoritative multiwriter catalog.
+
+Python is allowed for research and training orchestration using native PyTorch kernels; standard-library reference tests and diagnostic scripts remain reference tools, not production runtime. C++/CUDA or platform-specific SIMD kernels are permitted only with supported hardware, measured gain and equivalent correctness. Avoid rewriting fast existing native kernels for language purity. Use stable data/FFI contracts, explicit lifetimes, zero-copy where safe, and benchmark copy costs. Inference backend is selected after correctness and throughput profiling; do not claim an unimplemented backend.
+
+No language is universally fastest. Optimize end-to-end measured work under approved resource limits. Build foundational formats once, evolve incrementally, never promise that architecture can never need future change.

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "logical_object_identity": {
+    "algorithm": "sha256",
+    "input": "uncompressed exact bytes",
+    "immutable": true
+  },
+  "representation": {
+    "encodings": [
+      "raw",
+      "zstd"
+    ],
+    "physical_digest": "sha256",
+    "fields": [
+      "logical_sha256",
+      "physical_sha256",
+      "physical_bytes",
+      "storage_key",
+      "format_version"
+    ]
+  },
+  "catalog": "postgresql",
+  "manifest": {
+    "fields": [
+      "kind",
+      "format_version",
+      "parent_digests",
+      "object_references"
+    ],
+    "identity": "sha256 of exact stored manifest bytes",
+    "publication": "verified durable objects before catalog transaction",
+    "encoding": "RFC 8785 (JCS) canonical JSON subset: ASCII keys, unsigned integers <= 2^53-1, no floats",
+    "segmentation": {
+      "max_entries_per_document": 65536,
+      "max_document_bytes": 33554432,
+      "segment_role": "noetaryn.segment",
+      "attributes": [
+        "noetaryn.segment_level",
+        "noetaryn.leaf_count",
+        "noetaryn.leaf_bytes"
+      ]
+    }
+  },
+  "token_shard": {
+    "endianness": "little",
+    "dtype": [
+      "uint16",
+      "uint32"
+    ],
+    "required_metadata": [
+      "format_version",
+      "tokenizer_sha256",
+      "token_count",
+      "document_offsets",
+      "object_sha256"
+    ]
+  },
+  "checkpoint": {
+    "weights": "safetensors",
+    "shards": "manifest",
+    "optimizer_state": "separate typed versioned format"
+  },
+  "status": "implemented for local POSIX CAS (raw encoding) and PostgreSQL catalog v2 with integration, crash, concurrency, migration and backup/restore tests (G0-D); zstd representations, token shards, safetensors writers and multi-host backends not yet implemented",
+  "local_layout": "objects/sha256/<first2>/<next2>/<64hex>",
+  "catalog_schema_version": 2
+}

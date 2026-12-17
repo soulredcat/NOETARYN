@@ -10,3 +10,16 @@ runs/
 checkpoints/
 data/
 __pycache__/
+/target/
+.claude/
+# Restricted: training data, test/evaluation data, model weights and the
+# owner-designated "super core" never enter this repository (ADR-017).
+restricted/
+datasets/
+eval-data/
+*.pgdump
+*.ntks
+*.parquet
+*.arrow
+*.npy
+*.ckpt

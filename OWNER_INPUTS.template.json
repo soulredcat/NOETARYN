@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "authorized_scope": "offline_reference_smoke_only",
+  "owner_approval_reference": null,
+  "hardware": {
+    "cpu": null,
+    "ram_gib": null,
+    "gpu_inventory": [],
+    "disk_gib": null,
+    "os": null,
+    "numa_topology": null,
+    "gpu_interconnect": null,
+    "storage_tiers": [],
+    "scheduler_allocation": null
+  },
+  "job_budget": {
+    "wall_time_minutes": null,
+    "gpu_hours": null,
+    "peak_ram_gib": null,
+    "peak_vram_gib": null,
+    "storage_gib": null,
+    "spending_limit": null,
+    "cpu_cores": null,
+    "gpu_ids": [],
+    "power_watts": null,
+    "concurrent_jobs": null,
+    "os_ram_reserve_gib": null
+  },
+  "approved_dependencies": [],
+  "approved_data_sources": [],
+  "network_allowed": false,
+  "publication_allowed": false,
+  "independent_evaluator": null,
+  "notes": "Null values are unapproved, not unlimited. Detected hardware is not an authorized allocation. Do not include credentials. This template is not authorization.",
+  "storage": {
+    "approved_root": null,
+    "postgresql_instance_reference": null,
+    "backup_destination": null,
+    "retention_policy_reference": null
+  }
+}

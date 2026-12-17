@@ -1,0 +1,27 @@
+[package]
+name = "noetaryn-cli"
+description = "Operator CLI for the NOETARYN object store and catalog"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "noetaryn-store"
+path = "src/main.rs"
+
+[dependencies]
+noetaryn-store.workspace = true
+# The benchmark measures catalog publication on an ephemeral native cluster.
+noetaryn-catalog = { workspace = true, features = ["test-cluster"] }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

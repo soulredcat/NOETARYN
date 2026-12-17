@@ -1,0 +1,23 @@
+# Progress
+
+- G0: reference harness included. `python3 -m unittest discover -s tests -v` passes (11 tests, 2026-12-17).
+- G0-D (durable infrastructure): implemented; see below. The storage benchmark (E001) is being finalized.
+- G1–G6: G1 preparation started under the owner's 2026-12-17 instruction to continue building the AI (synthetic, locally generated data only; no pretrained weights; no network). G2 and later need independent evaluation and are not started.
+- No pretrained model, AGI, or independent capability qualification exists.
+
+## G0-D evidence (2026-12-17)
+Implemented in Rust (`crates/`), validated against real PostgreSQL 18.7:
+
+| Check | Command | Result |
+|---|---|---|
+| Store unit tests (digest, canonical JSON, manifests, safetensors, token shards, syscalls) | `cargo test --offline -p noetaryn-store --lib` | 25 passed |
+| Store integration: streaming round trip, dedup, symlink/path rejection, corruption quarantine, recovery, fsck | `cargo test --offline -p noetaryn-store --test cas` | 11 passed |
+| Crash windows (after staging write, after staging sync, after publish) | `--test crash` | 3 passed |
+| 200,000-entry segmented manifest round trip through the store | `--test manifest_scale` | 1 passed |
+| Catalog on ephemeral native PostgreSQL clusters: migrations (fresh, idempotent, serialized, refuse newer), v1→v2 upgrade with data, append-only enforcement, idempotent and concurrent publication (8 writers, overlapping objects, no deadlock), lineage and cycle rejection, failed publication leaves only orphans, rights admission, reference verification (missing/truncated/corrupt), reconciliation, segmented and resumable tree publication, backup/restore round trip incl. tampered dump | `NOETARYN_REQUIRE_PG=1 cargo test --offline -p noetaryn-catalog` | 3 unit + 14 integration passed, stable over 3 consecutive runs |
+| Operator workflow through the real binary, exit status 3 on corruption | `cargo test --offline -p noetaryn-cli` | 1 passed |
+| Lints | `cargo clippy --offline --workspace --all-targets --all-features` | 0 warnings |
+
+Real catalog (owner-approved local PostgreSQL 18, dedicated least-privilege role and database `noetaryn`): migrated from version 0 to 2 (`catalog migrate`: applied [1, 2]; second run applied nothing). Restore drill: `catalog backup` of the real catalog, `catalog restore` into an empty ephemeral native cluster, then `catalog status` (schema 2) and `catalog verify` (clean); all 19 triggers restored and a DELETE on the restored database was rejected as append-only. The drill ran on the empty catalog; drills with data are covered by the integration tests.
+
+Known limits: one host, one local POSIX store, raw encoding only, backups on the same physical volume. See ISSUES.md.

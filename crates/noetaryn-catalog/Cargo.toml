@@ -1,0 +1,27 @@
+[package]
+name = "noetaryn-catalog"
+description = "Transactional PostgreSQL catalog for NOETARYN manifests, objects, provenance and backups"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Ephemeral native PostgreSQL clusters (initdb/pg_ctl) for integration tests.
+test-cluster = ["dep:tempfile"]
+
+[dependencies]
+noetaryn-store.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+noetaryn-catalog = { path = ".", features = ["test-cluster"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

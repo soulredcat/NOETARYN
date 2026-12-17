@@ -1,0 +1,15 @@
+# Open issues
+
+- Need owner-approved hardware, dataset rights, software dependencies, budget and independent evaluator for G1.
+- Need neural baselines trained from scratch and diverse independent evaluation tasks.
+- Need independent evaluator isolation, real authenticated receipts and release process before actual capability qualification.
+- Need measured storage and runtime requirements, and license decision for public artifacts.
+- No internet retrieval, general-language model, autonomous tool execution, production deployment or AGI in this bootstrap.
+
+G0-D status: Rust CAS and catalog integration, real PostgreSQL migration, backup/restore and the durable ingestion benchmark are implemented and measured (PROGRESS.md, EXPERIMENTS.md E001). Dependency inventory: docs/DEPENDENCIES.md. Hardware inventory does not validate GPU training or cluster scaling.
+
+Open after G0-D:
+- Storage device: on the current development machine, large-object ingest is bounded by the storage device, not the CPU (E001; measurements and machine specifications are private). A faster volume for the hot object store is an owner hardware decision.
+- No off-host or second-device backup exists yet; backups currently land on the same volume as the store. Choose a backup target on a different physical device.
+- Not implemented: Zstandard representations, Parquet object lists, token-shard and Safetensors writers, multi-host backends, TLS for remote catalogs, tombstones for legal deletion.
+- Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
