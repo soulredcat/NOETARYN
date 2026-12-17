@@ -3,7 +3,7 @@
 NOETARYN aims to contribute scientifically useful research through reviewed publications, selected reproducible experiments, and transparent reporting of limitations. Internal code, private data, credentials, blind evaluation sets and sensitive capability artifacts are not automatically released. Publication requires human approval, rights review and security assessment. Any reported capability must be supported by evidence; negative results and uncertainty are not concealed to inflate claims.
 
 ## What never goes to this repository
-Credentials and `.env` files; training data; test and evaluation data, including held-out and exam split seeds; model weights, checkpoints and optimizer states; object stores and catalog backups; raw hardware inventory; and anything the owner designates "super core". These stay in the private workspace. Test code and data-generator code are public; the data they produce is not.
+Credentials and `.env` files; training data; test and evaluation data, including held-out and exam split seeds; model weights, checkpoints and optimizer states; object stores and catalog backups; raw hardware inventory and the hardware specifications of test and development machines (CPU, GPU, memory, storage devices; ADR-020); and anything the owner designates "super core". These stay in the private workspace. Test code and data-generator code are public; the data they produce is not.
 
 ## Release record
 | Date (UTC) | Scope | Approval | Review performed |
