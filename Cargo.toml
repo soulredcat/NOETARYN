@@ -4,6 +4,7 @@ members = [
     "crates/noetaryn-store",
     "crates/noetaryn-catalog",
     "crates/noetaryn-cli",
+    "crates/noetaryn-learn",
 ]
 
 [workspace.package]

@@ -428,6 +428,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "noetaryn-learn"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "noetaryn-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "noetaryn-store"
 version = "0.2.0"
 dependencies = [
