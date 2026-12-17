@@ -1,7 +1,7 @@
 # Progress
 
 - G0: reference harness included. `python3 -m unittest discover -s tests -v` passes (11 tests, 2026-12-17).
-- G0-D (durable infrastructure): implemented; see below. The storage benchmark (E001) is being finalized.
+- G0-D (durable infrastructure): implemented and measured; see below and EXPERIMENTS.md E001 (storage benchmark, 2026-12-17).
 - G1–G6: G1 preparation started under the owner's 2026-12-17 instruction to continue building the AI (synthetic, locally generated data only; no pretrained weights; no network). G2 and later need independent evaluation and are not started.
 - No pretrained model, AGI, or independent capability qualification exists.
 
