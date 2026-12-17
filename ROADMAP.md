@@ -7,7 +7,7 @@ The charter is GOAL.md (ADR-023). The long-term research objective is artificial
 | Phase | Objective | Status (verified) |
 |---|---|---|
 | B0 | Current-state audit: repository, running experiments, model artifacts, evaluator installation, architectural compatibility | Done 2026-12-18 (PROGRESS.md, B0 audit) |
-| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | Next. Its English corpus and human-written dialogue need owner authorization for network acquisition and source boundaries |
+| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/B1.md. Engineering (BF16, fused attention, ingestion) is under way; the corpus waits for owner authorization of its download |
 | B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication | Not started |
 | B3 | Memory research: working, semantic, episodic and associative memory, with retention and retrieval tests | Not started |
 | B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline | Not started |
