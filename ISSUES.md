@@ -16,7 +16,7 @@ Open after G0-D:
 - Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
 
 Open after G1 (EXPERIMENTS.md E002):
-- Multi-digit addition is not learned (H3 rejected). A new registered protocol should test reversed-digit answers, a larger reasoning share and a larger model trained with the GPU's free memory.
+- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open. G1b changed three things at once; an ablation is needed to attribute the gain.
 - The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
 - Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/ACCELERATION.md, next steps).
 - Independent evaluator, evaluator database role and exam custody are still needed for G2.

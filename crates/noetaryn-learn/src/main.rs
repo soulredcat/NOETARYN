@@ -85,6 +85,9 @@ enum Cmd {
         /// The protocol's runs directory (seed1..3, control1, baselines).
         #[arg(long)]
         runs: PathBuf,
+        /// The registered protocol whose runs these are (G1 decision rules).
+        #[arg(long, default_value = "g1-prereg-1")]
+        protocol: String,
         #[arg(long)]
         out: PathBuf,
     },
@@ -350,7 +353,7 @@ fn cell(p: Option<&Proportion>) -> String {
     p.map_or_else(|| "–".to_owned(), |p| format!("{:.1} [{:.1}, {:.1}]", 100.0 * p.rate, 100.0 * p.ci95[0], 100.0 * p.ci95[1]))
 }
 
-fn run_verdict(runs: &Path, out: &Path) -> io::Result<()> {
+fn run_verdict(runs: &Path, protocol: &str, out: &Path) -> io::Result<()> {
     let seeds = ["seed1", "seed2", "seed3"];
     let mut candidates = Vec::new();
     for s in seeds {
@@ -369,7 +372,7 @@ fn run_verdict(runs: &Path, out: &Path) -> io::Result<()> {
     let majority_ood: BTreeMap<String, Proportion> =
         serde_json::from_value(baselines["majority"]["reasoning_ood"].clone()).map_err(invalid)?;
     let inputs = Inputs { candidates: candidates.clone(), control: control.clone(), ngram: ngram.clone(), majority_iid: majority_iid.clone() };
-    let verdict = decide(&inputs).map_err(invalid)?;
+    let verdict = decide(protocol, &inputs).map_err(invalid)?;
     write_json(out, &verdict)?;
 
     // Results table: candidates, control and baselines side by side.
@@ -495,7 +498,7 @@ fn run(cli: Cli) -> io::Result<()> {
             write_json(&out, &all)?;
             println!("{}", serde_json::to_string_pretty(&all["majority"]).map_err(io::Error::other)?);
         }
-        Cmd::Verdict { runs, out } => run_verdict(&runs, &out)?,
+        Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
         Cmd::Summarize { evals, out } => {
             let mut series: BTreeMap<String, Vec<f64>> = BTreeMap::new();
             let mut candidates = Vec::new();

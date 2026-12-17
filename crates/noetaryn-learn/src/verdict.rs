@@ -50,7 +50,9 @@ fn separated_above(a: &Proportion, others: &[Proportion]) -> bool {
     others.iter().all(|o| a.ci95[0] > o.ci95[1])
 }
 
-pub fn decide(inputs: &Inputs) -> Result<Verdict, String> {
+/// Applies the G1 rules; `protocol` names the registered protocol that uses
+/// them (g1-prereg-1, g1b-prereg-1).
+pub fn decide(protocol: &str, inputs: &Inputs) -> Result<Verdict, String> {
     let need = |o: Option<Proportion>, what: &str| o.ok_or_else(|| format!("missing metric {what}"));
     let ngram_best_bpb = inputs
         .ngram
@@ -131,7 +133,7 @@ pub fn decide(inputs: &Inputs) -> Result<Verdict, String> {
             rejected.push(c.name.clone());
         }
     }
-    Ok(Verdict { protocol: "g1-prereg-1".into(), checks, control_valid, accepted, rejected })
+    Ok(Verdict { protocol: protocol.to_owned(), checks, control_valid, accepted, rejected })
 }
 
 #[cfg(test)]
@@ -161,14 +163,14 @@ mod tests {
 
     #[test]
     fn rules_accept_clear_wins_and_reject_ties() {
-        let v = decide(&inputs(900, 110)).unwrap();
+        let v = decide("g1-prereg-1", &inputs(900, 110)).unwrap();
         assert!(v.control_valid);
         assert_eq!(v.accepted, ["H1", "H2", "H3"]);
         // Candidate agreement indistinguishable from the n-gram: H2 fails.
-        let v = decide(&inputs(530, 110)).unwrap();
+        let v = decide("g1-prereg-1", &inputs(530, 110)).unwrap();
         assert_eq!(v.rejected, ["H2"]);
         // A control far above majority invalidates every hypothesis.
-        let v = decide(&inputs(900, 400)).unwrap();
+        let v = decide("g1-prereg-1", &inputs(900, 400)).unwrap();
         assert!(!v.control_valid);
         assert!(v.accepted.is_empty());
     }

@@ -90,3 +90,68 @@ Lineage:
 - Dataset objects carry approved rights records (locally generated, no third-party content).
 - Publication is idempotent: a repeated run adds no records.
 
+## E003 — G1b scaled model with least-significant-digit-first addition (protocol g1b-prereg-1, amendment 1)
+Purpose: test whether the G1 reasoning failure (multi-digit addition) disappears when three things change together: addition answers are written least-significant digit first, the model is scaled to the GPU memory free for training, and the data grows. The pre-registration (docs/G1B.md, commit a45089c) was written before any G1b data existed. The G1 decision rules were applied unchanged. Raw reports, checkpoints and data are private (ADR-017); machine specifications are private (ADR-020).
+
+Setup:
+- Model: 10,795,392 parameters (6 layers, width 384, 6 heads, MLP 1,536, context 128, byte tokenizer), 12.8 times G1.
+- Training: 8,000 AdamW steps of 128 sequences, 131M tokens per run; peak learning rate 6e-4, cosine decay to 6e-5.
+- Data: 60 MB of English and 200,000 training examples per reasoning family, from fresh private seeds; addition answers least-significant digit first (`add:73+63=` → `631`). The split audit reported zero collisions.
+- Runs: seeds 1–3 and a label-shuffled control. Baselines as in G1.
+- Backend: CUDA backend with cuBLAS 13.2.1, training commit a45089c, GPU engine memory 3.53 GB per run.
+- Evaluation: candidate-side harness on the private G1b exam.
+
+Run: `tools/g1b_protocol.sh PRIVATE_ROOT`, then `noetaryn-learn verdict --protocol g1b-prereg-1` and `tools/g1_publish.sh PRIVATE_ROOT g1b g1b-prereg-1`.
+
+Results (rates in %, Wilson 95% intervals in brackets; OOD rows are exploratory):
+
+| Metric | seed 1 | seed 2 | seed 3 | shuffled control | n-gram 3 | n-gram 6 | random init | majority |
+|---|---|---|---|---|---|---|---|---|
+| English test bits/byte | 0.762 | 0.762 | 0.762 | 0.762 | 1.697 | 0.927 | 8.150 | – |
+| Agreement, simple | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 50.8 [47.7, 53.9] | 54.0 [50.9, 57.1] | 54.9 [51.8, 58.0] | – |
+| Agreement, prepositional attractor | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 51.4 [48.3, 54.5] | 46.4 [43.3, 49.5] | 52.7 [49.6, 55.8] | – |
+| Agreement, relative-clause attractor | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 50.7 [47.6, 53.8] | 52.9 [49.8, 56.0] | 49.7 [46.6, 52.8] | – |
+| Reasoning IID, reverse | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 99.9 [99.4, 100.0] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] |
+| Reasoning IID, add | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.1 [0.0, 0.6] |
+| Reasoning IID, chain | 55.8 [52.7, 58.9] | 54.4 [51.3, 57.5] | 52.8 [49.7, 55.9] | 10.5 [8.7, 12.6] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 0.0 [0.0, 0.4] | 9.8 [8.1, 11.8] |
+| Reasoning OOD, reverse (9–10 letters) | 63.4 [59.1, 67.5] | 70.2 [66.0, 74.0] | 44.8 [40.5, 49.2] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| Reasoning OOD, add (4 digits) | 0.0 [0.0, 0.8] | 0.2 [0.0, 1.1] | 0.6 [0.2, 1.7] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| Reasoning OOD, chain (4 hops) | 57.0 [52.6, 61.3] | 56.8 [52.4, 61.1] | 51.4 [47.0, 55.8] | 11.0 [8.5, 14.0] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 10.4 [8.0, 13.4] |
+
+Verdict (applied mechanically by `noetaryn-learn verdict`):
+- **H1 accepted.** English test bits per byte: 0.762 for every seed, against 0.927 for the best n-gram.
+- **H2 accepted.** 3 of 3 seeds pass on both attractor conditions.
+- **H3 accepted.** All three families pass on 3 of 3 seeds:
+  - `reverse`: 99.9–100%;
+  - `add`: 100%, against 0.1–0.4% in G1;
+  - `chain`: 52.8–55.8%, against a majority baseline of 9.8% and a control of 10.5%.
+- **Control valid.** The control is within 1 percentage point of the majority baseline on every family.
+
+Comparison with G1 (E002), descriptive only (the exam sets differ):
+
+| Family | G1 IID | G1b IID | G1 OOD | G1b OOD |
+|---|---|---|---|---|
+| reverse | 98.9–99.8% | 99.9–100% | 31.2–61.8% | 44.8–70.2% |
+| add | 0.1–0.4% | 100% | 0–0.2% | 0–0.6% |
+| chain | 17.2–18.8% | 52.8–55.8% | 13.8–18.8% | 51.4–57.0% |
+
+Resources:
+- Per training run: 1,285–1,313 s wall, 99,900–102,000 tokens/s including periodic CPU validation scoring, 8.68e15 approximate training FLOPs, peak host RSS 1.61 GB.
+- Evaluation: 87–110 s per trained model; 289 s for the random-initialization model, which generates up to the answer limit on every item.
+- Whole protocol: 1 h 38 min wall, peak RSS 1.58 GB, against a registered budget of 6 hours and 8 GiB.
+
+Interpretation and limitations:
+- Writing addition answers least-significant digit first, together with scale and more data, turns a family G1 could not learn into exact in-distribution performance. G1b cannot say which of the three changes is responsible; an ablation is needed.
+- Addition does not generalize to 4-digit operands (at most 0.6%). The model learned the digit positions of 1–3-digit operands, not a length-independent procedure.
+- Chain lookup improves in distribution and holds its level on 4 hops (51–57%), but stays far from exact. OOD `reverse` varies across seeds (45–70%).
+- Agreement remains at ceiling for every trained model, including the control.
+- All data is synthetic, the grammar is small, and the evaluation is candidate-side. The researcher holds the exam seeds, so G1b is not independent evidence.
+
+Failures and deviations:
+- Amendment 1: the first execution ran on cuBLAS 12.8.4 and was stopped at step 1,200 of seed 1 when the system cuBLAS 13.2.1 was installed. It is kept privately as aborted, and the protocol restarted from step 0. No exam item had been scored.
+- The verdict command recorded the G1 protocol name for any protocol. It now takes `--protocol`, and the G1b verdict records `g1b-prereg-1`.
+
+Lineage:
+- Dataset manifest `6f3dd1b5…`, token manifest `70df21cd…`, baselines `af3f3a8c…`.
+- Evaluations: seed 1 `22237014…`, seed 2 `77806258…`, seed 3 `d6a362ac…`, control `110e768f…`.
+- Experiment manifests record source revision a45089c, the commit the runs were trained with.

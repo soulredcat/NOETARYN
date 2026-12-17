@@ -3,6 +3,7 @@
 - G0: reference harness included. `python3 -m unittest discover -s tests -v` passes (11 tests, 2026-12-17).
 - G0-D (durable infrastructure): implemented and measured; see below and EXPERIMENTS.md E001 (storage benchmark, 2026-12-17).
 - G1 (from-scratch baselines): protocol g1-prereg-1 completed on the GPU backend (EXPERIMENTS.md E002, 2026-12-17). H1 (language) and H2 (agreement) are accepted; H3 (IID reasoning) is rejected because multi-digit addition was not learned. The evaluation is candidate-side.
+- G1b (scaled model, least-significant-digit-first addition): protocol g1b-prereg-1 completed (EXPERIMENTS.md E003, 2026-12-18). H1, H2 and H3 are accepted. Addition reaches 100% in distribution (G1: 0.1–0.4%) but does not generalize to 4-digit operands. Chain lookup rises from 17–19% to 53–56%. The evaluation is candidate-side.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/ACCELERATION.md); the CPU trainer was removed under ADR-022.
 - G2–G6: not started. G2 needs an independent evaluator.
 - No pretrained model, AGI, or independent capability qualification exists.
