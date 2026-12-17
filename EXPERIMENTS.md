@@ -11,7 +11,7 @@ Purpose: measure throughput, worker scaling and peak memory of the Rust content-
 
 Method: `noetaryn-store bench --dir <private scratch> --jobs 16,8,4,2,1 --catalog-objects 10000,100000` (release build). Deterministic synthetic data. Hash phase in memory (256 MiB buffer). Ingest and cold verification of 2 GiB as 64 MiB objects per worker count, page cache dropped before verification. Catalog phase on a durable ephemeral native PostgreSQL 18 cluster with 4 KiB objects: ingest, segmented manifest tree, publication, reference verification (presence/size and full re-hash), reconciliation, backup and restore into an empty cluster. Peak RSS is reset per phase.
 
-Runs: run 2 (2026-12-17) is the result of record. Run 1, earlier the same day, overlapped with builds and tests and is preliminary; its catalog numbers agree with run 2 within 10%. The machine is shared with other workloads, which adds noise to the large-object ingest numbers.
+Runs: run 2 (2026-12-17) is the result of record. Run 1, earlier the same day, overlapped with builds and tests and is preliminary; its catalog ingest, backup and restore rates agree with run 2 within 10%, while publication and full verification differed by up to 35% under the extra load. The machine is shared with other workloads, which adds noise to the large-object ingest numbers.
 
 | Phase | Result (run 2) |
 |---|---|
