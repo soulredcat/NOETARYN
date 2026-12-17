@@ -1,6 +1,6 @@
 # Independent evaluator installations
 
-Each row is one installation of `noetaryn-evaluator` under its own account (docs/EVALUATOR.md). Verify the evaluator's signed statements against `allowed_signers` in this directory.
+Each row is one installation of `noetaryn-evaluator` under its own account (docs/evaluation/EVALUATOR.md). Verify the evaluator's signed statements against `allowed_signers` in this directory.
 
 | Date (UTC) | Source revision | Binary SHA-256 | Key fingerprint | Notes |
 |---|---|---|---|---|

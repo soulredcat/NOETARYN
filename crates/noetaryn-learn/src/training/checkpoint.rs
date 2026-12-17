@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Resumable Safetensors checkpoints: parameters, AdamW moments, step and sampler state.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
+
+use noetaryn_store::formats::safetensors::{self, Dtype, Safetensors, TensorRef};
+
+use crate::model::Layout;
+use crate::support::rng::Rng;
+
+use super::*;
+
+pub const CHECKPOINT_FORMAT: &str = "noetaryn.g1-checkpoint";
+
+pub(super) fn rng_hex(rng: &Rng) -> String {
+    rng.state().iter().map(|w| format!("{w:016x}")).collect()
+}
+
+pub(super) fn rng_from_hex(s: &str) -> Option<Rng> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut words = [0u64; 4];
+    for (i, w) in words.iter_mut().enumerate() {
+        *w = u64::from_str_radix(&s[i * 16..(i + 1) * 16], 16).ok()?;
+    }
+    Some(Rng::from_state(words))
+}
+
+/// Serializes the full training state. Parameters are stored under
+/// `param/<tensor>`, optimizer moments under `adam_m/` and `adam_v/`.
+pub fn checkpoint_bytes(cfg: &TrainConfig, layout: &Layout, state: &TrainState) -> io::Result<Vec<u8>> {
+    let mut data: Vec<(String, Vec<u64>, Vec<u8>)> = Vec::new();
+    for t in &layout.tensors {
+        let shape: Vec<u64> = t.shape.iter().map(|&d| d as u64).collect();
+        for (prefix, buf) in [("param", &state.params), ("adam_m", &state.m), ("adam_v", &state.v)] {
+            data.push((
+                format!("{prefix}/{}", t.name),
+                shape.clone(),
+                safetensors::f32_le_bytes(&buf[t.offset..t.offset + t.len()]),
+            ));
+        }
+    }
+    let tensors: BTreeMap<String, TensorRef<'_>> = data
+        .iter()
+        .map(|(name, shape, bytes)| (name.clone(), TensorRef { dtype: Dtype::F32, shape, data: bytes }))
+        .collect();
+    let metadata = BTreeMap::from([
+        ("format".to_owned(), CHECKPOINT_FORMAT.to_owned()),
+        ("format_version".to_owned(), "1".to_owned()),
+        ("step".to_owned(), state.step.to_string()),
+        ("sampler_state".to_owned(), rng_hex(&state.sampler)),
+        ("train_config".to_owned(), serde_json::to_string(cfg).map_err(io::Error::other)?),
+    ]);
+    safetensors::serialize(&tensors, &metadata).map_err(io::Error::other)
+}
+
+/// Atomically replaces `path` (write, fsync, rename, directory fsync).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let tmp = dir.join(format!(".{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("out")));
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, path)?;
+    fs::File::open(dir)?.sync_all()
+}
+
+pub fn save_checkpoint(path: &Path, cfg: &TrainConfig, layout: &Layout, state: &TrainState) -> io::Result<String> {
+    let bytes = checkpoint_bytes(cfg, layout, state)?;
+    write_atomic(path, &bytes)?;
+    Ok(noetaryn_store::Digest::of(&bytes).to_hex())
+}
+
+#[derive(Debug, Clone)]
+pub struct LoadedCheckpoint {
+    pub config: TrainConfig,
+    pub layout: Layout,
+    pub state: TrainState,
+}
+
+pub(super) fn bad(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, msg.into())
+}
+
+pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
+    let st = Safetensors::parse(bytes).map_err(|e| bad(e.to_string()))?;
+    let meta = |k: &str| st.metadata.get(k).cloned().ok_or_else(|| bad(format!("checkpoint lacks metadata {k}")));
+    if meta("format")? != CHECKPOINT_FORMAT || meta("format_version")? != "1" {
+        return Err(bad("not a noetaryn.g1-checkpoint v1"));
+    }
+    let config: TrainConfig = serde_json::from_str(&meta("train_config")?).map_err(|e| bad(e.to_string()))?;
+    config.validate().map_err(bad)?;
+    let layout = Layout::new(config.model);
+    let step: u64 = meta("step")?.parse().map_err(|_| bad("invalid step"))?;
+    let sampler = rng_from_hex(&meta("sampler_state")?).ok_or_else(|| bad("invalid sampler state"))?;
+    let mut bufs = [vec![0f32; layout.total], vec![0f32; layout.total], vec![0f32; layout.total]];
+    for t in &layout.tensors {
+        for (prefix, buf) in ["param", "adam_m", "adam_v"].iter().zip(bufs.iter_mut()) {
+            let name = format!("{prefix}/{}", t.name);
+            let values = st.f32(&name).map_err(|e| bad(format!("{name}: {e}")))?;
+            let info = &st.tensors[&name];
+            if info.shape.iter().map(|&d| d as usize).collect::<Vec<_>>() != t.shape {
+                return Err(bad(format!("{name}: shape mismatch")));
+            }
+            buf[t.offset..t.offset + t.len()].copy_from_slice(&values);
+        }
+    }
+    if st.tensors.len() != 3 * layout.tensors.len() {
+        return Err(bad("checkpoint has unexpected tensors"));
+    }
+    let [params, m, v] = bufs;
+    Ok(LoadedCheckpoint { config, layout, state: TrainState { step, params, m, v, sampler } })
+}

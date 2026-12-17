@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Candidate-side evaluation: one scoring path for models and baselines,
+//! interval statistics and the pre-registered verdict rules. Independent
+//! evaluation is the separate `noetaryn-eval` crate.
+
+pub mod scoring;
+pub mod stats;
+pub mod verdict;

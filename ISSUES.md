@@ -2,11 +2,11 @@
 
 - Need owner-approved hardware, dataset rights, software dependencies, budget and independent evaluator for G1.
 - Need neural baselines trained from scratch and diverse independent evaluation tasks.
-- The independent evaluator (docs/EVALUATOR.md) separates exam custody and signing from the researcher by operating-system account on one machine. Separate hardware or a separate operator, and a release process, are still needed before actual capability qualification.
+- The independent evaluator (docs/evaluation/EVALUATOR.md) separates exam custody and signing from the researcher by operating-system account on one machine. Separate hardware or a separate operator, and a release process, are still needed before actual capability qualification.
 - Need measured storage and runtime requirements, and license decision for public artifacts.
 - No internet retrieval, general-language model, autonomous tool execution, production deployment or AGI in this bootstrap.
 
-G0-D status: Rust CAS and catalog integration, real PostgreSQL migration, backup/restore and the durable ingestion benchmark are implemented and measured (PROGRESS.md, EXPERIMENTS.md E001). Dependency inventory: docs/DEPENDENCIES.md. Hardware inventory does not validate GPU training or cluster scaling.
+G0-D status: Rust CAS and catalog integration, real PostgreSQL migration, backup/restore and the durable ingestion benchmark are implemented and measured (PROGRESS.md, EXPERIMENTS.md E001). Dependency inventory: docs/operations/DEPENDENCIES.md. Hardware inventory does not validate GPU training or cluster scaling.
 
 Open after G0-D:
 - Storage device: on the current development machine, large-object ingest is bounded by the storage device, not the CPU (E001; measurements and machine specifications are private). A faster volume for the hot object store is an owner hardware decision.
@@ -16,12 +16,15 @@ Open after G0-D:
 - Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
 
 Open after G1 (EXPERIMENTS.md E002):
-- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/R1.md) tests lookup traces for chains. G1b changed three things at once; an ablation is needed to attribute the gain.
+- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/experiments/R1.md) tests lookup traces for chains. G1b changed three things at once; an ablation is needed to attribute the gain.
 - The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
-- Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/ACCELERATION.md, next steps).
-- The independent evaluator is implemented but not yet installed (`sudo tools/evaluator_install.sh`, owner). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
+- Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/architecture/ACCELERATION.md, next steps).
+- The independent evaluator is installed (contracts/evaluator/installs.md). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
 
 Open after B0 (GOAL.md, ADR-023):
+- R1 is on hold (docs/experiments/R1.md amendment A1). Seed 2 resumes from its step-6000 checkpoint; seed 3 and the control run follow, then the evaluator's decision.
+  - The binary in `target/native` was built from the recorded source revision. It must not be rebuilt until R1 is complete.
+  - The installed evaluator stays as installed, so its statements keep one binary identity across the protocol.
 - Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
 - Tokenizer v1 is byte-level (257 symbols). Real text at useful context lengths needs a learned tokenizer with its own versioned identity.

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Catalog operations. Ordering rule (storage contract v1): objects are
+//! verified durable in the object store first; only then is one PostgreSQL
+//! transaction committed that references them. A failure between the two
+//! steps leaves unreferenced objects (orphans), never dangling references.
+
+mod integrity;
+mod publish;
+mod rights;
+mod session;
+mod types;
+
+use tokio_postgres::Client;
+
+use crate::database::connection::ConnectionSpec;
+
+pub(crate) use integrity::*;
+pub use types::*;
+
+/// Rows fetched per cursor round trip when streaming the object table.
+const FETCH_ROWS: usize = 10_000;
+const SAMPLE_LIMIT: usize = 20;
+
+#[derive(Debug)]
+pub struct Catalog {
+    client: Client,
+    spec: ConnectionSpec,
+    connection: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Catalog {
+    fn drop(&mut self) {
+        self.connection.abort();
+    }
+}

@@ -2,7 +2,7 @@
 
 ## Scope
 Security reports are welcome for the code in this repository, in particular:
-- **Independent evaluator** (`crates/noetaryn-eval`, docs/EVALUATOR.md): custody of exams, seeds and the signing key; exposure exclusion; signature verification; submission slots.
+- **Independent evaluator** (`crates/noetaryn-eval`, docs/evaluation/EVALUATOR.md): custody of exams, seeds and the signing key; exposure exclusion; signature verification; submission slots.
 - **Content-addressed store and catalog** (`crates/noetaryn-store`, `crates/noetaryn-catalog`): integrity verification, append-only enforcement, migrations, backup and restore.
 - **Training and data tooling** (`crates/noetaryn-learn`, `tools/`): handling of private data paths, and lineage records.
 - **Local guards:** the publication checks that keep secrets, private data and hardware specifications out of this repository.

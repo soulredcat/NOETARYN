@@ -15,7 +15,6 @@ path = "src/main.rs"
 noetaryn-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 clap.workspace = true
 # CUDA training backend (src/gpu.rs); libraries are loaded at run time.
 cudarc.workspace = true

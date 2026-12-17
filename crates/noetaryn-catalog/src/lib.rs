@@ -13,15 +13,12 @@
 
 pub mod backup;
 pub mod catalog;
-pub mod connection;
+pub mod database;
 pub mod error;
-pub mod migrations;
-#[cfg(feature = "test-cluster")]
-pub mod testcluster;
 
 pub use catalog::{
     Catalog, CatalogManifest, CatalogStatus, IntegrityReport, ProvenanceRecord, PublishReceipt,
     ReconcileReport, RightsStatus, Verification,
 };
-pub use connection::ConnectionSpec;
+pub use database::connection::ConnectionSpec;
 pub use error::CatalogError;

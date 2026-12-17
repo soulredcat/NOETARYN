@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Command-line arguments.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+use noetaryn_learn::model::ModelConfig;
+
+use super::*;
+
+#[derive(Parser, Debug)]
+#[command(name = "noetaryn-learn", version, about = "G1 from-scratch baseline research (English only; CUDA training)")]
+pub(crate) struct Cli {
+    #[command(subcommand)]
+    pub(super) cmd: Cmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub(super) enum Cmd {
+    /// Generate the synthetic dataset into separate training and exam directories.
+    Generate {
+        /// JSON file {"train","valid","test","control"} of u64 seeds (keep private).
+        #[arg(long)]
+        seeds: PathBuf,
+        /// Optional JSON SynthConfig; the pre-registered sizes are the default.
+        #[arg(long)]
+        config: Option<PathBuf>,
+        #[arg(long)]
+        train_out: PathBuf,
+        #[arg(long)]
+        exam_out: PathBuf,
+    },
+    /// Train a model on the GPU from random initialization (or resume a checkpoint).
+    Train(TrainArgs),
+    /// Evaluate a checkpoint, or a random-init model, on the exam.
+    Evaluate {
+        #[arg(long)]
+        exam: PathBuf,
+        #[arg(long, conflicts_with = "init_seed")]
+        checkpoint: Option<PathBuf>,
+        /// Evaluate the untrained model with this seed (shape from the
+        /// model options, default: the G1 model).
+        #[arg(long)]
+        init_seed: Option<u64>,
+        #[command(flatten)]
+        shape: ShapeArgs,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+    /// Majority-answer and n-gram baselines on the exam.
+    Baselines {
+        #[arg(long)]
+        data: PathBuf,
+        #[arg(long)]
+        exam: PathBuf,
+        #[arg(long, value_delimiter = ',', default_value = "3,6")]
+        orders: Vec<usize>,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+    /// Apply the pre-registered decision rules to a finished protocol run
+    /// and print the results table (Markdown).
+    Verdict {
+        /// The protocol's runs directory (seed1..3, control1, baselines).
+        #[arg(long)]
+        runs: PathBuf,
+        /// The registered protocol whose runs these are (G1 decision rules).
+        #[arg(long, default_value = "g1-prereg-1")]
+        protocol: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Check the CUDA backend against the reference oracle (gradient, a short
+    /// training trajectory, determinism) and measure its throughput and
+    /// memory over increasing batch sizes.
+    GpuCheck {
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Batch for the gradient and trajectory comparison.
+        #[arg(long, default_value_t = 32)]
+        batch: usize,
+        /// Steps of the CPU/GPU trajectory comparison.
+        #[arg(long, default_value_t = 20)]
+        steps: u64,
+        #[arg(long, value_delimiter = ',', default_value = "32,64,128,256,512,1024")]
+        bench_batches: Vec<usize>,
+        #[arg(long, default_value_t = 30)]
+        bench_steps: u64,
+        /// Timed repetitions of each matrix product in the FP32/BF16 comparison.
+        #[arg(long, default_value_t = 20)]
+        matmul_repeats: usize,
+        /// CUDA device ordinal.
+        #[arg(long, default_value_t = 0)]
+        device: usize,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Mean, deviation and range of evaluation metrics across runs.
+    Summarize {
+        #[arg(long = "eval", required = true)]
+        evals: Vec<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+/// Model shape; the defaults are the registered G1 model.
+#[derive(Args, Debug, Clone, Copy)]
+pub(super) struct ShapeArgs {
+    #[arg(long, default_value_t = 128)]
+    pub(super) ctx: usize,
+    #[arg(long, default_value_t = 128)]
+    pub(super) d_model: usize,
+    #[arg(long, default_value_t = 4)]
+    pub(super) layers: usize,
+    #[arg(long, default_value_t = 4)]
+    pub(super) heads: usize,
+    #[arg(long, default_value_t = 512)]
+    pub(super) d_ff: usize,
+}
+
+impl ShapeArgs {
+    pub(super) fn model(&self) -> ModelConfig {
+        ModelConfig { ctx: self.ctx, d_model: self.d_model, n_layer: self.layers, n_head: self.heads, d_ff: self.d_ff, ..DEFAULT_MODEL }
+    }
+}
+
+#[derive(Args, Debug)]
+pub(super) struct TrainArgs {
+    #[arg(long)]
+    pub(super) data: PathBuf,
+    #[arg(long)]
+    pub(super) out: PathBuf,
+    #[arg(long, default_value_t = 1)]
+    pub(super) seed: u64,
+    /// Train on the label-shuffled control shard instead of the real one.
+    #[arg(long)]
+    pub(super) control: bool,
+    /// Continue from `<out>/checkpoint.safetensors`.
+    #[arg(long)]
+    pub(super) resume: bool,
+    /// CPU threads for validation scoring.
+    #[arg(long)]
+    pub(super) threads: Option<usize>,
+    /// Stop early at this step (the schedule still spans --steps).
+    #[arg(long)]
+    pub(super) stop_at: Option<u64>,
+    #[arg(long, default_value_t = 4000)]
+    pub(super) steps: u64,
+    #[arg(long, default_value_t = 32)]
+    pub(super) batch: usize,
+    #[arg(long, default_value_t = 1e-3)]
+    pub(super) lr: f32,
+    #[arg(long, default_value_t = 1e-4)]
+    pub(super) min_lr: f32,
+    #[arg(long, default_value_t = 200)]
+    pub(super) warmup: u64,
+    #[arg(long, default_value_t = 0.1)]
+    pub(super) weight_decay: f32,
+    #[arg(long, default_value_t = 1.0)]
+    pub(super) grad_clip: f32,
+    #[command(flatten)]
+    pub(super) shape: ShapeArgs,
+    #[arg(long, default_value_t = 50)]
+    pub(super) log_every: u64,
+    #[arg(long, default_value_t = 500)]
+    pub(super) eval_every: u64,
+    #[arg(long, default_value_t = 500)]
+    pub(super) checkpoint_every: u64,
+    /// CUDA device ordinal.
+    #[arg(long, default_value_t = 0)]
+    pub(super) cuda_device: usize,
+}

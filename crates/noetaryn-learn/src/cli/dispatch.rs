@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Runs one command.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Write};
+use std::time::Instant;
+
+use noetaryn_learn::corpus::dataset::{self, Exam};
+use noetaryn_learn::evaluation::scoring::{evaluate, majority, ModelScorer};
+use noetaryn_learn::model::Layout;
+use noetaryn_learn::model::ngram::NGram;
+use noetaryn_learn::evaluation::stats::Spread;
+use noetaryn_learn::corpus::synth::{Corpus, SplitSeeds};
+use noetaryn_learn::training::load_checkpoint;
+use noetaryn_store::Digest;
+use serde_json::{json, Value};
+
+use super::*;
+
+pub(crate) fn run(cli: Cli) -> io::Result<()> {
+    match cli.cmd {
+        Cmd::Generate { seeds, config, train_out, exam_out } => {
+            let seeds: SeedFile = read_json(&seeds)?;
+            let config = match config {
+                Some(p) => read_json(&p)?,
+                None => DEFAULT_SYNTH,
+            };
+            let started = Instant::now();
+            let corpus = Corpus::generate(&config, &SplitSeeds { train: seeds.train, valid: seeds.valid, test: seeds.test });
+            if corpus.audit.collisions != 0 {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "split collision detected"));
+            }
+            let (train, exam) = dataset::write(&corpus, &config, seeds.control, &train_out, &exam_out)?;
+            let out = json!({
+                "train": train,
+                "exam_files": exam.files,
+                "train_record_sha256": Digest::of(&fs::read(train_out.join("dataset.json"))?).to_hex(),
+                "exam_record_sha256": Digest::of(&fs::read(exam_out.join("exam.json"))?).to_hex(),
+                "seconds": started.elapsed().as_secs_f64(),
+            });
+            println!("{}", serde_json::to_string_pretty(&out).map_err(io::Error::other)?);
+        }
+        Cmd::Train(a) => run_train(a)?,
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, matmul_repeats, device, out } => {
+            let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, matmul_repeats, device)?;
+            write_json(&out, &report)?;
+            println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
+        }
+        Cmd::Evaluate { exam, checkpoint, init_seed, shape, out, threads } => {
+            let threads = threads_or_default(threads);
+            let started = Instant::now();
+            let loaded = Exam::load(&exam)?;
+            let (candidate, metrics) = if let Some(path) = checkpoint {
+                let bytes = fs::read(&path)?;
+                let ck = load_checkpoint(&bytes)?;
+                let scorer = ModelScorer { layout: &ck.layout, params: &ck.state.params };
+                let metrics = evaluate(&scorer, &splits(&loaded), threads);
+                let candidate = json!({
+                    "kind": "transformer",
+                    "checkpoint_sha256": Digest::of(&bytes).to_hex(),
+                    "step": ck.state.step,
+                    "parameters": ck.layout.total,
+                    "train_config": ck.config,
+                });
+                (candidate, metrics)
+            } else {
+                let seed = init_seed.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "give --checkpoint or --init-seed"))?;
+                let model = shape.model();
+                model.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+                let layout = Layout::new(model);
+                let params = layout.init(seed);
+                let metrics = evaluate(&ModelScorer { layout: &layout, params: &params }, &splits(&loaded), threads);
+                (json!({"kind": "random_init", "init_seed": seed, "parameters": layout.total, "model": model}), metrics)
+            };
+            let report = exam_report(&exam, candidate, metrics, threads, started, loaded)?;
+            write_json(&out, &report)?;
+            println!("{}", serde_json::to_string_pretty(&report.metrics).map_err(io::Error::other)?);
+        }
+        Cmd::Baselines { data, exam, orders, out, threads } => {
+            let threads = threads_or_default(threads);
+            dataset::open(&data, "dataset.json")?;
+            let loaded = Exam::load(&exam)?;
+            let docs = dataset::read_shard_documents(&data.join("train.ntks"))?;
+            let train_examples = dataset::read_jsonl(&data.join("reasoning-train.jsonl"))?;
+            let mut reports = Vec::new();
+            for order in orders {
+                let started = Instant::now();
+                let mut model = NGram::new(order);
+                for d in &docs {
+                    model.observe(d);
+                }
+                let metrics = evaluate(&model, &splits(&loaded), threads);
+                let candidate = json!({"kind": "ngram_witten_bell", "order": order, "contexts": model.contexts()});
+                reports.push(exam_report(&exam, candidate, metrics, threads, started, loaded.clone())?);
+            }
+            let maj = json!({
+                "kind": "majority_answer",
+                "reasoning_iid": majority(&train_examples, &loaded.reasoning_test),
+                "reasoning_ood": majority(&train_examples, &loaded.reasoning_ood),
+            });
+            let all = json!({"format": "noetaryn.g1-baselines", "format_version": 1, "ngram": reports, "majority": maj});
+            write_json(&out, &all)?;
+            println!("{}", serde_json::to_string_pretty(&all["majority"]).map_err(io::Error::other)?);
+        }
+        Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
+        Cmd::Summarize { evals, out } => {
+            let mut series: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+            let mut candidates = Vec::new();
+            for path in &evals {
+                let report: Value = read_json(path)?;
+                candidates.push(json!({"file": path.file_name().and_then(|n| n.to_str()), "candidate": report["candidate"]}));
+                let m = &report["metrics"];
+                series.entry("english_test.bits_per_byte".into()).or_default().push(m["english_test"]["bits_per_byte"].as_f64().unwrap_or(f64::NAN));
+                for group in ["agreement", "reasoning_iid", "reasoning_ood"] {
+                    if let Some(obj) = m[group].as_object() {
+                        for (k, v) in obj {
+                            series.entry(format!("{group}.{k}")).or_default().push(v["rate"].as_f64().unwrap_or(f64::NAN));
+                        }
+                    }
+                }
+            }
+            let spreads: BTreeMap<String, Spread> = series.iter().map(|(k, v)| (k.clone(), Spread::of(v))).collect();
+            let summary = json!({"format": "noetaryn.g1-summary", "format_version": 1, "runs": candidates, "metrics": spreads});
+            write_json(&out, &summary)?;
+            let mut stdout = io::stdout();
+            for (k, s) in &spreads {
+                writeln!(stdout, "{k:44} mean {:.4} std {:.4} [{:.4}, {:.4}] n={}", s.mean, s.std, s.min, s.max, s.runs)?;
+            }
+        }
+    }
+    Ok(())
+}

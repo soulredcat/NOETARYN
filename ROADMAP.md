@@ -7,7 +7,7 @@ The charter is GOAL.md (ADR-023). The long-term research objective is artificial
 | Phase | Objective | Status (verified) |
 |---|---|---|
 | B0 | Current-state audit: repository, running experiments, model artifacts, evaluator installation, architectural compatibility | Done 2026-12-18 (PROGRESS.md, B0 audit) |
-| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/B1.md. Engineering (BF16, fused attention, ingestion) is under way; the corpus waits for owner authorization of its download |
+| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/phases/B1.md. Engineering (BF16, fused attention, ingestion) is under way; the corpus waits for owner authorization of its download |
 | B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication | Not started |
 | B3 | Memory research: working, semantic, episodic and associative memory, with retention and retrieval tests | Not started |
 | B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline | Not started |
@@ -15,4 +15,4 @@ The charter is GOAL.md (ADR-023). The long-term research objective is artificial
 | B6 | Integrated evaluation of one candidate across independently authored tasks | Not started |
 | B7 | Research-assistant qualification under independent human review | Not started |
 
-Each phase advances on evidence, not on the number of modules built. The evidence gates in docs/GATES.md still apply: B1–B5 build toward G2 (integrated cognitive evaluation), B6 is the G2 evaluation itself, and B7 corresponds to G3–G4.
+Each phase advances on evidence, not on the number of modules built. The evidence gates in docs/evaluation/GATES.md still apply: B1–B5 build toward G2 (integrated cognitive evaluation), B6 is the G2 evaluation itself, and B7 corresponds to G3–G4.

@@ -4,11 +4,17 @@
 - G0-D (durable infrastructure): implemented and measured; see below and EXPERIMENTS.md E001 (storage benchmark, 2026-12-17).
 - G1 (from-scratch baselines): protocol g1-prereg-1 completed on the GPU backend (EXPERIMENTS.md E002, 2026-12-17). H1 (language) and H2 (agreement) are accepted; H3 (IID reasoning) is rejected because multi-digit addition was not learned. The evaluation is candidate-side.
 - G1b (scaled model, least-significant-digit-first addition): protocol g1b-prereg-1 completed (EXPERIMENTS.md E003, 2026-12-18). H1, H2 and H3 are accepted. Addition reaches 100% in distribution (G1: 0.1–0.4%) but does not generalize to 4-digit operands. Chain lookup rises from 17–19% to 53–56%. The evaluation is candidate-side.
-- Independent evaluator (docs/EVALUATOR.md): implemented, tested, and installed 2026-12-18 under its own operating-system account (contracts/evaluator/installs.md); custody checks passed after installation.
-- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; exam sealed by the installed evaluator; training in progress.
-- Training runs on a deterministic CUDA backend validated against a CPU reference (docs/ACCELERATION.md); the CPU trainer was removed under ADR-022.
-- G2–G6: not started. The independent evaluator G2 requires is installed (docs/EVALUATOR.md, contracts/evaluator/installs.md).
+- Independent evaluator (docs/evaluation/EVALUATOR.md): implemented, tested, and installed 2026-12-18 under its own operating-system account (contracts/evaluator/installs.md); custody checks passed after installation.
+- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/experiments/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; exam sealed by the installed evaluator. Training is on hold by owner decision: seed 1 is complete, seed 2 stopped at step 6500. It resumes from its checkpoints (docs/experiments/R1.md amendment A1).
+- Training runs on a deterministic CUDA backend validated against a CPU reference (docs/architecture/ACCELERATION.md); the CPU trainer was removed under ADR-022.
+- G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
+- Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.
+  - Every folder is listed in a folder map with a single responsibility; at most 10 files per folder.
+  - Files are limited to 200, 300 or 400 lines by kind.
+  - No dead code.
+  - The whole workspace was restructured into that hierarchy without behavior change: all tests pass, and the G1, G1b and R1 data regenerate byte-identically.
+- B1 numerics: BF16 tensor-core matrix products with FP32 accumulation (`noetaryn-learn` compute/cuda/matmul) agree with FP64 products within bfloat16 rounding in tests. `gpu-check` (format 3) compares them with FP32 on the planned B1 shapes. They are not yet used in training.
 - No pretrained model, AGI, or independent capability qualification exists.
 
 ## B0 current-state audit (2026-12-18)

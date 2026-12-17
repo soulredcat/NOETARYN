@@ -1,0 +1,165 @@
+# Rules for every agent and contributor working in this repository
+
+These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
+
+The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024 and ADR-025.
+
+## 1. Folders: a hierarchy in which every folder has one responsibility
+Code and documents are organized as a tree: main folder → subfolder → subfolder, as deep as the responsibilities require. There is no depth limit.
+
+- **One responsibility per folder.** Every folder that holds repository files, at any depth, has a row in the folder map below stating that responsibility. A file lives in the folder whose responsibility it serves. A new folder needs its row in the same change; a removed folder loses its row.
+- **At most 10 files per folder.** The repository root is the only exception. A folder that would exceed the limit is split into subfolders by responsibility.
+- **Reserved names.** No folder at any depth may be named:
+  - `data`, `datasets`, `eval-data` or `restricted`;
+  - `artifacts`, `runs` or `checkpoints`.
+
+  These names are reserved for private material (ADR-017), and the hooks and `.gitignore` refuse them.
+- **Rust modules.**
+  - A module that needs more than one file becomes a folder with a `mod.rs`. A single-file module stays a file.
+  - `lib.rs`, `main.rs` and every `mod.rs` start with a `//!` comment stating the folder's responsibility. Otherwise they only declare modules, re-export, and (in `main.rs`) parse the command line and dispatch.
+  - A binary's commands live in their own modules (`cli/` or `commands/`, one module per command or command group).
+  - Unit tests of a module live in its `tests.rs`. Integration tests live in `crates/<crate>/tests/`; a test suite larger than one file becomes a folder with a `main.rs`.
+- **Repository root.** It holds only:
+  - the canonical records: GOAL, PROGRESS, EXPERIMENTS, DECISIONS, ISSUES, ROADMAP and PUBLICATION;
+  - README, LICENSE, NOTICE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY and this file;
+  - the workspace files.
+
+### Folder map
+| Folder | Responsibility |
+|---|---|
+| `.github/` | GitHub configuration |
+| `.github/workflows/` | Continuous checks: the rules of this file on every push and pull request |
+| `contracts/` | Machine-readable contracts: the storage format and report schemas |
+| `contracts/evaluation/` | Evaluation protocols declared to the independent evaluator (pinned by SHA-256) |
+| `contracts/evaluator/` | The evaluator's public signing keys and installation records |
+| `crates/` | The Rust workspace: one folder per crate |
+| `crates/noetaryn-store/` | Crate: durable storage core (storage contract v1) |
+| `crates/noetaryn-store/src/` | Library root and the deterministic test-data generator |
+| `crates/noetaryn-store/src/identity/` | Object identity: SHA-256 digests and RFC 8785 canonical JSON |
+| `crates/noetaryn-store/src/cas/` | Content-addressed object store: errors, outcomes, reports and the backend-neutral trait |
+| `crates/noetaryn-store/src/cas/local/` | The POSIX object store: open and recover, streaming ingest, scan and fsck, verified reads |
+| `crates/noetaryn-store/src/manifest/` | Manifests: types and validation, codec, segmented trees |
+| `crates/noetaryn-store/src/formats/` | Deterministic file formats: Safetensors weights and token shards |
+| `crates/noetaryn-store/src/platform/` | Operating-system primitives and thread-parallel helpers |
+| `crates/noetaryn-store/tests/` | Integration and crash-recovery tests of the object store |
+| `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |
+| `crates/noetaryn-catalog/src/` | Library root: error type, backup and restore |
+| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, rights and provenance, integrity |
+| `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
+| `crates/noetaryn-catalog/tests/` | Integration test suites of the catalog |
+| `crates/noetaryn-catalog/tests/catalog/` | Catalog tests against ephemeral native PostgreSQL clusters |
+| `crates/noetaryn-cli/` | Crate: the `noetaryn-store` operator command line |
+| `crates/noetaryn-cli/src/` | Binary root and argument definitions |
+| `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog |
+| `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
+| `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
+| `crates/noetaryn-learn/` | Crate: models, training and candidate-side evaluation |
+| `crates/noetaryn-learn/src/` | Library and binary roots |
+| `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
+| `crates/noetaryn-learn/src/corpus/` | Tokenizer and the dataset files built from generated text |
+| `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
+| `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, n-gram baseline |
+| `crates/noetaryn-learn/src/compute/` | Numerical backends |
+| `crates/noetaryn-learn/src/compute/cpu/` | CPU kernels, thread-parallel helpers and the reference stepper (the oracle) |
+| `crates/noetaryn-learn/src/compute/cuda/` | CUDA engine: kernels, buffers, launches, gradients, updates, BF16 tensor-core products |
+| `crates/noetaryn-learn/src/training/` | Training state, the deterministic loop and resumable checkpoints |
+| `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, interval statistics and pre-registered verdict rules |
+| `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
+| `crates/noetaryn-eval/` | Crate: the independent evaluator |
+| `crates/noetaryn-eval/src/` | Library root: custody (account, permissions) and signing |
+| `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
+| `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
+| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared-protocol state, verification |
+| `db/` | Database definitions |
+| `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
+| `docs/` | Documentation, one subfolder per subject |
+| `docs/architecture/` | System design: architecture, acceleration, storage, data, languages |
+| `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
+| `docs/experiments/` | Pre-registrations and protocols of experiments |
+| `docs/phases/` | Plans of the charter's phases |
+| `docs/operations/` | Operations, hardware policy, dependency inventory |
+| `docs/policy/` | Safety policy |
+| `noetaryn/` | G0 Python reference harness (no new production code; Rust is the systems language) |
+| `tests/` | Tests of the Python reference harness |
+| `tools/` | Operator scripts and repository checks, one subfolder per purpose |
+| `tools/checks/` | Repository checks run by the hooks: layout, dead code, licenses, permanence |
+| `tools/evaluator/` | Building, installing and invoking the independent evaluator |
+| `tools/experiments/` | Experiment protocol scripts, one subfolder per experiment |
+| `tools/experiments/g1/` | G1 protocol and lineage publication |
+| `tools/experiments/g1b/` | G1b protocol |
+| `tools/experiments/r1/` | R1 protocol, evaluation contract and independent evaluation |
+| `tools/machine/` | Machine inventory (its output stays private) |
+
+## 2. File length limits
+| Kind of file | Maximum lines |
+|---|---|
+| Entry points (`main.rs`, `lib.rs`, `mod.rs`) and scripts in `tools/` | 200 |
+| Library modules (`*.rs` in `src/`, Python modules) | 300 |
+| Tests (`tests/`, `tests.rs`, `tests_*.rs`), SQL, CUDA sources | 400 |
+
+A file that would grow past its limit is split along its responsibilities. It is never compressed into longer lines. Applied migrations, pinned by SHA-256, are the only exempt files.
+
+## 3. No dead code
+Nothing unused stays in the repository:
+- no unused functions, types, constants, fields, imports, variables, macros, modules or dependencies;
+- no unreachable or commented-out code;
+- no code disabled by configuration.
+
+Code that loses its last use is deleted in the same change. Code used only by tests belongs in the tests.
+
+Suppressing the rule is itself a violation. This covers:
+- `allow` or `expect` of `dead_code` or `unused` lints;
+- `noqa` markers;
+- `cfg(any())`.
+
+Enforcement:
+- The workspace lints in `Cargo.toml` deny every `unused` lint in every crate and target.
+- `tools/checks/dead_code.py` covers what one compilation cannot see:
+  - public items nothing in the workspace names;
+  - unused Python and shell functions;
+  - unused crate dependencies;
+  - suppressions.
+
+## 4. Rebuild instead of patching around
+When existing code blocks a better design (speed, numerical capability, structure, or these rules), rebuild it properly. Never add workarounds. The following conditions apply:
+- **Registered experiments stay reproducible.** G1, G1b and R1 are defined on the FP32 CUDA engine and the synthetic generators, whose outputs must still regenerate byte-identically.
+- **Validate, measure, then replace.** A rebuilt path is validated against the reference implementation and measured before it replaces the old one. The old path is then deleted (ADR-022), unless it defines a registered experiment.
+- **Restructuring proves itself.** A behavior-preserving restructuring is proven by the existing tests, and by unchanged outputs wherever outputs are recorded.
+- **Running jobs are left alone.** A running or resumable experiment keeps the binary built from its recorded source revision.
+
+## 5. Engineering rules
+- Rust for systems code, native CUDA and cuBLAS for neural computation, PostgreSQL for metadata, the content-addressed store for bytes, Safetensors for models. No containers.
+- Only mature, widely used dependencies. They are pinned in `Cargo.lock` and recorded in docs/operations/DEPENDENCIES.md.
+- Permanent code only: no placeholders, stubs, "for now" paths or stopgap formats (`tools/checks/permanence.sh`). Use every CPU thread and the GPU by default.
+- Neural weights live in CPU or GPU tensors and in Safetensors artifacts, never in database rows.
+
+## 6. Language, licensing and publication
+- Everything in the repository is English: code, comments, documentation, logs and commit messages.
+- Every project-owned source file starts with `SPDX-License-Identifier: Apache-2.0` (see CONTRIBUTING.md). Third-party code keeps its own license.
+- Never commit any of the following. They live in the private workspace.
+  - training or evaluation data, exam items or seeds;
+  - model weights, checkpoints or optimizer states;
+  - credentials or `.env` files;
+  - private databases or object stores;
+  - hardware specifications of the test and development machines.
+- Commit messages and files carry no AI-assistant attribution or co-author trailers.
+- Every change is committed and pushed to `main`.
+
+## 7. Research integrity and safety
+- **Pre-registration.** Every experiment registers its hypotheses, data, model and decision rules before its data is generated and its models are trained.
+- **Records are never silently changed.** Registered experiments and their records change only through logged amendments. Negative results are kept.
+- **The candidate never controls evaluation.** It never controls exam data, seeds, metrics, signing keys, thresholds, results or promotion (docs/evaluation/EVALUATOR.md).
+- **Weight updates.** Only human-authorized research jobs update weights.
+- **No self-modification.** The system never modifies its own source, never raises its own resources, and never runs persistent autonomous processes (GOAL.md section 14).
+
+## 8. Checks before every commit
+All of these must pass before a commit. GitHub runs every one of them on each push and pull request (`.github/workflows/checks.yml`). The local pre-commit hook runs the repository checks and clippy.
+```sh
+cargo test --offline --workspace
+cargo clippy --offline --workspace --all-targets --all-features
+python3 -m unittest discover -s tests -v
+python3 -I tools/checks/layout.py --all
+python3 -I tools/checks/dead_code.py
+python3 -I tools/checks/licenses.py
+tools/checks/permanence.sh --all
+```

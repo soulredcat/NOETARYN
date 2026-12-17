@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use noetaryn_catalog::testcluster::TestCluster;
+use noetaryn_catalog::database::testcluster::TestCluster;
 use serde_json::Value;
 
 fn cli(cwd: &Path, pg: &str, args: &[&str]) -> Output {

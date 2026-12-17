@@ -16,7 +16,6 @@ noetaryn-store.workspace = true
 # The benchmark measures catalog publication on an ephemeral native cluster.
 noetaryn-catalog = { workspace = true, features = ["test-cluster"] }
 clap.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

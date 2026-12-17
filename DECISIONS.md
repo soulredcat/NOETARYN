@@ -20,7 +20,7 @@
 - ADR-012: Catalog connections are plaintext only over Unix sockets or loopback; remote hosts are refused until TLS is configured. The catalog runs on the owner's local PostgreSQL 18 under a dedicated least-privilege role and database (`noetaryn`, not superuser, no access to other databases). Credentials live only in the git-ignored `.env` (mode 0600). PostgreSQL tools receive the password through the environment, never on the command line.
 - ADR-013: Backups are consistent at one snapshot. A read-only REPEATABLE READ transaction exports its snapshot; `pg_dump --snapshot` dumps exactly that state; objects listed from the same snapshot are copied with verification at both ends. `BACKUP.json` (canonical) records the dump digest and object totals. Restores go only into an empty database, check the dump digest first, run in one transaction, and are re-verified.
 - ADR-014: No containers (owner directive). Integration tests and the benchmark start ephemeral native clusters (`initdb`/`pg_ctl`) that listen on a private Unix socket only.
-- ADR-015: Dependencies are mature, widely used crates resolved offline and pinned by `Cargo.lock`; the license inventory is in `docs/DEPENDENCIES.md`.
+- ADR-015: Dependencies are mature, widely used crates resolved offline and pinned by `Cargo.lock`; the license inventory is in `docs/operations/DEPENDENCIES.md`.
 - ADR-016: Owner directives, 2026-12: design for very large scale (up to ~10^15-parameter models and multi-petabyte data) with no temporary or stopgap formats, and maximize hardware throughput because speed is crucial. Consequently, parallel commands default to every CPU this process may use (`available_parallelism`, which respects affinity and cgroup limits); `--jobs`, `taskset` or cgroups narrow the allocation. This supersedes "never all detected hardware by default" for storage tooling only. GPU and training allocations still require per-experiment approval.
 - ADR-017: Owner decision (2026-12-17): the AI source code and its documentation are developed and published in the public repository `soulredcat/NOETARYN`; "private" covers only material that must stay secret: credentials (`.env`), private data and object stores, raw hardware inventory, catalog backups, blind evaluation data and sensitive capability artifacts. This refines ADR-002: two workspaces remain, but the private one holds secrets and data, not code. Restricted from GitHub regardless of format: training data, test and evaluation data (including the seeds of held-out and exam splits, so public generator code cannot regenerate them), model weights and checkpoints, and any code or artifact the owner designates "super core" (kept in the private workspace's `restricted/`). Test code stays public. A pre-commit check in the public repository refuses secret files, known local secret values and restricted data paths.
 - ADR-018: Owner decision (2026-12-17): natural-language learning is English only. Synthetic language generators produce English; any future real-data ingestion must be filtered to English; language metrics are reported for English. Symbolic and algorithmic task formats (digits, operators) are not natural language and are unaffected.
@@ -32,14 +32,14 @@
   - Implementations use the most capable mature technology available: cuBLAS and NVRTC-compiled kernels on the GPU; vectorized, fused-multiply-add CPU kernels; release builds with LTO. The CPU forward and backward pass stays only as the reference that every accelerated path is validated against.
   - No temporary code is merged: no placeholders, prototype-only paths, stopgap formats, "for now" versions or workarounds that a later rewrite must remove. When a prerequisite is missing (a library or an approval), the work waits for the prerequisite and the missing step is stated; no substitute is shipped.
   - When a faster, more advanced implementation is validated against the reference and measured faster, the slower implementation is deleted, not kept as an option or a fallback. The only code kept beside it is the reference used to verify correctness (tests and `gpu-check`); it does not run in production paths. Earlier results stay reproducible from the commit recorded in their experiment entry.
-  - `tools/check_permanence.sh` enforces the marker part of this rule. It runs in the pre-commit hook and refuses stopgap markers in added code lines; `--all` scans the whole tree.
+  - `tools/checks/permanence.sh` enforces the marker part of this rule. It runs in the pre-commit hook and refuses stopgap markers in added code lines; `--all` scans the whole tree.
 
 ## Brain-inspired cognitive architecture charter
 
 - ADR-023: Owner directive (2026-12-18): GOAL.md, "NOETARYN — brain-inspired cognitive architecture", is the project charter. It supersedes the bootstrap research charter, which stays in the private workspace's history. Consequences:
   - The Transformer stays the validated baseline. Brain-inspired mechanisms (sparse, recurrent, modular or routed computation; differentiated memory; predictive correction; metacognition) enter only as registered, bounded experiments against it, at matched resource budgets where possible, each with a documented decision.
   - Neural units and synapses are represented as dense or sparse tensors in CPU or GPU memory and persisted as immutable Safetensors artifacts. There is no per-neuron software object, and no weights live in PostgreSQL rows.
-  - The development sequence B0–B7 (ROADMAP.md) runs inside the existing evidence gates (docs/GATES.md); approval boundaries are never crossed automatically.
+  - The development sequence B0–B7 (ROADMAP.md) runs inside the existing evidence gates (docs/evaluation/GATES.md); approval boundaries are never crossed automatically.
   - Conversation comes first (B1): an independently trained English conversational model behind a native `noetaryn chat`, with no hardcoded responses, external inference or third-party pretrained weights.
   - Qualification thresholds (90/100 per primary discipline, 95/100 conversation, 90/100 for cross-domain reasoning, generalization, retention and metacognitive accuracy) are internal research targets, defined before the corresponding experiments, and never met by synthetic or familiar task families alone.
   - Earlier owner decisions stay in force: from-scratch training, English only, no containers, maximize the hardware and never build temporary code, and no hardware specifications in public.
@@ -52,5 +52,45 @@
   - Cargo packages declare `Apache-2.0`. The Python reference harness has no package metadata, so its files carry SPDX headers only.
   - The license covers only what is published here. Model weights, checkpoints, optimizer states, datasets, evaluation material and seeds, super core, private artifacts, hardware information, credentials, and private databases and stores remain separately controlled and unpublished (PUBLICATION.md). NOETARYN is described as open-source software, not as an open-source AI model.
   - Third-party software keeps its own license and is never relicensed. NVIDIA's CUDA driver, NVRTC and cuBLAS are proprietary and are loaded at run time, not distributed.
-  - `tools/check_licenses.py` (stdlib Python over `cargo metadata`; no new dependency) enforces: the license text, the SPDX headers, Apache-2.0 metadata on every workspace package, a compatible-license allowlist for the Linux build closure, and an up-to-date dependency inventory. The local pre-commit hook runs it.
+  - `tools/checks/licenses.py` (stdlib Python over `cargo metadata`; no new dependency) enforces: the license text, the SPDX headers, Apache-2.0 metadata on every workspace package, a compatible-license allowlist for the Linux build closure, and an up-to-date dependency inventory. The local pre-commit hook runs it.
   - Apache-2.0 grants no trademark rights; NOETARYN is not a registered trademark, and the owner keeps whatever rights in the name exist.
+- ADR-025: Owner directives (2026-12-18): absolute repository rules for every contributor and AI coding agent. They are recorded in AGENTS.md and enforced mechanically.
+  - **Folders.** Folders form a hierarchy with one responsibility per folder, at any depth, and every folder has a row in the AGENTS.md folder map. A folder holds at most 10 files; the repository root is the only exception. Folder names reserved for private material are refused.
+  - **File length.** Entry points and tool scripts stay within 200 lines, library modules within 300, and tests, SQL and CUDA sources within 400.
+  - **No dead code.** The workspace lints deny every `unused` lint. `tools/checks/dead_code.py` covers public items, Python and shell functions, crate dependencies and suppressions.
+  - **Rebuild, don't patch.** Code that blocks a better design is rebuilt instead of patched around, under the conditions of AGENTS.md section 4.
+  - **Enforcement.** `tools/checks/layout.py`, `tools/checks/dead_code.py` and clippy run in the local pre-commit hook. GitHub runs every check and the tests on each push and pull request (`.github/workflows/checks.yml`).
+  - **Behavior preserved.** The restructuring that introduced these rules changed no behavior:
+    - all Rust and Python tests pass;
+    - the G1, G1b and R1 data regenerate byte-identically;
+    - the installed evaluator and the running experiments' binaries are untouched.
+
+    Two unused dependencies were removed: `serde` from `noetaryn-cli` and `thiserror` from `noetaryn-learn`.
+  - **Path changes.** Records written before this decision use the old paths. The new locations are:
+    - **Tools:**
+      - `tools/check_*` → `tools/checks/` (`layout.py`, `licenses.py`, `permanence.sh`);
+      - `tools/evaluator_build.sh`, `tools/evaluator_install.sh`, `tools/evaluator.sh` → `tools/evaluator/build.sh`, `install.sh`, `run.sh`;
+      - `tools/g1_protocol.sh`, `tools/g1_publish.sh` → `tools/experiments/g1/protocol.sh`, `publish.sh`;
+      - `tools/g1b_protocol.sh` → `tools/experiments/g1b/protocol.sh`;
+      - `tools/r1_protocol.sh`, `tools/r1_contract.sh`, `tools/r1_evaluate.sh` → `tools/experiments/r1/protocol.sh`, `contract.sh`, `evaluate.sh`;
+      - `tools/hardware_inventory.py` → `tools/machine/inventory.py`.
+    - **Documents:**
+      - `docs/{ARCHITECTURE,ACCELERATION,STORAGE,DATA,LANGUAGES}.md` → `docs/architecture/`;
+      - `docs/{EVALUATION,EVALUATOR,GATES}.md` → `docs/evaluation/`;
+      - `docs/{G1,G1B,R1}.md` → `docs/experiments/`;
+      - `docs/B1.md` → `docs/phases/`;
+      - `docs/{OPERATIONS,HARDWARE,DEPENDENCIES}.md` → `docs/operations/`;
+      - `docs/SAFETY.md` → `docs/policy/`.
+    - **`noetaryn-learn` modules:**
+      - `synth`, `tokenizer`, `dataset` → `corpus::{synth, tokenizer, dataset}`;
+      - `ngram` → `model::ngram`;
+      - `kernels`, `parallel`, `reference` → `compute::cpu::{kernels, parallel, reference}`;
+      - `gpu` → `compute::cuda`;
+      - `train` → `training`;
+      - `eval`, `stats`, `verdict` → `evaluation::{scoring, stats, verdict}`;
+      - `rng` → `support::rng`.
+    - **`noetaryn-store` modules:**
+      - `digest`, `canonical` → `identity::{digest, canonical}`;
+      - `safetensors`, `tokenshard` → `formats::{safetensors, tokenshard}`;
+      - `sys`, `parallel` → `platform::{sys, parallel}`.
+    - **`noetaryn-catalog` modules:** `connection`, `migrations`, `testcluster` → `database::{connection, migrations, testcluster}`.

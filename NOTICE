@@ -9,6 +9,6 @@ optimizer states, datasets, evaluation material and other private research
 materials are maintained separately, are not published, and are not licensed
 under it.
 
-Third-party software keeps its own license (docs/DEPENDENCIES.md). NVIDIA
+Third-party software keeps its own license (docs/operations/DEPENDENCIES.md). NVIDIA
 CUDA, NVRTC and cuBLAS are proprietary NVIDIA software; they are not included
 in or distributed with this product.

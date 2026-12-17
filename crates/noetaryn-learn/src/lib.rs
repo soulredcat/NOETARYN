@@ -1,33 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! G1: from-scratch neural baseline research on locally generated English
 //! and reasoning data, trained on the GPU (deterministic CUDA backend). See
-//! `docs/G1.md` and `docs/ACCELERATION.md`.
+//! `docs/experiments/G1.md` and `docs/architecture/ACCELERATION.md`.
 //!
-//! * [`synth`]: original English grammar and reasoning task generators.
-//! * [`tokenizer`]: fixed byte-level tokenizer.
-//! * [`model`]: decoder-only transformer with a hand-derived backward pass.
-//! * [`train`]: deterministic AdamW training loop over a [`train::Stepper`]
-//!   backend, and resumable checkpoints.
-//! * [`gpu`]: the CUDA training backend (cuBLAS + NVRTC kernels).
-//! * [`reference`]: sequential CPU oracle that verifies the GPU backend.
-//! * [`eval`], [`ngram`], [`stats`]: one evaluation path for candidate and
-//!   baselines, Witten-Bell n-gram baseline, Wilson intervals.
-//! * [`verdict`]: the pre-registered decision rules, applied mechanically.
+//! * [`corpus`]: byte-level tokenizer, synthetic English grammar and reasoning
+//!   generators, dataset files.
+//! * [`model`]: decoder-only transformer (layout, CPU forward and
+//!   hand-derived backward pass) and the Witten-Bell n-gram baseline.
+//! * [`compute`]: the CPU oracle and the CUDA training engine (cuBLAS,
+//!   NVRTC kernels, BF16 tensor-core products).
+//! * [`training`]: deterministic AdamW training loop over a
+//!   [`training::Stepper`] backend, and resumable checkpoints.
+//! * [`evaluation`]: one scoring path for candidate and baselines, Wilson
+//!   intervals and the pre-registered verdict rules.
+//! * [`support`]: shared utilities (seeded random numbers).
 
-pub mod dataset;
-pub mod eval;
-pub mod gpu;
-pub mod kernels;
+pub mod compute;
+pub mod corpus;
+pub mod evaluation;
 pub mod model;
-pub mod ngram;
-pub mod parallel;
-pub mod reference;
-pub mod rng;
-pub mod stats;
-pub mod synth;
-pub mod tokenizer;
-pub mod train;
-pub mod verdict;
+pub mod support;
+pub mod training;
 
 /// Target features this binary was compiled for (they change floating-point
 /// rounding, so results are reproducible per build configuration).

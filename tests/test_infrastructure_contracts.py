@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from tools.hardware_inventory import inventory
+from tools.machine.inventory import inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +24,7 @@ class InfrastructureContracts(unittest.TestCase):
         self.assertFalse(config['publication_allowed'])
 
     def test_inventory_without_gpu_tool(self):
-        with tempfile.TemporaryDirectory() as root, patch('tools.hardware_inventory.shutil.which', return_value=None):
+        with tempfile.TemporaryDirectory() as root, patch('tools.machine.inventory.shutil.which', return_value=None):
             report = inventory(root)
             self.assertEqual(report['schema_version'], 1)
             self.assertGreater(report['filesystem']['total_bytes'], 0)

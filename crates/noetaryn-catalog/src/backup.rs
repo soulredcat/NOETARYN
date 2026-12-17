@@ -23,14 +23,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use noetaryn_store::{canonical, sys, CasOptions, Digest, LocalCas, ObjectStore};
+use noetaryn_store::identity::canonical;
+use noetaryn_store::platform::sys;
+use noetaryn_store::{CasOptions, Digest, LocalCas, ObjectStore};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::IsolationLevel;
 
 use crate::catalog::{stream_cataloged_objects, Catalog};
-use crate::connection::ConnectionSpec;
+use crate::database::connection::ConnectionSpec;
 use crate::error::CatalogError;
-use crate::migrations::LATEST_VERSION;
+use crate::database::migrations::LATEST_VERSION;
 
 pub const BACKUP_FORMAT: &str = "noetaryn.backup";
 pub const BACKUP_FORMAT_VERSION: u32 = 1;

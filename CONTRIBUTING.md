@@ -6,8 +6,8 @@ NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NO
 - Under Section 5 of the Apache License 2.0, any contribution you intentionally submit for inclusion is licensed under Apache-2.0, without additional terms. No separate contributor agreement is used.
 - Sign off every commit (`git commit -s`). The sign-off certifies the Developer Certificate of Origin 1.1 (https://developercertificate.org): you wrote the change or otherwise have the right to submit it under the project's license.
 - Every new project-owned source file (`.rs`, `.sh`, `.py`, `.sql`, `.cu`, `.cuh`) starts with `SPDX-License-Identifier: Apache-2.0` in a comment within its first three lines. A shell script with a shebang puts it on line 2.
-- Third-party code is accepted only under a license compatible with Apache-2.0 distribution. Keep its copyright and license notices intact, never relicense it as Apache-2.0, and record it in docs/DEPENDENCIES.md.
-- `python3 -I tools/check_licenses.py` must pass. It checks the license text, the SPDX headers, the dependency licenses and the dependency inventory.
+- Third-party code is accepted only under a license compatible with Apache-2.0 distribution. Keep its copyright and license notices intact, never relicense it as Apache-2.0, and record it in docs/operations/DEPENDENCIES.md.
+- `python3 -I tools/checks/licenses.py` must pass. It checks the license text, the SPDX headers, the dependency licenses and the dependency inventory.
 
 ## What must never be submitted
 - Model weights, checkpoints and optimizer states.
@@ -20,14 +20,15 @@ NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NO
 These stay outside the public repository (PUBLICATION.md); the Apache-2.0 license does not extend to them.
 
 ## Engineering rules
+- The repository rules in AGENTS.md are absolute, for people and AI agents alike. They cover the folder map and hierarchy, the file length limits, no dead code, and rebuilding instead of patching around. Run every check listed there before submitting; GitHub runs them on each push and pull request.
 - All repository text is English: code, comments, documentation and commit messages (ADR-021).
 - Code is permanent (ADR-022). No placeholders, stopgaps or prototype-only paths. A faster path replaces a slower one only after it is validated against the reference implementation and measured.
 - Before submitting, run the tests and the lints:
   - `cargo test --offline --workspace`
-  - `cargo clippy --offline --workspace --all-targets`
+  - `cargo clippy --offline --workspace --all-targets --all-features`
   - `python3 -m unittest discover -s tests -v`
-- Experiments are pre-registered before data generation and training (docs/G1.md, docs/R1.md), and negative results are kept.
-- The independent evaluator's custody boundary (docs/EVALUATOR.md) is changed only through reviewed changes that keep exam items, seeds, keys and decisions out of reach of the researcher and the candidate.
+- Experiments are pre-registered before data generation and training (docs/experiments/G1.md, docs/experiments/R1.md), and negative results are kept.
+- The independent evaluator's custody boundary (docs/evaluation/EVALUATOR.md) is changed only through reviewed changes that keep exam items, seeds, keys and decisions out of reach of the researcher and the candidate.
 
 ## Conduct
 Participation is governed by CODE_OF_CONDUCT.md. Report security problems as described in SECURITY.md, not in public issues.

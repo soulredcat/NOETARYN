@@ -1,0 +1,109 @@
+# Independent evaluator
+
+`crates/noetaryn-eval` (binary `noetaryn-evaluator`) is the separate, trusted evaluation process that docs/architecture/ARCHITECTURE.md and docs/evaluation/EVALUATION.md require for G2 and later gates. It is independent of the researcher in custody, not only in procedure:
+- it runs as its own operating-system account;
+- it generates and holds the hidden exams itself;
+- it scores frozen candidates and signs every result;
+- decision rules and submission limits are fixed before the exam exists.
+
+## Custody
+| Asset | Where | Who can read it |
+|---|---|---|
+| Signing key (OpenSSH Ed25519) | `/var/lib/noetaryn-eval/key/` | evaluator account only |
+| Exam seed and exam items | `/var/lib/noetaryn-eval/protocols/NAME/` | evaluator account only |
+| Exposure keys of training shards | same | evaluator account only |
+| Audit log of signed statements | same, append-only | evaluator account; the researcher receives copies of the statements |
+| Evaluator program | `/usr/local/libexec/noetaryn/noetaryn-evaluator`, root-owned | everyone reads, only the administrator changes |
+
+- The state directory has mode 0700 and belongs to the `noetaryn-eval` system account.
+- Every command refuses state that is a symlink, belongs to another account, or is open to group or others. Files are created under umask 077.
+- The researcher account may start the installed program as `noetaryn-eval` through one sudoers rule, and nothing else.
+- `sudo` clears the environment, so the researcher cannot redirect the program to other state.
+- No command prints exam items, the seed or the key. Inputs (protocols, training shards, checkpoints) arrive on standard input, so the evaluator never needs read access to the researcher's files.
+
+## Statements and signatures
+Every action is a JSON statement, signed with an OpenSSH signature (SSHSIG, namespace `noetaryn-evaluation`) and appended to the protocol's log. Each statement records:
+- its kind, sequence number and UTC time;
+- the protocol digest;
+- the evaluator's allowed-signers line and the SHA-256 of the running evaluator binary.
+
+The statement kinds are:
+- `declare`: the protocol (exam specification, roles with submission slots, answer interfaces and training shards, decision rules).
+- `exclude`: one training shard's digest and exposure counts.
+- `seal`: the exam digest, item counts, exclusion audit and the exclusions used.
+- `score`: the candidate's SHA-256, size, model shape and training metadata, the role and its interface, and all metrics with Wilson 95% intervals.
+- `decision`: each rule's result, validity, accepted and rejected hypotheses, and the receipts used (sequence, candidate digest, statement digest).
+
+Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
+
+```sh
+jq -j .statement receipt.json > statement.json
+jq -j .signature receipt.json > statement.json.sig
+ssh-keygen -Y verify -f allowed_signers -I noetaryn-evaluator -n noetaryn-evaluation -s statement.json.sig < statement.json
+```
+
+`noetaryn-evaluator verify --allowed-signers FILE RECEIPTS...` does the same for whole logs and needs no evaluator state.
+
+## Protocols
+A protocol (`format: noetaryn.evaluation-protocol`) is declared once and can never change. It contains:
+- **Exam specification.** English test documents, agreement pairs per condition, the answer-token limit, and reasoning splits, each with items per family and difficulty ranges (string length for `reverse`, operand digits for `add`, hops for `chain`).
+- **Roles.**
+  - Each role has a fixed number of slots. The evaluator scores exactly that many candidates and refuses more, so the researcher cannot submit until a good result appears.
+  - Each role has an answer interface: the digit order of addition answers, and an optional separator after which the final answer follows a trace. The evaluator maps outputs to canonical answers with it.
+  - Each role lists the SHA-256 of every training shard its candidates saw.
+- **Rules.** Each rule is either a hypothesis or a validity condition:
+  - `exceeds`: at least k candidates have a Wilson lower bound above the highest upper bound of the reference roles;
+  - `at_most` / `at_least`: every candidate's rate is below or above a threshold;
+  - `not_worse`: a lower-is-better scalar is within a margin of the best reference value.
+
+  If a validity rule fails, no hypothesis is accepted.
+
+Exam generation (`seal`):
+- It requires every declared training shard to have been excluded.
+- It draws a fresh seed from the operating system and rejects every item whose key occurs in any excluded shard. The keys:
+  - **reasoning:** the semantic key of the prompt. `add` uses the unordered operand pair, so a commuted training problem is also excluded. `chain` uses the statement set and query, independent of statement order. `reverse` uses the string.
+  - **English:** exact documents and sentences.
+- Reasoning items are also unique across splits.
+- The seal statement reports the rejections and the share of exam sentences that also occur in training text.
+
+## Install (owner, once)
+```sh
+tools/evaluator/build.sh
+sudo tools/evaluator/install.sh target/evaluator/release/noetaryn-evaluator
+```
+
+- The build refuses uncommitted changes and records the source revision and binary digest in `target/evaluator/build.json`.
+- The install creates the account, the private state directory, the root-owned binary and the sudoers rule (checked with `visudo`), then creates the key.
+- After installing, the allowed-signers line is published in `contracts/evaluator/allowed_signers`. The installed binary's digest is recorded with its source revision in `contracts/evaluator/installs.md`.
+
+## Use (researcher)
+```sh
+tools/evaluator/run.sh declare --protocol r1 < contracts/evaluation/r1.json
+tools/evaluator/run.sh exclude --protocol r1 < PRIVATE/data/private/r1/train/train.ntks
+tools/evaluator/run.sh seal --protocol r1
+tools/evaluator/run.sh score --protocol r1 --role r1 --label r1-seed1 < PRIVATE/data/private/r1/runs/seed1/checkpoint.safetensors
+tools/evaluator/run.sh decide --protocol r1
+tools/evaluator/run.sh log --protocol r1 > receipts.jsonl
+```
+
+## Validation
+Unit tests cover:
+- custody checks (group and world access, symlinks, missing state), refusal to replace files, name checks;
+- signing and verification with OpenSSH, including a changed statement and a foreign key;
+- exposure keys (commuted pairs, round trip, corrupt files);
+- exam generation (no exposed or duplicate problem, determinism per seed, refusal when the space is exhausted);
+- protocol validation;
+- every rule kind.
+
+An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a throwaway state directory:
+- Exclusion took 0.14 s (G1) and 1.1 s (G1b).
+- Sealing took 0.2 s and rejected 2,182 exposed reasoning items and 1,435 exposed agreement pairs.
+- Scoring took 3 s for the G1 model and 38 s for the G1b model.
+- A third submission was refused once the role's slot was used.
+- All seven statements verified with plain `ssh-keygen`. A statement with one rate changed failed, and so did a check under another namespace.
+
+## Limitations
+- One machine. The evaluator account is separated from the researcher account by the operating system, and the administrator can read everything. Separate hardware or a separate operator is stronger and remains an owner decision.
+- A checkpoint does not record which shard it was trained on. A role's training shards are the researcher's declaration, and the evaluator excludes all of them.
+- Exam items come from the same public generators as the training data, with a hidden seed, so they are new problems of known families. Held-out task families authored outside the research process are needed for transfer claims.
+- Natural-text overlap screens (shingles, near-duplicates) are not yet part of exclusion; the exams so far are synthetic.

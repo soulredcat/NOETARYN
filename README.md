@@ -55,7 +55,7 @@ NOETARYN is open-source **software**, not an open-source AI model. The license d
 
 These are maintained separately and are not published.
 
-Third-party components keep their own licenses (docs/DEPENDENCIES.md). In particular, the NVIDIA CUDA driver, NVRTC and cuBLAS are proprietary NVIDIA software: users install them separately, and this repository neither contains nor relicenses them.
+Third-party components keep their own licenses (docs/operations/DEPENDENCIES.md). In particular, the NVIDIA CUDA driver, NVRTC and cuBLAS are proprietary NVIDIA software: users install them separately, and this repository neither contains nor relicenses them.
 
 **Name and branding.** The Apache License grants no permission to use the NOETARYN name or branding (Section 6), except to describe the origin of the work and to reproduce the NOTICE file. The name is not a registered trademark; the owner keeps whatever rights in it exist.
 

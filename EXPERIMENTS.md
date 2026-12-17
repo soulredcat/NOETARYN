@@ -38,15 +38,15 @@ Consequences:
 3. The 1,000,000-object catalog run was not executed: at the measured ~300 objects/s, ingest, backup and restore would each take about an hour. This is a projection, not a measurement.
 
 ## E002 — G1 from-scratch baselines (protocol g1-prereg-1, amendment 1)
-Purpose: test whether a small decoder-only transformer trained from random initialization on locally generated English and reasoning data beats count-based and trivial baselines. Hypotheses and decision rules were registered in docs/G1.md before training. Raw reports, checkpoints and data are private (ADR-017); machine specifications are private (ADR-020).
+Purpose: test whether a small decoder-only transformer trained from random initialization on locally generated English and reasoning data beats count-based and trivial baselines. Hypotheses and decision rules were registered in docs/experiments/G1.md before training. Raw reports, checkpoints and data are private (ADR-017); machine specifications are private (ADR-020).
 
 Setup:
 - Model: 842,624 parameters (4 layers, width 128, 4 heads, context 128, byte tokenizer).
 - Training: 4,000 AdamW steps of 32 sequences, 16.4M tokens per run.
 - Runs: seeds 1–3 and a control trained on label-shuffled reasoning answers. Baselines are Witten-Bell n-grams of order 3 and 6, the majority answer and a random-initialization model.
-- Backend: the CUDA backend at commit 2c2e7e2 with cuBLAS 12.8.4 (amendment 1; docs/ACCELERATION.md). Evaluation used the candidate-side harness on the private exam.
+- Backend: the CUDA backend at commit 2c2e7e2 with cuBLAS 12.8.4 (amendment 1; docs/architecture/ACCELERATION.md). Evaluation used the candidate-side harness on the private exam.
 
-Run: `tools/g1_protocol.sh PRIVATE_ROOT`, then `noetaryn-learn verdict` and `tools/g1_publish.sh PRIVATE_ROOT`.
+Run: `tools/experiments/g1/protocol.sh PRIVATE_ROOT`, then `noetaryn-learn verdict` and `tools/experiments/g1/publish.sh PRIVATE_ROOT`.
 
 Results (rates in %, Wilson 95% intervals in brackets):
 
@@ -91,7 +91,7 @@ Lineage:
 - Publication is idempotent: a repeated run adds no records.
 
 ## E003 — G1b scaled model with least-significant-digit-first addition (protocol g1b-prereg-1, amendment 1)
-Purpose: test whether the G1 reasoning failure (multi-digit addition) disappears when three things change together: addition answers are written least-significant digit first, the model is scaled to the GPU memory free for training, and the data grows. The pre-registration (docs/G1B.md, commit a45089c) was written before any G1b data existed. The G1 decision rules were applied unchanged. Raw reports, checkpoints and data are private (ADR-017); machine specifications are private (ADR-020).
+Purpose: test whether the G1 reasoning failure (multi-digit addition) disappears when three things change together: addition answers are written least-significant digit first, the model is scaled to the GPU memory free for training, and the data grows. The pre-registration (docs/experiments/G1B.md, commit a45089c) was written before any G1b data existed. The G1 decision rules were applied unchanged. Raw reports, checkpoints and data are private (ADR-017); machine specifications are private (ADR-020).
 
 Setup:
 - Model: 10,795,392 parameters (6 layers, width 384, 6 heads, MLP 1,536, context 128, byte tokenizer), 12.8 times G1.
@@ -101,7 +101,7 @@ Setup:
 - Backend: CUDA backend with cuBLAS 13.2.1, training commit a45089c, GPU engine memory 3.53 GB per run.
 - Evaluation: candidate-side harness on the private G1b exam.
 
-Run: `tools/g1b_protocol.sh PRIVATE_ROOT`, then `noetaryn-learn verdict --protocol g1b-prereg-1` and `tools/g1_publish.sh PRIVATE_ROOT g1b g1b-prereg-1`.
+Run: `tools/experiments/g1b/protocol.sh PRIVATE_ROOT`, then `noetaryn-learn verdict --protocol g1b-prereg-1` and `tools/experiments/g1/publish.sh PRIVATE_ROOT g1b g1b-prereg-1`.
 
 Results (rates in %, Wilson 95% intervals in brackets; OOD rows are exploratory):
 

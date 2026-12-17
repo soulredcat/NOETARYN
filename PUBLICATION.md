@@ -12,15 +12,15 @@ The categories are kept distinct:
 - **Open-source software:** everything in this repository.
 - **Unpublished model artifacts:** weights, checkpoints, optimizer states.
 - **Restricted research materials:** data, exams, seeds, super core, private artifacts.
-- **Third-party content:** dependencies and NVIDIA's CUDA libraries, under their own licenses (docs/DEPENDENCIES.md).
+- **Third-party content:** dependencies and NVIDIA's CUDA libraries, under their own licenses (docs/operations/DEPENDENCIES.md).
 
 Rights already granted under Apache-2.0 to released material are not revoked. Anything published later is licensed under Apache-2.0 at the moment it is released.
 
 ## Release record
 | Date (UTC) | Scope | Approval | Review performed |
 |---|---|---|---|
-| 2026-12-17 | Research source code (Rust storage core, PostgreSQL catalog, CLI, migrations, contracts), Python reference harness, technical and progress documentation | Owner instruction: "private" covers only material that must stay secret; the AI source is published here for review | Secret and private-path scan; credentials, private data, raw hardware inventory and another project's references excluded; dependency licenses reviewed (all permissive, docs/DEPENDENCIES.md); files copied without private Git history |
-| 2026-12-18 | Apache-2.0 licensing of the project-owned material in this repository; LICENSE, NOTICE, SPDX headers, contribution, conduct and security policies | Owner directive "NOETARYN — Official Open-Source Licensing" and owner instruction to publish it | Pre-commit secret, private-path and hardware scan; `tools/check_licenses.py` (license text, SPDX headers, 89 third-party packages compatible, inventory current); workspace tests (including the PostgreSQL integration suites) and Python tests passed; copyright holder "soulredcat and NOETARYN contributors": the repository owner, who authored every commit, plus contributors such as the authors of the bootstrap material, without an invented legal entity (decision delegated by the owner) |
+| 2026-12-17 | Research source code (Rust storage core, PostgreSQL catalog, CLI, migrations, contracts), Python reference harness, technical and progress documentation | Owner instruction: "private" covers only material that must stay secret; the AI source is published here for review | Secret and private-path scan; credentials, private data, raw hardware inventory and another project's references excluded; dependency licenses reviewed (all permissive, docs/operations/DEPENDENCIES.md); files copied without private Git history |
+| 2026-12-18 | Apache-2.0 licensing of the project-owned material in this repository; LICENSE, NOTICE, SPDX headers, contribution, conduct and security policies | Owner directive "NOETARYN — Official Open-Source Licensing" and owner instruction to publish it | Pre-commit secret, private-path and hardware scan; `tools/checks/licenses.py` (license text, SPDX headers, 89 third-party packages compatible, inventory current); workspace tests (including the PostgreSQL integration suites) and Python tests passed; copyright holder "soulredcat and NOETARYN contributors": the repository owner, who authored every commit, plus contributors such as the authors of the bootstrap material, without an invented legal entity (decision delegated by the owner) |
 
 Each release's exact content is identified by its Git commit; the commit hash is the artifact hash of record.
 

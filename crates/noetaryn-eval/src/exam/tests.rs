@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+use std::collections::HashSet;
+
+use noetaryn_learn::corpus::synth::{semantic_key, Family};
+use noetaryn_learn::corpus::tokenizer;
+
+use crate::protocol::ExamSpec;
+use crate::protocol::SplitSpec;
+use noetaryn_learn::corpus::synth::Difficulty;
+use noetaryn_store::formats::tokenshard::TokenShardWriter;
+
+fn shard(docs: &[&str]) -> Vec<u8> {
+    let mut w = TokenShardWriter::new(Vec::new(), tokenizer::digest(), tokenizer::VOCAB_SIZE as u32).unwrap();
+    for d in docs {
+        w.push_document(&tokenizer::encode_document(d)).unwrap();
+    }
+    w.finish().unwrap()
+}
+
+#[test]
+fn exposure_uses_semantic_keys_and_round_trips() {
+    let bytes = shard(&["add:73+63=631", "chain:a=7;b=a;?b=a,7", "rev:abc=cba", "The cat sleeps. The dogs run."]);
+    let (e, s) = Exposure::of_shard(&bytes).unwrap();
+    assert_eq!((s.reasoning_documents, s.english_documents), (3, 1));
+    assert_eq!(e.sentences.len(), 2);
+    assert!(e.reasoning.binary_search(&key("reasoning", "add:63+73")).is_ok(), "commuted pair is the same problem");
+    assert!(e.reasoning.binary_search(&key("reasoning", "chain:a=7;b=a?b")).is_ok());
+    assert_eq!(Exposure::from_bytes(&e.to_bytes()).unwrap(), e);
+    let mut corrupt = e.to_bytes();
+    corrupt.pop();
+    assert!(Exposure::from_bytes(&corrupt).is_err());
+    assert!(Exposure::of_shard(&shard(&["add:7+8"])).is_err(), "reasoning text without '='");
+}
+
+#[test]
+fn exam_excludes_exposure_and_is_deterministic() {
+    let spec = ExamSpec {
+        english_test_documents: 50,
+        agreement_pairs_per_condition: 20,
+        max_answer_tokens: 16,
+        reasoning: vec![
+            SplitSpec { split: "iid".into(), per_family: 300, difficulty: Difficulty { reverse_length: [3, 3], add_digits: [1, 2], chain_hops: [1, 2] } },
+            SplitSpec { split: "ood".into(), per_family: 50, difficulty: Difficulty { reverse_length: [4, 4], add_digits: [3, 3], chain_hops: [3, 3] } },
+        ],
+    };
+    // Expose every 1- and 2-digit addition with a first operand below 50.
+    let mut docs = Vec::new();
+    for a in 0..50u64 {
+        for b in 0..100u64 {
+            docs.push(format!("add:{a}+{b}={}", a + b));
+        }
+    }
+    let refs: Vec<&str> = docs.iter().map(String::as_str).collect();
+    let (e, _) = Exposure::of_shard(&shard(&refs)).unwrap();
+    let mut set = ExposureSet::default();
+    set.add(&e);
+    let (exam, audit) = Exam::generate(&spec, 42, &set).unwrap();
+    assert!(audit.reasoning_rejected_exposed > 0);
+    for item in exam.reasoning.values().flatten().filter(|i| i.family == Family::Add) {
+        let (a, b) = item.prompt[4..item.prompt.len() - 1].split_once('+').unwrap();
+        let (a, b): (u64, u64) = (a.parse().unwrap(), b.parse().unwrap());
+        assert!(a.min(b) >= 50 || a.max(b) >= 100, "exposed problem {a}+{b} (either order) in the exam");
+        assert_eq!(item.answer, (a + b).to_string());
+    }
+    let keys: HashSet<String> = exam.reasoning.values().flatten().map(|i| semantic_key(&i.prompt).unwrap()).collect();
+    assert_eq!(keys.len(), exam.reasoning.values().map(Vec::len).sum::<usize>(), "unique across splits");
+    assert_eq!(exam.english_test.len(), 50);
+    assert_eq!(exam.agreement.len(), 60);
+    let (again, _) = Exam::generate(&spec, 42, &set).unwrap();
+    assert_eq!(exam, again);
+    let (other, _) = Exam::generate(&spec, 43, &set).unwrap();
+    assert_ne!(exam, other);
+
+    // A space too small for the request fails instead of looping.
+    let tiny = ExamSpec { reasoning: vec![SplitSpec { split: "x".into(), per_family: 30_000, difficulty: Difficulty { reverse_length: [1, 1], add_digits: [1, 1], chain_hops: [1, 1] } }], ..spec };
+    assert!(Exam::generate(&tiny, 1, &ExposureSet::default()).is_err());
+}

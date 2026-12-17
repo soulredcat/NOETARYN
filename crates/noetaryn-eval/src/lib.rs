@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Independent evaluator (docs/EVALUATOR.md).
+//! Independent evaluator (docs/evaluation/EVALUATOR.md).
 //!
 //! The evaluator runs as its own operating-system account. It holds the
 //! exam seeds, the exam items and its signing key in a private directory the
