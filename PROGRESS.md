@@ -5,7 +5,7 @@
 - G1 (from-scratch baselines): protocol g1-prereg-1 completed on the GPU backend (EXPERIMENTS.md E002, 2026-12-17). H1 (language) and H2 (agreement) are accepted; H3 (IID reasoning) is rejected because multi-digit addition was not learned. The evaluation is candidate-side.
 - G1b (scaled model, least-significant-digit-first addition): protocol g1b-prereg-1 completed (EXPERIMENTS.md E003, 2026-12-18). H1, H2 and H3 are accepted. Addition reaches 100% in distribution (G1: 0.1–0.4%) but does not generalize to 4-digit operands. Chain lookup rises from 17–19% to 53–56%. The evaluation is candidate-side.
 - Independent evaluator (docs/EVALUATOR.md): implemented, tested, and run end to end on the G1 and G1b candidates in a throwaway state directory. It is not yet installed under its own operating-system account; installation needs the owner's administrator rights.
-- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/R1.md. No R1 data has been generated.
+- R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; training in progress.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/ACCELERATION.md); the CPU trainer was removed under ADR-022.
 - G2–G6: not started. G2 needs an independent evaluator.
 - No pretrained model, AGI, or independent capability qualification exists.
