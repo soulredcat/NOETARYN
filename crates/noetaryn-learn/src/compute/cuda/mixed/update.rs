@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The whole step: gradients, the device-side gradient norm and clipping,
 //! the AdamW update with its BF16 mirror, state transfers, and the
-//! [`Stepper`] over the engine.
+//! [`Stepper`] that replays the step as one captured graph.
 
+use std::fmt;
 use std::io;
+
+use cudarc::driver::{sys, CudaGraph};
 
 use crate::model::Layout;
 use crate::training::{Stepper, TrainConfig, TrainState};
@@ -15,26 +18,42 @@ impl MixedEngine {
     /// tokens). Leaves the gradient of `loss_scale · Σ NLL` in the device
     /// gradient buffer; returns the summed NLL in nats.
     pub fn gradients(&mut self, windows: &[u32], loss_scale: f32) -> Result<f64, GpuError> {
-        self.upload_batch(windows)?;
+        self.stage(windows)?;
+        self.enqueue_inputs()?;
+        self.enqueue_gradients(loss_scale)?;
+        self.enqueue_outputs()?;
+        self.stream.synchronize().map_err(err)?;
+        Ok(self.staged_nll())
+    }
+
+    /// Summed NLL of the last finished step, in nats, in position order.
+    fn staged_nll(&self) -> f64 {
+        self.host.losses.slice().iter().map(|&x| f64::from(x)).sum()
+    }
+
+    /// Writes the learning rate and the AdamW bias corrections of `step`
+    /// (0-based) into the host batch.
+    fn stage_scalars(&mut self, cfg: &TrainConfig, step: u64, lr: f32) {
+        let tt = (step + 1) as i32;
+        self.host.scalars.slice_mut().copy_from_slice(&[lr, 1.0 - cfg.beta1.powi(tt), 1.0 - cfg.beta2.powi(tt)]);
+    }
+
+    /// Queues forward and backward over the staged batch, micro-batch by
+    /// micro-batch, into the zeroed gradient buffer.
+    fn enqueue_gradients(&self, loss_scale: f32) -> Result<(), GpuError> {
         self.zero(self.w.g.ptr, 4 * self.layout.total)?;
         for i in 0..self.batch / self.micro {
             self.forward(i)?;
             self.head(i, loss_scale)?;
             self.backward(i)?;
         }
-        let mut losses = vec![0f32; self.batch * self.layout.config.ctx];
-        self.download(self.a.losses.ptr, &mut losses)?;
-        Ok(losses.iter().map(|&x| f64::from(x)).sum())
+        Ok(())
     }
 
-    /// Global gradient norm (FP64, fixed order), clipping and one AdamW
-    /// update at `lr` with bias correction for `step` (0-based), all on the
-    /// device; refreshes the BF16 mirror. Returns the pre-clip norm.
-    pub fn update(&mut self, cfg: &TrainConfig, step: u64, lr: f32) -> Result<f64, GpuError> {
+    /// Queues the global gradient norm (FP64, fixed order), clipping and one
+    /// AdamW update from the device-side scalars; refreshes the BF16 mirror.
+    fn enqueue_update(&self, cfg: &TrainConfig) -> Result<(), GpuError> {
         let total = self.layout.total;
-        let tt = (step + 1) as i32;
-        self.host.scalars = [lr, 1.0 - cfg.beta1.powi(tt), 1.0 - cfg.beta2.powi(tt)];
-        self.upload_f32(&self.a.scalars, &self.host.scalars)?;
         let (a, w) = (&self.a, &self.w);
         let chunks = total.div_ceil(NORM_CHUNK);
         self.launch("sumsq_partial", per_row(chunks), &[A::P(a.norm_part.ptr), A::P(w.g.ptr), long(total), long(NORM_CHUNK)])?;
@@ -57,10 +76,27 @@ impl MixedEngine {
             A::F(cfg.eps),
             A::F(cfg.weight_decay),
         ];
-        self.launch("adamw", grid(total), &args)?;
-        let mut norm = [0f64];
-        self.download(a.norm.ptr, &mut norm)?;
-        Ok(norm[0])
+        self.launch("adamw", grid(total), &args)
+    }
+
+    /// Queues one whole training step over the staged batch and scalars:
+    /// input copies, gradients, update and output copies.
+    fn enqueue_step(&mut self, cfg: &TrainConfig, loss_scale: f32) -> Result<(), GpuError> {
+        self.enqueue_inputs()?;
+        self.enqueue_gradients(loss_scale)?;
+        self.enqueue_update(cfg)?;
+        self.enqueue_outputs()
+    }
+
+    /// Records one whole training step into a graph without running it.
+    fn capture_step(&mut self, cfg: &TrainConfig, loss_scale: f32) -> Result<CudaGraph, GpuError> {
+        self.stream.begin_capture(sys::CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL).map_err(err)?;
+        let queued = self.enqueue_step(cfg, loss_scale);
+        let graph = self.stream.end_capture(sys::CUgraphInstantiate_flags(0));
+        queued?;
+        let graph = graph.map_err(err)?.ok_or_else(|| GpuError("the captured step holds no work".into()))?;
+        graph.upload().map_err(err)?;
+        Ok(graph)
     }
 
     pub fn gradient_host(&self) -> Result<Vec<f32>, GpuError> {
@@ -77,26 +113,45 @@ impl MixedEngine {
     }
 }
 
-/// [`Stepper`] over a [`MixedEngine`] sized for the configured batch.
-#[derive(Debug)]
+/// [`Stepper`] over a [`MixedEngine`] sized for the configured batch. The
+/// first step runs directly, which also prepares every product plan and
+/// kernel; it is then recorded as one graph that every later step replays
+/// with a single launch.
 pub struct MixedStepper<'a> {
     cfg: &'a TrainConfig,
+    /// Declared before the engine: dropped before the memory it addresses.
+    graph: Option<CudaGraph>,
     engine: MixedEngine,
     ordinal: usize,
 }
 
+impl fmt::Debug for MixedStepper<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MixedStepper").field("engine", &self.engine).field("graph", &self.graph.is_some()).finish_non_exhaustive()
+    }
+}
+
 impl<'a> MixedStepper<'a> {
     pub fn new(cfg: &'a TrainConfig, layout: &Layout, state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
-        Ok(Self { cfg, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
+        Ok(Self { cfg, graph: None, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
     }
 }
 
 impl Stepper for MixedStepper<'_> {
     fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
-        let loss_scale = 1.0 / (self.cfg.batch_sequences * self.cfg.model.ctx) as f32;
-        let nll = self.engine.gradients(windows, loss_scale)?;
-        let grad_norm = self.engine.update(self.cfg, state.step, lr)?;
-        Ok((nll, grad_norm))
+        let (cfg, e) = (self.cfg, &mut self.engine);
+        let loss_scale = 1.0 / (cfg.batch_sequences * cfg.model.ctx) as f32;
+        e.stage(windows)?;
+        e.stage_scalars(cfg, state.step, lr);
+        match &self.graph {
+            Some(graph) => graph.launch().map_err(err)?,
+            None => e.enqueue_step(cfg, loss_scale)?,
+        }
+        e.stream.synchronize().map_err(err)?;
+        if self.graph.is_none() {
+            self.graph = Some(e.capture_step(cfg, loss_scale)?);
+        }
+        Ok((e.staged_nll(), e.host.norm.slice()[0]))
     }
 
     fn sync(&mut self, state: &mut TrainState) -> io::Result<()> {

@@ -5,7 +5,7 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
-use cudarc::driver::{CudaStream, DeviceRepr, ValidAsZeroBits};
+use cudarc::driver::{result as drv, CudaContext, CudaStream, DeviceRepr, ValidAsZeroBits};
 
 use super::*;
 use crate::model::Layout;
@@ -178,13 +178,74 @@ impl Activations {
     }
 }
 
-/// Host side of a step's inputs, every micro-batch in order. Kept by the
-/// engine so asynchronous copies always read live memory.
-#[derive(Debug, Default)]
+/// Cacheable page-locked host memory, zero-filled. Copies from and to it
+/// run asynchronously and can be captured in a graph, which records its
+/// address.
+pub(super) struct Pinned<T> {
+    ctx: Arc<CudaContext>,
+    ptr: *mut T,
+    len: usize,
+}
+
+impl<T: ValidAsZeroBits> Pinned<T> {
+    fn new(ctx: &Arc<CudaContext>, len: usize) -> Result<Self, GpuError> {
+        let len = len.max(1);
+        ctx.bind_to_thread().map_err(err)?;
+        // SAFETY: a fresh page-aligned allocation of `len` elements, zero-filled
+        // (a valid `T`) before any read.
+        let ptr = unsafe {
+            let ptr = drv::malloc_host(len * size_of::<T>(), 0).map_err(err)?.cast::<T>();
+            ptr.write_bytes(0, len);
+            ptr
+        };
+        Ok(Self { ctx: ctx.clone(), ptr, len })
+    }
+
+    pub(super) fn slice(&self) -> &[T] {
+        // SAFETY: `len` initialized elements owned by `self`; callers read
+        // only while no queued copy writes them (the stream is synchronized).
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+
+    pub(super) fn slice_mut(&mut self) -> &mut [T] {
+        // SAFETY: as for `slice`, with exclusive access through `&mut self`.
+        unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
+    }
+}
+
+impl<T> Drop for Pinned<T> {
+    fn drop(&mut self) {
+        self.ctx.record_err(self.ctx.bind_to_thread());
+        // SAFETY: `ptr` came from `malloc_host` and is freed once, after every
+        // graph that addresses it (the step graph is dropped first).
+        self.ctx.record_err(unsafe { drv::free_host(self.ptr.cast()) });
+    }
+}
+
+/// Page-locked host side of a step: its inputs, every micro-batch in order,
+/// and its outputs.
 pub(super) struct HostBatch {
-    pub(super) ids: Vec<u32>,
-    pub(super) targets: Vec<u32>,
-    pub(super) start: Vec<u32>,
-    pub(super) order: Vec<u32>,
-    pub(super) scalars: [f32; 3],
+    pub(super) ids: Pinned<u32>,
+    pub(super) targets: Pinned<u32>,
+    pub(super) start: Pinned<u32>,
+    pub(super) order: Pinned<u32>,
+    /// Learning rate and the two AdamW bias corrections.
+    pub(super) scalars: Pinned<f32>,
+    pub(super) losses: Pinned<f32>,
+    pub(super) norm: Pinned<f64>,
+}
+
+impl HostBatch {
+    pub(super) fn new(ctx: &Arc<CudaContext>, layout: &Layout, (batch, micro): (usize, usize)) -> Result<Self, GpuError> {
+        let all = batch * layout.config.ctx;
+        Ok(Self {
+            ids: Pinned::new(ctx, all)?,
+            targets: Pinned::new(ctx, all)?,
+            start: Pinned::new(ctx, batch / micro * (layout.config.vocab + 1))?,
+            order: Pinned::new(ctx, all)?,
+            scalars: Pinned::new(ctx, 3)?,
+            losses: Pinned::new(ctx, all)?,
+            norm: Pinned::new(ctx, 1)?,
+        })
+    }
 }

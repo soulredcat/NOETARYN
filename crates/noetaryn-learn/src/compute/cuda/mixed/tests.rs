@@ -147,6 +147,9 @@ fn training_follows_the_oracle_trajectory() {
     assert!(rel_l2(&a.params, &b.params) < 2e-2, "final weights differ by {}", rel_l2(&a.params, &b.params));
 }
 
+/// The full run replays step 13 from its graph while the resumed run runs it
+/// directly (a stepper's first step), so bitwise equality also shows that the
+/// graph replays the step exactly.
 #[test]
 fn training_is_bitwise_reproducible_and_resumes_bitwise() {
     let cfg = config(30);

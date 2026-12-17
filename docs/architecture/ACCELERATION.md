@@ -74,7 +74,12 @@ No experiment runs until this engine is built, validated against the oracle and 
    - **Measured privately:**
      - about three times the FP32 engine's throughput on the R1 model;
      - the planned B1 model now trains on the development GPU, where the FP32 engine runs out of memory.
-4. **Whole step as one CUDA Graph**, with learning rate and bias corrections read from device memory.
+4. **Whole step as one CUDA Graph: built** (`MixedStepper`).
+   - A stepper runs its first step directly, which also prepares every product plan and loads every kernel. It then records the step, without running it, as one graph, and every later step replays that graph with a single launch.
+   - The graph holds everything a step does: it copies the batch in, runs the micro-batches and the update, and copies the losses and gradient norm out.
+   - The host writes each batch, the learning rate and the bias corrections into page-locked memory at fixed addresses, which the graph's copies read.
+   - A replayed step equals a direct step bitwise: a resumed run, whose first step runs directly, ends bitwise identical to an uninterrupted run that replayed the same step.
+   - **Measured privately:** host launch work leaves the step entirely. The GPU-bound sizes measured gain little, so the graph mainly frees the host while the GPU works.
 5. **GPU evaluation.** Batched scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer.
 6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.
 

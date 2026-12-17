@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use cudarc::driver::{result as drv, CudaContext, CudaFunction, CudaStream, LaunchConfig, PushKernelArg};
+use cudarc::driver::{result as drv, CudaContext, CudaFunction, CudaStream, LaunchConfig, PushKernelArg, ValidAsZeroBits};
 use cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
 
 use super::*;
@@ -60,6 +60,7 @@ pub struct MixedEngine {
     pub(super) chunk: usize,
     pub(super) w: Weights,
     pub(super) a: Activations,
+    /// Addressed by the step graph, which the stepper drops first.
     pub(super) host: HostBatch,
     pub(super) engine_bytes: u64,
 }
@@ -120,8 +121,9 @@ impl MixedEngine {
         let w = Weights::upload(&mut alloc, layout, state, vp)?;
         let a = Activations::new(&mut alloc, layout, (batch, micro), chunk, vp)?;
         let engine_bytes = alloc.bytes;
+        let host = HostBatch::new(&ctx, layout, (batch, micro))?;
         let layout = layout.clone();
-        let engine = Self { ctx, stream, lt, attention, kernels, layout, batch, micro, vp, chunk, w, a, host: HostBatch::default(), engine_bytes };
+        let engine = Self { ctx, stream, lt, attention, kernels, layout, batch, micro, vp, chunk, w, a, host, engine_bytes };
         let (split, shift) = engine.mirror_shift();
         let total = engine.layout.total;
         engine.launch("mirror", grid(total), &[A::P(engine.w.p16.ptr), A::P(engine.w.p.ptr), long(total), long(split), long(shift)])?;
@@ -196,15 +198,18 @@ impl MixedEngine {
         Shape { batch: self.micro, ctx: self.layout.config.ctx, heads: self.layout.config.n_head }
     }
 
-    pub(super) fn upload_u32(&self, buf: &Buf<u32>, host: &[u32]) -> Result<(), GpuError> {
-        // SAFETY: `buf` holds at least `host.len()` elements; `host` lives in
-        // the engine's host batch, which outlives the queued copy.
-        unsafe { drv::memcpy_htod_async(buf.ptr, host, self.stream.cu_stream()) }.map_err(err)
+    /// Queues the copy of page-locked `host` into the device buffer `dst`.
+    pub(super) fn copy_in<T: ValidAsZeroBits>(&self, dst: &Buf<T>, host: &Pinned<T>) -> Result<(), GpuError> {
+        // SAFETY: every host-batch buffer is no longer than its device
+        // buffer; the host batch outlives the queued copy and any graph.
+        unsafe { drv::memcpy_htod_async(dst.ptr, host.slice(), self.stream.cu_stream()) }.map_err(err)
     }
 
-    pub(super) fn upload_f32(&self, buf: &Buf<f32>, host: &[f32]) -> Result<(), GpuError> {
-        // SAFETY: as for `upload_u32`.
-        unsafe { drv::memcpy_htod_async(buf.ptr, host, self.stream.cu_stream()) }.map_err(err)
+    /// Queues the copy of the device buffer `src` into page-locked `host`.
+    pub(super) fn copy_out<T: ValidAsZeroBits>(stream: &CudaStream, host: &mut Pinned<T>, src: &Buf<T>) -> Result<(), GpuError> {
+        // SAFETY: as for `copy_in`; the host reads `host` only after the
+        // stream is synchronized.
+        unsafe { drv::memcpy_dtoh_async(host.slice_mut(), src.ptr, stream.cu_stream()) }.map_err(err)
     }
 
     pub(super) fn zero(&self, ptr: u64, bytes: usize) -> Result<(), GpuError> {

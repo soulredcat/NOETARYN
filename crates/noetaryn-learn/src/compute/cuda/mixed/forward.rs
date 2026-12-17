@@ -4,10 +4,10 @@
 use super::*;
 
 impl MixedEngine {
-    /// Copies the inputs and targets of `windows` (`batch` windows of
+    /// Writes the inputs and targets of `windows` (`batch` windows of
     /// `ctx + 1` tokens) and, per micro-batch, the token → positions index of
-    /// the embedding gradient (a counting sort) to the device.
-    pub(super) fn upload_batch(&mut self, windows: &[u32]) -> Result<(), GpuError> {
+    /// the embedding gradient (a counting sort) into the host batch.
+    pub(super) fn stage(&mut self, windows: &[u32]) -> Result<(), GpuError> {
         let c = self.layout.config;
         let (t, vocab, n) = (c.ctx, c.vocab, self.rows());
         if windows.len() != self.batch * (t + 1) {
@@ -17,36 +17,45 @@ impl MixedEngine {
             return Err(GpuError(format!("token {bad} outside the vocabulary")));
         }
         let h = &mut self.host;
-        h.ids.clear();
-        h.targets.clear();
-        for w in windows.chunks(t + 1) {
-            h.ids.extend_from_slice(&w[..t]);
-            h.targets.extend_from_slice(&w[1..]);
+        let (ids, targets) = (h.ids.slice_mut(), h.targets.slice_mut());
+        for ((w, ids), targets) in windows.chunks(t + 1).zip(ids.chunks_mut(t)).zip(targets.chunks_mut(t)) {
+            ids.copy_from_slice(&w[..t]);
+            targets.copy_from_slice(&w[1..]);
         }
-        h.start.clear();
-        h.order.clear();
-        for ids in h.ids.chunks(n) {
-            let mut start = vec![0u32; vocab + 1];
+        let mut fill = vec![0u32; vocab];
+        for ((ids, start), order) in ids.chunks(n).zip(h.start.slice_mut().chunks_mut(vocab + 1)).zip(h.order.slice_mut().chunks_mut(n)) {
+            start.fill(0);
             for &id in ids {
                 start[id as usize + 1] += 1;
             }
             for i in 0..vocab {
                 start[i + 1] += start[i];
             }
-            let mut fill = start.clone();
-            let mut order = vec![0u32; n];
+            fill.copy_from_slice(&start[..vocab]);
             for (pos, &id) in ids.iter().enumerate() {
                 order[fill[id as usize] as usize] = pos as u32;
                 fill[id as usize] += 1;
             }
-            h.start.extend_from_slice(&start);
-            h.order.extend_from_slice(&order);
         }
+        Ok(())
+    }
+
+    /// Queues the copies of the staged batch and step scalars to the device.
+    pub(super) fn enqueue_inputs(&self) -> Result<(), GpuError> {
         let (a, h) = (&self.a, &self.host);
-        self.upload_u32(&a.ids, &h.ids)?;
-        self.upload_u32(&a.targets, &h.targets)?;
-        self.upload_u32(&a.tok_start, &h.start)?;
-        self.upload_u32(&a.tok_order, &h.order)
+        self.copy_in(&a.ids, &h.ids)?;
+        self.copy_in(&a.targets, &h.targets)?;
+        self.copy_in(&a.tok_start, &h.start)?;
+        self.copy_in(&a.tok_order, &h.order)?;
+        self.copy_in(&a.scalars, &h.scalars)
+    }
+
+    /// Queues the copies of the per-position losses and the gradient norm
+    /// to the host batch.
+    pub(super) fn enqueue_outputs(&mut self) -> Result<(), GpuError> {
+        let (a, h) = (&self.a, &mut self.host);
+        Self::copy_out(&self.stream, &mut h.losses, &a.losses)?;
+        Self::copy_out(&self.stream, &mut h.norm, &a.norm)
     }
 
     /// `y = LayerNorm(x)` in BF16 with gain at parameter offset `gain` (bias
