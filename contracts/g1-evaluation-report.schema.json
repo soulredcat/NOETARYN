@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "noetaryn:contracts/g1-evaluation-report/1",
+  "title": "NOETARYN G1 evaluation report, format noetaryn.g1-evaluation version 1",
+  "description": "Read-only research report written by `noetaryn-learn evaluate` and, per n-gram order, by `noetaryn-learn baselines`. It is data, never instructions: readers must not execute or dynamically load anything from it. Reports are candidate-side (not independent evaluations).",
+  "type": "object",
+  "required": ["format", "format_version", "evaluation_protocol_version", "evaluator", "candidate", "exam_record_sha256", "exam", "metrics", "threads", "seconds", "peak_rss_bytes", "build_features"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "noetaryn.g1-evaluation"},
+    "format_version": {"const": 1},
+    "evaluation_protocol_version": {"type": "string", "description": "Pre-registered protocol the run followed, e.g. g1-prereg-1 (docs/G1.md)."},
+    "evaluator": {"type": "string"},
+    "candidate": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["transformer", "random_init", "ngram_witten_bell"]},
+        "checkpoint_sha256": {"$ref": "#/$defs/sha256"},
+        "step": {"type": "integer", "minimum": 0},
+        "parameters": {"type": "integer", "minimum": 0},
+        "train_config": {"type": "object"},
+        "init_seed": {"type": "integer", "minimum": 0},
+        "model": {"type": "object"},
+        "order": {"type": "integer", "minimum": 1},
+        "contexts": {"type": "integer", "minimum": 0}
+      }
+    },
+    "exam_record_sha256": {"$ref": "#/$defs/sha256"},
+    "exam": {
+      "type": "object",
+      "description": "The exam directory's dataset record (generator, tokenizer, configuration, split audit and file digests; never the seeds).",
+      "required": ["format", "format_version", "part", "generator_version", "tokenizer_sha256", "language", "rights", "config", "audit", "files"],
+      "properties": {
+        "format": {"const": "noetaryn.g1-dataset"},
+        "part": {"const": "exam"},
+        "language": {"const": "en"},
+        "files": {"type": "object", "additionalProperties": {"type": "object", "required": ["sha256", "bytes"], "properties": {"sha256": {"$ref": "#/$defs/sha256"}, "bytes": {"type": "integer", "minimum": 0}}}}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "required": ["english_test", "agreement", "reasoning_iid", "reasoning_ood"],
+      "additionalProperties": false,
+      "properties": {
+        "english_test": {
+          "type": "object",
+          "required": ["documents", "bytes", "bits_per_byte"],
+          "properties": {"documents": {"type": "integer"}, "bytes": {"type": "integer"}, "bits_per_byte": {"type": "number", "minimum": 0}}
+        },
+        "agreement": {"$ref": "#/$defs/proportions", "description": "Keys: simple, prepositional_attractor, relative_clause_attractor, all."},
+        "reasoning_iid": {"$ref": "#/$defs/proportions", "description": "Keys: reverse, add, chain, all."},
+        "reasoning_ood": {"$ref": "#/$defs/proportions"}
+      }
+    },
+    "threads": {"type": "integer", "minimum": 1},
+    "seconds": {"type": "number", "minimum": 0},
+    "peak_rss_bytes": {"type": ["integer", "null"], "minimum": 0},
+    "build_features": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "proportion": {
+      "type": "object",
+      "required": ["successes", "trials", "rate", "ci95"],
+      "additionalProperties": false,
+      "properties": {
+        "successes": {"type": "integer", "minimum": 0},
+        "trials": {"type": "integer", "minimum": 0},
+        "rate": {"type": "number", "minimum": 0, "maximum": 1},
+        "ci95": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 2, "maxItems": 2, "description": "Wilson score 95% interval."}
+      }
+    },
+    "proportions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/proportion"}}
+  }
+}
