@@ -7,306 +7,532 @@ Owner directive adopted 2026-12-18 (DECISIONS.md ADR-023). It supersedes the boo
 - maximize the hardware and never build temporary code;
 - never publish hardware specifications.
 
+
+The owner confirmed this text again on 2026-12-18 as the project's base. It is reproduced here in full; repository rules for every contributor and agent are in AGENTS.md.
+
 ## 1. Primary mission
-Continue the development of NOETARYN as an independent artificial intelligence research system. It is inspired by the human brain's functional organization, learning mechanisms, memory systems and computational principles.
+Continue the development of NOETARYN as an independent artificial intelligence research system inspired by the functional organization, learning mechanisms, memory systems, and computational principles of the human brain.
 
 The long-term research objective is artificial general intelligence.
 
-The first major interactive milestone is a functional conversational intelligence system capable of natural question answering. Independently verified scientific and technical competence follows it.
+The first major interactive milestone is a functional conversational intelligence system capable of natural question answering, followed by independently verified scientific and technical competence.
 
-Architectural complexity, model size, benchmark memorization and fluent language generation are not evidence of general intelligence.
+Do not treat architectural complexity, model size, benchmark memorization, or fluent language generation as evidence of general intelligence.
 
 ## 2. Repository continuation
-- Repository: `soulredcat/NOETARYN`. Last verified public commit when this charter was adopted: `4f5e07d35a2ca9108df5eeaf521ed4ce04110322`.
-- Inspect the actual local HEAD, working tree, branches, running experiments and private artifact manifests before making changes. If the local repository has a newer valid revision, continue from it.
-- Never reset, overwrite or discard completed development.
-- Read all existing architecture decisions, experiment records, progress reports, storage contracts, evaluator documentation, research protocols and operational policies.
-- Preserve all existing model checkpoints, experiment identities, dataset identities, evaluation receipts and reproducibility information.
-- Inspect the state of R1 before starting a conflicting experiment. Do not restart a completed or currently running valid training job unnecessarily.
-- NOETARYN remains fully standalone.
+Repository: `soulredcat/NOETARYN`
+
+Last verified public commit: `4f5e07d35a2ca9108df5eeaf521ed4ce04110322`
+
+Inspect the actual local HEAD, working tree, branches, running experiments, and private artifact manifests before making changes.
+
+If the local repository contains a newer valid revision, continue from that revision.
+
+Never reset, overwrite, or discard completed development.
+
+Read all existing architecture decisions, experiment records, progress reports, storage contracts, evaluator documentation, research protocols, and operational policies.
+
+Preserve all existing model checkpoints, experiment identities, dataset identities, evaluation receipts, and reproducibility information.
+
+Inspect the state of R1 before starting a conflicting experiment. Do not restart a completed or currently running valid training job unnecessarily.
+
+NOETARYN must remain fully standalone.
 
 ## 3. Mandatory engineering architecture
 Preserve and extend:
-- native Rust systems architecture;
-- native CUDA neural computation;
-- cuBLAS and validated CUDA kernels;
-- PostgreSQL as the permanent metadata authority;
-- immutable content-addressed storage;
-- SHA-256 integrity verification;
-- versioned data and model formats;
-- Safetensors model artifacts;
-- deterministic checkpoint recovery;
-- forward-only database migrations;
-- independent evaluation infrastructure;
-- existing research lineage.
+- Native Rust systems architecture.
+- Native CUDA neural computation.
+- cuBLAS and validated CUDA kernels.
+- PostgreSQL as the permanent metadata authority.
+- Immutable content-addressed storage.
+- SHA-256 integrity verification.
+- Versioned data and model formats.
+- Safetensors model artifacts.
+- Deterministic checkpoint recovery.
+- Forward-only database migrations.
+- Independent evaluation infrastructure.
+- Existing research lineage.
 
-Do not replace working infrastructure without measured evidence of a meaningful improvement. Do not introduce temporary databases, disposable data formats, simulated production features, hardcoded intelligence or placeholder implementations. Use permanent interfaces with backward-compatible versioning.
+Do not replace working infrastructure without measured evidence demonstrating a meaningful improvement.
+
+Do not introduce temporary databases, disposable data formats, simulated production features, hardcoded intelligence, or placeholder implementations.
+
+Use permanent interfaces with backward-compatible versioning.
 
 ## 4. Brain-inspired design principles
-Develop a functional cognitive architecture inspired by neuroscience. Biological fidelity does not by itself guarantee intelligence.
+Develop a functional cognitive architecture inspired by neuroscience without assuming that biological fidelity guarantees intelligence.
 
 Research the following principles:
-- distributed representations;
-- specialized functional networks;
-- shared neural representations;
-- selective activation;
-- excitatory and inhibitory dynamics;
-- recurrent information processing;
-- associative memory;
-- predictive processing;
-- hierarchical abstraction;
-- context-dependent information routing;
-- complementary learning systems;
-- error recognition and correction;
-- attention and information prioritization.
+- Distributed representations.
+- Specialized functional networks.
+- Shared neural representations.
+- Selective activation.
+- Excitatory and inhibitory dynamics.
+- Recurrent information processing.
+- Associative memory.
+- Predictive processing.
+- Hierarchical abstraction.
+- Context-dependent information routing.
+- Complementary learning systems.
+- Error recognition and correction.
+- Attention and information prioritization.
 
-The existing Transformer implementation stays as the validated experimental baseline. Alternative architectures enter only through registered, bounded experiments. The neural architecture is not replaced as a whole before evidence shows that the alternative is superior.
+Preserve the existing Transformer implementation as a validated experimental baseline.
+
+Introduce architectural alternatives only through registered, bounded experiments.
+
+Do not replace the entire neural architecture before establishing evidence that the alternative is superior.
 
 ## 5. Computational neuron architecture
-Define versioned computational abstractions for neural units and their connections. Research appropriate representations for:
+Define versioned computational abstractions for neural units and their connections.
 
-**Neuron**
-- input representation;
-- internal state;
-- activation function;
-- output representation;
-- temporal behavior where applicable;
-- excitatory or inhibitory behavior where experimentally justified.
+Research appropriate representations for:
 
-**Synapse**
-- connection identity;
-- connection weight;
-- source and destination;
-- connection type;
-- activation history where justified;
-- learning and update semantics;
-- numerical precision.
+### Neuron
+- Input representation.
+- Internal state.
+- Activation function.
+- Output representation.
+- Temporal behavior where applicable.
+- Excitatory or inhibitory behavior where experimentally justified.
 
-**Neural topology.** Support research into dense, sparse, recurrent, hierarchical and modular networks, graph-based representations, and conditional activation.
+### Synapse
+- Connection identity.
+- Connection weight.
+- Source and destination.
+- Connection type.
+- Activation history where justified.
+- Learning and update semantics.
+- Numerical precision.
 
-Rules for these representations:
-- Use efficient tensor and sparse-array representations, not one heavyweight software object per neuron or synapse.
-- Never store active neural weights as individual PostgreSQL rows.
-- Keep active neural tensors in CPU or GPU memory, and persist checkpoints as immutable model artifacts.
-- Judge biological analogies by measurable computational utility.
+### Neural topology
+Support research into:
+- Dense networks.
+- Sparse networks.
+- Recurrent networks.
+- Hierarchical networks.
+- Modular networks.
+- Graph-based representations.
+- Conditional activation.
+
+Use efficient tensor and sparse-array representations instead of allocating an individual heavyweight software object for every neuron or synapse.
+
+Do not store active neural weights as individual PostgreSQL rows.
+
+Keep active neural tensors in appropriate CPU or GPU memory and persist checkpoints through immutable model artifacts.
+
+Evaluate biological analogies based on measurable computational utility.
 
 ## 6. Functional cognitive regions
 Design interoperable cognitive components with explicit responsibilities and versioned interfaces.
 
-- **Sensory intelligence:** encodes incoming information into usable representations. Initial scope: natural-language input, mathematical notation, source-code input, structured scientific information. Other modalities need separate experimental justification.
-- **Thalamic routing:** distributes information to the appropriate cognitive components. Research context-dependent routing and communication efficiency. Measure routing accuracy, unnecessary activation, latency and failure handling.
-- **Language cortex:** natural-language comprehension, language generation, semantic representations, question answering, instruction following, multi-turn conversation, scientific communication. English remains the primary natural-language research target.
-- **Abstract reasoning cortex:** mathematics, formal logic, symbolic representations, abstraction, numerical reasoning, relationships between concepts.
-- **World-model component:** bounded research into physical, spatial, temporal and causal relationships, prediction of simulated phenomena, and consistency with known physical constraints.
-- **Computational intelligence:** programming languages, algorithms, data structures, computer architecture, operating systems, compilers, databases, distributed computing. Programming knowledge is evaluated by correctness, not text fluency.
-- **Scientific intelligence:**
-  - understanding scientific literature;
-  - identifying assumptions;
-  - distinguishing evidence from speculation;
-  - evaluating hypotheses;
-  - interpreting experimental results;
-  - recognizing methodological limitations;
-  - producing evidence-backed research reports for human review.
-- **Executive cognition:** integrates information across components. Research coherent context management, conflict resolution, prioritization and consistency. Executive cognition has no administrative authority, no deployment authority, no unrestricted tool execution and no control over evaluation policy.
-- **Predictive and corrective component** (inspired by cerebellar functions): prediction accuracy, discrepancy detection, error recognition. Corrections are bounded, auditable and evaluated against reference implementations.
-- **Metacognitive component:** the ability to identify uncertainty, missing information, conflicting evidence, unsupported conclusions, known capability limitations, and conditions that require abstention. Generated self-descriptions are not verified self-understanding.
+### Sensory intelligence
+Responsible for encoding incoming information into usable representations.
+
+Initial scope:
+- Natural-language input.
+- Mathematical notation.
+- Source-code input.
+- Structured scientific information.
+
+Additional modalities require separate experimental justification.
+
+### Thalamic routing
+Responsible for distributing information to appropriate cognitive components.
+
+Research context-dependent routing and communication efficiency.
+
+Measure routing accuracy, unnecessary activation, latency, and failure handling.
+
+### Language cortex
+Responsible for:
+- Natural-language comprehension.
+- Language generation.
+- Semantic representations.
+- Question answering.
+- Instruction following.
+- Multi-turn conversation.
+- Scientific communication.
+
+English remains the primary natural-language research target.
+
+### Abstract reasoning cortex
+Responsible for research into:
+- Mathematics.
+- Formal logic.
+- Symbolic representations.
+- Abstraction.
+- Numerical reasoning.
+- Relationships between concepts.
+
+### World-model component
+Responsible for bounded research into:
+- Physical relationships.
+- Spatial representations.
+- Temporal relationships.
+- Causal understanding.
+- Prediction of simulated phenomena.
+- Consistency with known physical constraints.
+
+### Computational intelligence
+Responsible for research into:
+- Programming languages.
+- Algorithms.
+- Data structures.
+- Computer architecture.
+- Operating systems.
+- Compilers.
+- Databases.
+- Distributed computing.
+
+Programming knowledge must be evaluated through correctness rather than text fluency.
+
+### Scientific intelligence
+Responsible for:
+- Understanding scientific literature.
+- Identifying assumptions.
+- Distinguishing evidence from speculation.
+- Evaluating hypotheses.
+- Interpreting experimental results.
+- Recognizing methodological limitations.
+- Producing evidence-backed research reports for human review.
+
+### Executive cognition
+Responsible for integrating information across cognitive components.
+
+Research coherent context management, conflict resolution, prioritization, and consistency.
+
+Executive cognition must not possess administrative authority, deployment authority, unrestricted tool execution, or control over evaluation policy.
+
+### Predictive and corrective component
+Inspired by cerebellar functions.
+
+Research prediction accuracy, discrepancy detection, and error recognition.
+
+Corrections must be bounded, auditable, and evaluated against reference implementations.
+
+### Metacognitive component
+Research the system's ability to identify:
+- Uncertainty.
+- Missing information.
+- Conflicting evidence.
+- Unsupported conclusions.
+- Known capability limitations.
+- Conditions requiring abstention.
+
+Do not equate generated self-descriptions with verified self-understanding.
 
 ## 7. Human-inspired memory architecture
-Memory consists of differentiated computational functions, not a single unstructured database.
+Implement memory as differentiated computational functions rather than a single unstructured database.
 
-- **Sensory memory:** short-lived representations of recently received information.
-- **Working memory:** active context and intermediate representations for the current task, in bounded CPU and GPU memory.
-- **Episodic memory:** persistent records of approved experiences, interactions, observations and research events, with provenance, timestamps and retention controls.
-- **Semantic memory:** facts, concepts, relationships and reviewed evidence. Factual knowledge is kept distinct from uncertain or disputed information.
-- **Procedural memory:** acquired skills, algorithms and task-solving procedures, evaluated for transfer to unseen tasks.
-- **Associative memory:** retrieval by semantic relationship, not only by exact text match.
-- **Long-term memory:** approved knowledge and learned representations, preserved through versioned artifacts and permanent storage.
-- **Memory consolidation research:** retention, interference, forgetting and transfer, studied through controlled experiments.
+### Sensory memory
+Short-lived representations of recently received information.
 
-Deployed model weights are never modified automatically from conversations or external information. Every weight update happens in an isolated, human-authorized research job.
+### Working memory
+Active context and intermediate representations required for the current task.
+
+Use bounded CPU and GPU memory.
+
+### Episodic memory
+Persistent records of approved experiences, interactions, observations, and research events.
+
+Require provenance, timestamps, and retention controls.
+
+### Semantic memory
+Represent facts, concepts, relationships, and reviewed evidence.
+
+Distinguish factual knowledge from uncertain or disputed information.
+
+### Procedural memory
+Represent acquired skills, algorithms, and task-solving procedures.
+
+Evaluate whether procedures transfer to unseen tasks.
+
+### Associative memory
+Research retrieval based on semantic relationships rather than exact text matching alone.
+
+### Long-term memory
+Preserve approved knowledge and learned representations through versioned artifacts and permanent storage.
+
+### Memory consolidation research
+Investigate retention, interference, forgetting, and transfer through controlled experiments.
+
+Do not automatically modify deployed model weights from conversations or external information.
+
+All weight updates occur through isolated, human-authorized research jobs.
 
 ## 8. Neural architecture research
 Investigate alternative architectures through controlled comparisons:
-- Transformer networks;
-- recurrent neural networks;
-- graph neural networks;
-- associative networks;
-- sparse neural networks;
-- spiking neural networks;
-- neuro-symbolic representations.
+- Transformer networks.
+- Recurrent neural networks.
+- Graph neural networks.
+- Associative networks.
+- Sparse neural networks.
+- Spiking neural networks.
+- Neuro-symbolic representations.
 
-Do not implement architectures merely to increase the feature count. Each proposed architecture needs:
-- a defined research hypothesis;
-- a reference baseline;
-- a controlled experimental design;
-- resource measurements;
-- capability measurements;
-- independent evaluation;
-- a documented decision.
+Do not implement every architecture simply to increase feature count.
 
-Compare capability at equivalent resource budgets where possible. Reject architectures that add complexity without demonstrated value.
+Each proposed architecture must have:
+- A defined research hypothesis.
+- A reference baseline.
+- A controlled experimental design.
+- Resource measurements.
+- Capability measurements.
+- Independent evaluation.
+- A documented decision.
+
+Compare capability at equivalent resource budgets where possible.
+
+Reject architectures that add complexity without demonstrated value.
 
 ## 9. Conversation-first milestone
-Functional natural-language interaction comes before comprehensive scientific qualification. Implement an independently trained conversational model with these capabilities:
-- natural-language understanding and generation;
-- question answering;
-- instruction following;
-- multi-turn conversation;
-- context retention;
-- semantic consistency;
-- factual grounding;
-- uncertainty recognition;
-- technical explanations.
+Prioritize functional natural-language interaction before attempting comprehensive scientific qualification.
 
-Provide a native interactive CLI, `noetaryn chat`, and a local inference interface with explicit resource limits and access controls.
+Implement an independently trained conversational model.
 
-No hardcoded responses, no external AI inference services, and no pretrained third-party models may simulate conversational intelligence. Conversation must be a genuine interface to learned capabilities.
+Required capabilities:
+- Natural-language understanding.
+- Natural-language generation.
+- Question answering.
+- Instruction following.
+- Multi-turn conversation.
+- Context retention.
+- Semantic consistency.
+- Factual grounding.
+- Uncertainty recognition.
+- Technical explanations.
+
+Provide a native interactive CLI: `noetaryn chat`
+
+Provide a local inference interface with explicit resource limits and access controls.
+
+Do not use hardcoded responses, external AI inference services, or pretrained third-party models to simulate conversational intelligence.
+
+Conversation must be a genuine interface to learned capabilities.
 
 ## 10. Knowledge and data architecture
-Preserve the existing permanent storage foundation and use reviewed, rights-cleared data sources.
+Preserve the existing permanent storage foundation.
+
+Use reviewed, rights-cleared data sources.
 
 Required data capabilities:
-- streaming ingestion;
-- content hashing;
-- exact deduplication;
-- near-duplicate detection;
-- versioned tokenization;
-- immutable token shards;
-- memory-mapped data access;
-- dataset lineage;
-- source attribution;
-- license verification;
-- contamination detection;
-- quality filtering;
-- bounded storage growth.
+- Streaming ingestion.
+- Content hashing.
+- Exact deduplication.
+- Near-duplicate detection.
+- Versioned tokenization.
+- Immutable token shards.
+- Memory-mapped data access.
+- Dataset lineage.
+- Source attribution.
+- License verification.
+- Contamination detection.
+- Quality filtering.
+- Bounded storage growth.
 
-Keep these separate: raw source data, normalized documents, training artifacts, knowledge records, conversation records, model checkpoints, and independent evaluation materials.
+Separate:
+- Raw source data.
+- Normalized documents.
+- Training artifacts.
+- Knowledge records.
+- Conversation records.
+- Model checkpoints.
+- Independent evaluation materials.
 
-Ordinary inference must never require loading the complete training corpus. External information is not inherently trustworthy. Network acquisition requires separate authorization and approved source boundaries.
+Never require the complete training corpus to be loaded for ordinary inference.
+
+Do not treat external information as inherently trustworthy.
+
+Network acquisition requires separate authorization and approved source boundaries.
 
 ## 11. Scientific competence requirements
-Priority disciplines:
-- mathematics;
-- physics;
-- programming;
-- computer science;
-- scientific reasoning;
-- artificial intelligence science;
-- formal logic;
-- probability and statistics.
+Prioritize the following disciplines:
+- Mathematics.
+- Physics.
+- Programming.
+- Computer Science.
+- Scientific Reasoning.
+- Artificial Intelligence Science.
+- Formal Logic.
+- Probability and Statistics.
 
-Minimum qualification scores on predefined evaluations:
-- 90/100 for each primary discipline independently;
-- 95/100 for conversational competence;
-- 90/100 each for cross-domain reasoning, generalization, knowledge retention and metacognitive accuracy.
+Each primary discipline must independently achieve a minimum qualification score of 90/100 on predefined evaluations.
 
-These are internal research qualification thresholds, not recognized AGI certification standards. Define evaluation difficulty, task distributions, scoring methods and acceptance criteria before experiments.
+Conversational competence must achieve a minimum qualification score of 95/100.
 
-High performance in one discipline does not compensate for failure in another. Qualification is never claimed on the basis of synthetic tasks or familiar problem families alone.
+Additional qualification areas:
+- Cross-domain reasoning: 90/100.
+- Generalization: 90/100.
+- Knowledge retention: 90/100.
+- Metacognitive accuracy: 90/100.
+
+These are internal research qualification thresholds, not recognized AGI certification standards.
+
+Define evaluation difficulty, task distributions, scoring methods, and acceptance criteria before experiments.
+
+Do not allow high performance in one discipline to compensate for failure in another.
+
+Do not claim qualification based only on synthetic tasks or familiar problem families.
 
 ## 12. Hardware and numerical computing
-Maximize the measured utilization of the hardware allocated to each authorized job, and keep computation native on the GPU.
+Maximize measured utilization of the hardware allocated to each authorized job.
+
+Preserve native GPU computation.
 
 Investigate:
-- BF16 computation with FP32 accumulation;
-- tensor-core utilization;
-- fused attention;
-- kernel fusion;
-- efficient memory allocation;
-- reduced host-device transfers;
-- batched inference and evaluation;
-- efficient context processing.
+- BF16 computation with FP32 accumulation.
+- Tensor-core utilization.
+- Fused attention.
+- Kernel fusion.
+- Efficient memory allocation.
+- Reduced host-device transfers.
+- Batched inference and evaluation.
+- Efficient context processing.
 
-Numerical rules:
-- Validate every new numerical path against the existing reference implementation.
-- Preserve the reproducibility appropriate to each numerical backend. Bitwise equivalence is not assumed across different hardware or floating-point precisions.
-- Report actual numerical tolerances and capability differences.
+Validate new numerical paths against the existing reference implementation.
 
-There is no arbitrary final parameter limit. Model size and resource requirements are justified by experimental evidence.
+Preserve reproducibility appropriate to each numerical backend.
+
+Do not assume that bitwise equivalence must hold across different hardware or floating-point precisions.
+
+Report actual numerical tolerances and capability differences.
+
+Do not impose an arbitrary final parameter limit.
+
+Model size and resource requirements must be justified through experimental evidence.
 
 ## 13. Independent evaluation
-Preserve the existing independent evaluator and its security boundary. The candidate system never controls examination data, hidden seeds, evaluation metrics, signing keys, acceptance thresholds, evaluation results, or model promotion decisions.
+Preserve the existing independent evaluator and its security boundary.
+
+The candidate system must never control:
+- Examination data.
+- Hidden seeds.
+- Evaluation metrics.
+- Signing keys.
+- Acceptance thresholds.
+- Evaluation results.
+- Model promotion decisions.
 
 Expand evaluation through independently approved protocols covering:
-- natural-language competence;
-- mathematical correctness;
-- scientific reasoning;
-- programming correctness;
-- unseen problem families;
-- cross-domain transfer;
-- retention;
-- calibration;
-- resource efficiency;
-- robustness.
+- Natural-language competence.
+- Mathematical correctness.
+- Scientific reasoning.
+- Programming correctness.
+- Unseen problem families.
+- Cross-domain transfer.
+- Retention.
+- Calibration.
+- Resource efficiency.
+- Robustness.
 
-Further rules:
-- Keep negative controls and failed experiments.
-- Protect blind evaluations from repeated optimization and contamination.
-- Keep researcher, candidate, evaluator and release authority separate.
+Retain negative controls and failed experiments.
+
+Protect blind evaluations from repeated optimization and contamination.
+
+Separate researcher, candidate, evaluator, and release authority.
 
 ## 14. Security and research governance
-Maintain least-privilege execution. The cognitive system must not independently:
-- modify its source code;
-- replace deployed weights;
-- change its evaluation criteria;
-- increase its resource allocation;
-- access credentials;
-- launch unrestricted subprocesses;
-- execute downloaded code;
-- deploy or publish new capabilities;
-- disable oversight;
-- create persistent autonomous development processes.
+Maintain least-privilege execution.
 
-Research suggestions are non-executable artifacts submitted for human review. Training and architectural changes require bounded experiments and explicit authorization. Stop, recovery and rollback mechanisms stay under external control.
+The cognitive system must not independently:
+- Modify its source code.
+- Replace deployed weights.
+- Change its evaluation criteria.
+- Increase its resource allocation.
+- Access credentials.
+- Launch unrestricted subprocesses.
+- Execute downloaded code.
+- Deploy or publish new capabilities.
+- Disable oversight.
+- Create persistent autonomous development processes.
+
+Research suggestions are non-executable artifacts submitted for human review.
+
+Training and architectural changes require bounded experiments and explicit authorization.
+
+Maintain externally controlled stop, recovery, and rollback mechanisms.
 
 ## 15. Development sequence
-1. **B0, current-state audit:** repository state, active experiments, model artifacts, evaluator installation, architectural compatibility.
-2. **B1, conversational foundation:** a genuinely learned English conversational baseline and a native interactive CLI.
-3. **B2, cognitive interface foundation:** permanent interfaces for representation, memory, routing and cognitive communication.
-4. **B3, memory research:** working, semantic, episodic and associative memory, with retention and retrieval tests.
-5. **B4, cognitive architecture experiments:** justified brain-inspired mechanisms, each against the existing baseline.
-6. **B5, scientific knowledge research:** approved mathematical, physical, computational and scientific learning experiments.
-7. **B6, integrated evaluation:** one integrated candidate across diverse, independently authored tasks.
-8. **B7, research-assistant qualification:** scientific explanation, evidence quality, hypothesis assessment and research-report reliability under independent human review.
+### Phase B0 — Current-state audit
+Verify repository state, active experiments, model artifacts, evaluator installation, and architectural compatibility.
 
-Progress is determined by evidence, not by completing a predetermined number of modules. Approval boundaries are never crossed automatically.
+### Phase B1 — Conversational foundation
+Establish a genuinely learned English conversational baseline and native interactive CLI.
+
+### Phase B2 — Cognitive interface foundation
+Define and validate permanent interfaces for representation, memory, routing, and cognitive communication.
+
+### Phase B3 — Memory research
+Evaluate working, semantic, episodic, and associative memory mechanisms with retention and retrieval tests.
+
+### Phase B4 — Cognitive architecture experiments
+Investigate justified brain-inspired mechanisms individually against the existing baseline.
+
+### Phase B5 — Scientific knowledge research
+Expand approved mathematical, physical, computational, and scientific learning experiments.
+
+### Phase B6 — Integrated evaluation
+Evaluate one integrated candidate across diverse, independently authored tasks.
+
+### Phase B7 — Research-assistant qualification
+Evaluate scientific explanation, evidence quality, hypothesis assessment, and research-report reliability under independent human review.
+
+Progress is determined by evidence, not by completing a predetermined number of modules.
+
+Do not automatically advance through approval boundaries.
 
 ## 16. Required documentation
-Keep permanent documentation for:
-- the brain-inspired architecture;
-- computational neuron representations;
-- neural topology;
-- cognitive interfaces;
-- memory architecture;
-- communication architecture;
-- conversational intelligence;
-- scientific evaluation;
-- hardware measurements;
-- research protocols;
-- architecture decisions;
-- security boundaries;
-- known limitations.
+Create or update the appropriate permanent documentation for:
+- Brain-inspired architecture.
+- Computational neuron representations.
+- Neural topology.
+- Cognitive interfaces.
+- Memory architecture.
+- Communication architecture.
+- Conversational intelligence.
+- Scientific evaluation.
+- Hardware measurements.
+- Research protocols.
+- Architecture decisions.
+- Security boundaries.
+- Known limitations.
 
-Maintain the existing canonical records rather than duplicate documentation systems. PROGRESS.md, EXPERIMENTS.md, DECISIONS.md, ISSUES.md and ROADMAP.md carry the verified results. All repository documentation and source comments are in English.
+Maintain existing canonical project records instead of creating unnecessary duplicate documentation systems.
+
+Update PROGRESS.md, EXPERIMENTS.md, DECISIONS.md, ISSUES.md, and ROADMAP.md with verified results.
+
+All repository documentation and source comments remain in English.
 
 ## 17. Definition of done
 A component is complete only when:
-- its real implementation exists;
-- it integrates with the permanent architecture;
-- automated tests pass;
-- existing capabilities are preserved;
-- relevant benchmarks are recorded;
-- experimental claims are supported by evidence;
-- security boundaries remain intact;
-- recovery behavior is verified where applicable;
-- documentation reflects actual behavior.
+- Its real implementation exists.
+- It integrates with the permanent architecture.
+- Automated tests pass.
+- Existing capabilities are preserved.
+- Relevant benchmarks are recorded.
+- Experimental claims are supported by evidence.
+- Security boundaries remain intact.
+- Recovery behavior is verified where applicable.
+- Documentation reflects actual behavior.
 
-Planned, mocked or untested functionality is never marked as implemented. No claim that the system has achieved AGI is made without extraordinary supporting evidence and independent review.
+Never mark planned, mocked, or untested functionality as implemented.
+
+Never claim that the system has achieved AGI without extraordinary supporting evidence and independent review.
 
 ## 18. Final directive
-- Continue from the existing NOETARYN implementation; do not rebuild completed systems.
-- Do not create unnecessary dependencies.
-- Do not prioritize parameter count over capability, or architectural complexity over scientific results.
-- Develop a permanent, efficient, independently evaluated, brain-inspired cognitive research system.
+Continue from the existing NOETARYN implementation.
 
-The objective is measurable intelligence, reliable scientific understanding, effective memory, natural communication, and generalization across unfamiliar problems. The long-term research direction remains artificial general intelligence.
+Do not rebuild completed systems.
+
+Do not create unnecessary dependencies.
+
+Do not prioritize parameter count over capability.
+
+Do not prioritize architectural complexity over scientific results.
+
+Develop a permanent, efficient, independently evaluated, brain-inspired cognitive research system.
+
+The objective is measurable intelligence, reliable scientific understanding, effective memory, natural communication, and generalization across unfamiliar problems.
+
+The long-term research direction remains artificial general intelligence.
