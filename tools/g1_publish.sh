@@ -1,0 +1,71 @@
+#!/bin/sh
+# Records G1 lineage in the PostgreSQL catalog after tools/g1_protocol.sh:
+#   dataset -> tokens -> experiment (per run) -> checkpoint -> evaluation
+# Objects go into the private CAS; manifests are published with full
+# verification; dataset objects get a rights record (generated locally, no
+# third-party content). Idempotent: re-running republishes nothing new.
+#
+#   tools/g1_publish.sh PRIVATE_ROOT
+#
+# The catalog connection is read by noetaryn-store from PRIVATE_ROOT/.env.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd)
+priv=$(cd "${1:?usage: tools/g1_publish.sh PRIVATE_ROOT}" && pwd)
+store=${NOETARYN_STORE:-$repo/target/release/noetaryn-store}
+cas=$priv/data/private/cas
+g1=$priv/data/private/g1
+exam=$priv/restricted/g1/exam
+runs=$g1/runs
+rev=$(git -C "$repo" rev-parse HEAD)
+cd "$priv"
+
+field() { python3 -I -c 'import json,sys; v=json.load(sys.stdin)
+for k in sys.argv[1].split("."): v=v[k]
+print(v)' "$1"; }
+build() { "$store" manifest build --cas "$cas" "$@" | field manifest; }
+publish() { "$store" catalog publish --cas "$cas" "$1" > /dev/null; }
+entries() { # dir files...: role=path for files that exist
+  d=$1; shift
+  for f in "$@"; do [ -f "$d/$f" ] && printf '%s=%s\n' "$f" "$d/$f"; done
+}
+
+tok_sha=$(field tokenizer_sha256 < "$g1/train/dataset.json")
+# shellcheck disable=SC2046
+dataset=$(build --kind dataset --attr protocol=g1-prereg-1 --attr language=en --attr generator=noetaryn-synth/1 \
+  $(entries "$g1/train" dataset.json english-valid.txt reasoning-train.jsonl | sed 's/^/train\//') \
+  $(entries "$exam" exam.json english-test.txt agreement.jsonl reasoning-test.jsonl reasoning-ood.jsonl | sed 's/^/exam\//'))
+publish "$dataset"
+for f in "$g1/train/dataset.json" "$g1/train/english-valid.txt" "$g1/train/reasoning-train.jsonl" \
+         "$exam/exam.json" "$exam/english-test.txt" "$exam/agreement.jsonl" "$exam/reasoning-test.jsonl" "$exam/reasoning-ood.jsonl"; do
+  obj=$(sha256sum "$f" | cut -d' ' -f1)
+  "$store" catalog provenance --object "$obj" --source "noetaryn-synth/1:g1" --status approved \
+    --evidence "generated locally by noetaryn-synth/1 from private seeds; contains no third-party content" \
+    --transform "noetaryn-synth/1" > /dev/null
+done
+# shellcheck disable=SC2046
+tokens=$(build --kind tokens --parent "$dataset" --attr tokenizer=bytes-v1 --attr tokenizer_sha256="$tok_sha" \
+  $(entries "$g1/train" train.ntks control-train.ntks))
+publish "$tokens"
+
+for r in seed1 seed2 seed3 control1; do
+  d=$runs/$r
+  [ -f "$d/checkpoint.safetensors" ] || continue
+  # shellcheck disable=SC2046
+  exp=$(build --kind experiment --parent "$tokens" --attr protocol=g1-prereg-1 --attr run="$r" --attr source_revision="$rev" \
+    $(cd "$d" && for f in run-from-*.json summary-*.json log.jsonl; do [ -f "$f" ] && printf '%s=%s\n' "$f" "$d/$f"; done))
+  publish "$exp"
+  ck=$(build --kind checkpoint --parent "$exp" --attr run="$r" "checkpoint.safetensors=$d/checkpoint.safetensors")
+  publish "$ck"
+  if [ -f "$d/eval.json" ]; then
+    ev=$(build --kind evaluation --parent "$ck" --parent "$dataset" --attr protocol=g1-prereg-1 --attr run="$r" "eval.json=$d/eval.json")
+    publish "$ev"
+    echo "$r evaluation $ev"
+  fi
+done
+# shellcheck disable=SC2046
+base=$(build --kind evaluation --parent "$tokens" --parent "$dataset" --attr protocol=g1-prereg-1 --attr run=baselines \
+  $(entries "$runs" baselines.json random-init-eval.json summary-candidates.json))
+publish "$base"
+echo "dataset $dataset"
+echo "tokens $tokens"
+echo "baselines $base"
