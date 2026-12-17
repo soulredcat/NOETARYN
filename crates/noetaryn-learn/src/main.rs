@@ -55,9 +55,12 @@ enum Cmd {
         exam: PathBuf,
         #[arg(long, conflicts_with = "init_seed")]
         checkpoint: Option<PathBuf>,
-        /// Evaluate the untrained model of the default config with this seed.
+        /// Evaluate the untrained model with this seed (shape from the
+        /// model options, default: the G1 model).
         #[arg(long)]
         init_seed: Option<u64>,
+        #[command(flatten)]
+        shape: ShapeArgs,
         #[arg(long)]
         out: PathBuf,
         #[arg(long)]
@@ -116,6 +119,27 @@ enum Cmd {
     },
 }
 
+/// Model shape; the defaults are the registered G1 model.
+#[derive(Args, Debug, Clone, Copy)]
+struct ShapeArgs {
+    #[arg(long, default_value_t = 128)]
+    ctx: usize,
+    #[arg(long, default_value_t = 128)]
+    d_model: usize,
+    #[arg(long, default_value_t = 4)]
+    layers: usize,
+    #[arg(long, default_value_t = 4)]
+    heads: usize,
+    #[arg(long, default_value_t = 512)]
+    d_ff: usize,
+}
+
+impl ShapeArgs {
+    fn model(&self) -> ModelConfig {
+        ModelConfig { ctx: self.ctx, d_model: self.d_model, n_layer: self.layers, n_head: self.heads, d_ff: self.d_ff, ..DEFAULT_MODEL }
+    }
+}
+
 #[derive(Args, Debug)]
 struct TrainArgs {
     #[arg(long)]
@@ -150,16 +174,8 @@ struct TrainArgs {
     weight_decay: f32,
     #[arg(long, default_value_t = 1.0)]
     grad_clip: f32,
-    #[arg(long, default_value_t = 128)]
-    ctx: usize,
-    #[arg(long, default_value_t = 128)]
-    d_model: usize,
-    #[arg(long, default_value_t = 4)]
-    layers: usize,
-    #[arg(long, default_value_t = 4)]
-    heads: usize,
-    #[arg(long, default_value_t = 512)]
-    d_ff: usize,
+    #[command(flatten)]
+    shape: ShapeArgs,
     #[arg(long, default_value_t = 50)]
     log_every: u64,
     #[arg(long, default_value_t = 500)]
@@ -180,6 +196,7 @@ pub const DEFAULT_SYNTH: SynthConfig = SynthConfig {
     reasoning_test_per_family: 1_000,
     reasoning_ood_per_family: 500,
     agreement_pairs_per_condition: 1_000,
+    add_answer_lsd_first: false,
 };
 
 /// Pre-registered model shape (docs/G1.md).
@@ -261,7 +278,7 @@ fn run_train(a: TrainArgs) -> io::Result<()> {
         (loaded.config, loaded.layout, loaded.state)
     } else {
         let cfg = TrainConfig {
-            model: ModelConfig { ctx: a.ctx, d_model: a.d_model, n_layer: a.layers, n_head: a.heads, d_ff: a.d_ff, ..DEFAULT_MODEL },
+            model: a.shape.model(),
             seed: a.seed,
             steps: a.steps,
             batch_sequences: a.batch,
@@ -300,6 +317,7 @@ fn run_train(a: TrainArgs) -> io::Result<()> {
         "threads": threads,
         "backend": backend.backend(),
         "cublas_version": backend.engine().cublas_version()?,
+        "gpu_engine_bytes": backend.engine().memory()?.engine_bytes,
         "build_features": build_features(),
         "resumed_from_step": state.step,
     });
@@ -421,7 +439,7 @@ fn run(cli: Cli) -> io::Result<()> {
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
-        Cmd::Evaluate { exam, checkpoint, init_seed, out, threads } => {
+        Cmd::Evaluate { exam, checkpoint, init_seed, shape, out, threads } => {
             let threads = threads_or_default(threads);
             let started = Instant::now();
             let loaded = Exam::load(&exam)?;
@@ -440,10 +458,12 @@ fn run(cli: Cli) -> io::Result<()> {
                 (candidate, metrics)
             } else {
                 let seed = init_seed.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "give --checkpoint or --init-seed"))?;
-                let layout = Layout::new(DEFAULT_MODEL);
+                let model = shape.model();
+                model.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+                let layout = Layout::new(model);
                 let params = layout.init(seed);
                 let metrics = evaluate(&ModelScorer { layout: &layout, params: &params }, &splits(&loaded), threads);
-                (json!({"kind": "random_init", "init_seed": seed, "parameters": layout.total, "model": DEFAULT_MODEL}), metrics)
+                (json!({"kind": "random_init", "init_seed": seed, "parameters": layout.total, "model": model}), metrics)
             };
             let report = exam_report(&exam, candidate, metrics, threads, started, loaded)?;
             write_json(&out, &report)?;

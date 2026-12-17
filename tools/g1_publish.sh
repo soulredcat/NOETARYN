@@ -5,16 +5,19 @@
 # verification; dataset objects get a rights record (generated locally, no
 # third-party content). Idempotent: re-running republishes nothing new.
 #
-#   tools/g1_publish.sh PRIVATE_ROOT
+#   tools/g1_publish.sh PRIVATE_ROOT [NAME PROTOCOL]
 #
+# Defaults: NAME g1, PROTOCOL g1-prereg-1.
 # The catalog connection is read by noetaryn-store from PRIVATE_ROOT/.env.
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
-priv=$(cd "${1:?usage: tools/g1_publish.sh PRIVATE_ROOT}" && pwd)
+priv=$(cd "${1:?usage: tools/g1_publish.sh PRIVATE_ROOT [NAME PROTOCOL]}" && pwd)
+name=${2:-g1}
+protocol=${3:-g1-prereg-1}
 store=${NOETARYN_STORE:-$repo/target/release/noetaryn-store}
 cas=$priv/data/private/cas
-g1=$priv/data/private/g1
-exam=$priv/restricted/g1/exam
+g1=$priv/data/private/$name
+exam=$priv/restricted/$name/exam
 runs=$g1/runs
 rev=$(git -C "$repo" rev-parse HEAD)
 cd "$priv"
@@ -30,17 +33,18 @@ entries() { # dir files...: role=path for files that exist
 }
 
 tok_sha=$(field tokenizer_sha256 < "$g1/train/dataset.json")
+generator=$(field generator_version < "$g1/train/dataset.json")
 # shellcheck disable=SC2046
-dataset=$(build --kind dataset --attr protocol=g1-prereg-1 --attr language=en --attr generator=noetaryn-synth/1 \
+dataset=$(build --kind dataset --attr protocol="$protocol" --attr language=en --attr generator="$generator" \
   $(entries "$g1/train" dataset.json english-valid.txt reasoning-train.jsonl | sed 's/^/train\//') \
   $(entries "$exam" exam.json english-test.txt agreement.jsonl reasoning-test.jsonl reasoning-ood.jsonl | sed 's/^/exam\//'))
 for f in "$g1/train/dataset.json" "$g1/train/english-valid.txt" "$g1/train/reasoning-train.jsonl" \
          "$exam/exam.json" "$exam/english-test.txt" "$exam/agreement.jsonl" "$exam/reasoning-test.jsonl" "$exam/reasoning-ood.jsonl"; do
   obj=$(sha256sum "$f" | cut -d' ' -f1)
   "$store" catalog register --cas "$cas" "$obj" > /dev/null
-  "$store" catalog provenance --object "$obj" --source "noetaryn-synth/1:g1" --status approved --unless-recorded \
-    --evidence "generated locally by noetaryn-synth/1 from private seeds; contains no third-party content" \
-    --transform "noetaryn-synth/1" > /dev/null
+  "$store" catalog provenance --object "$obj" --source "$generator:$name" --status approved --unless-recorded \
+    --evidence "generated locally by $generator from private seeds; contains no third-party content" \
+    --transform "$generator" > /dev/null
 done
 publish "$dataset"
 # shellcheck disable=SC2046
@@ -52,19 +56,19 @@ for r in seed1 seed2 seed3 control1; do
   d=$runs/$r
   [ -f "$d/checkpoint.safetensors" ] || continue
   # shellcheck disable=SC2046
-  exp=$(build --kind experiment --parent "$tokens" --attr protocol=g1-prereg-1 --attr run="$r" --attr source_revision="$rev" \
+  exp=$(build --kind experiment --parent "$tokens" --attr protocol="$protocol" --attr run="$r" --attr source_revision="$rev" \
     $(cd "$d" && for f in run-from-*.json summary-*.json log.jsonl; do [ -f "$f" ] && printf '%s=%s\n' "$f" "$d/$f"; done))
   publish "$exp"
   ck=$(build --kind checkpoint --parent "$exp" --attr run="$r" "checkpoint.safetensors=$d/checkpoint.safetensors")
   publish "$ck"
   if [ -f "$d/eval.json" ]; then
-    ev=$(build --kind evaluation --parent "$ck" --parent "$dataset" --attr protocol=g1-prereg-1 --attr run="$r" "eval.json=$d/eval.json")
+    ev=$(build --kind evaluation --parent "$ck" --parent "$dataset" --attr protocol="$protocol" --attr run="$r" "eval.json=$d/eval.json")
     publish "$ev"
     echo "$r evaluation $ev"
   fi
 done
 # shellcheck disable=SC2046
-base=$(build --kind evaluation --parent "$tokens" --parent "$dataset" --attr protocol=g1-prereg-1 --attr run=baselines \
+base=$(build --kind evaluation --parent "$tokens" --parent "$dataset" --attr protocol="$protocol" --attr run=baselines \
   $(entries "$runs" baselines.json random-init-eval.json summary-candidates.json))
 publish "$base"
 echo "dataset $dataset"

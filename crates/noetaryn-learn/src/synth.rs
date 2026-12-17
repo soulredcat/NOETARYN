@@ -379,6 +379,15 @@ fn chain(rng: &mut Rng, band: Band) -> Example {
     }
 }
 
+/// [`example`] in the answer format of `config`.
+fn configured_example(rng: &mut Rng, family: Family, band: Band, config: &SynthConfig) -> Example {
+    let mut ex = example(rng, family, band);
+    if family == Family::Add && config.add_answer_lsd_first {
+        ex.answer = ex.answer.chars().rev().collect();
+    }
+    ex
+}
+
 pub fn example(rng: &mut Rng, family: Family, band: Band) -> Example {
     match family {
         Family::Reverse => reverse(rng, band),
@@ -404,6 +413,10 @@ pub struct SynthConfig {
     pub reasoning_test_per_family: usize,
     pub reasoning_ood_per_family: usize,
     pub agreement_pairs_per_condition: usize,
+    /// Write addition answers least-significant digit first, so carries are
+    /// produced in generation order (absent in G1 records: false).
+    #[serde(default)]
+    pub add_answer_lsd_first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,7 +499,7 @@ impl Corpus {
             let mut rng = Rng::stream(seeds.train, family.name());
             let mut made = 0;
             while made < config.reasoning_train_per_family {
-                let ex = example(&mut rng, family, Band::InDistribution);
+                let ex = configured_example(&mut rng, family, Band::InDistribution, config);
                 if seen_prompts.insert(ex.prompt.clone()) {
                     reasoning_train.push(ex);
                     made += 1;
@@ -501,7 +514,7 @@ impl Corpus {
                 let mut rng = Rng::stream(seeds.test, &format!("{label}/{}", family.name()));
                 let mut made = 0;
                 while made < count {
-                    let ex = example(&mut rng, family, band);
+                    let ex = configured_example(&mut rng, family, band, config);
                     if seen_prompts.insert(ex.prompt.clone()) {
                         out.push(ex);
                         made += 1;
@@ -603,6 +616,7 @@ mod tests {
             reasoning_test_per_family: 200,
             reasoning_ood_per_family: 100,
             agreement_pairs_per_condition: 100,
+            add_answer_lsd_first: false,
         }
     }
 

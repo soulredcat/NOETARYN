@@ -206,6 +206,7 @@ mod tests {
             reasoning_test_per_family: 20,
             reasoning_ood_per_family: 10,
             agreement_pairs_per_condition: 10,
+            add_answer_lsd_first: false,
         };
         let corpus = Corpus::generate(&config, &SplitSeeds { train: 1, valid: 2, test: 3 });
         let dir = tempfile::tempdir().unwrap();
