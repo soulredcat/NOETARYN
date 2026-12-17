@@ -200,6 +200,7 @@ pub const DEFAULT_SYNTH: SynthConfig = SynthConfig {
     reasoning_ood_per_family: 500,
     agreement_pairs_per_condition: 1_000,
     add_answer_lsd_first: false,
+    chain_answer_trace: false,
 };
 
 /// Pre-registered model shape (docs/G1.md).

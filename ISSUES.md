@@ -2,7 +2,7 @@
 
 - Need owner-approved hardware, dataset rights, software dependencies, budget and independent evaluator for G1.
 - Need neural baselines trained from scratch and diverse independent evaluation tasks.
-- Need independent evaluator isolation, real authenticated receipts and release process before actual capability qualification.
+- The independent evaluator (docs/EVALUATOR.md) separates exam custody and signing from the researcher by operating-system account on one machine. Separate hardware or a separate operator, and a release process, are still needed before actual capability qualification.
 - Need measured storage and runtime requirements, and license decision for public artifacts.
 - No internet retrieval, general-language model, autonomous tool execution, production deployment or AGI in this bootstrap.
 
@@ -16,7 +16,7 @@ Open after G0-D:
 - Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
 
 Open after G1 (EXPERIMENTS.md E002):
-- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open. G1b changed three things at once; an ablation is needed to attribute the gain.
+- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/R1.md) tests lookup traces for chains. G1b changed three things at once; an ablation is needed to attribute the gain.
 - The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
 - Validation and exam scoring still run on the CPU. A batched GPU scorer replaces them once it agrees with the CPU scorer (docs/ACCELERATION.md, next steps).
-- Independent evaluator, evaluator database role and exam custody are still needed for G2.
+- The independent evaluator is implemented but not yet installed (`sudo tools/evaluator_install.sh`, owner). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.

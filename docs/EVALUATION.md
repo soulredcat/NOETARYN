@@ -16,4 +16,4 @@ Acceptance: all unit tests pass; smoke candidate is exact on all open evaluation
 
 ## Artifact receipt (version 1)
 `experiment_id`, `source_revision`, `candidate_sha256`, `dataset_manifest_sha256`, `config_sha256`, `seed`, `environment`, `budget`, `metrics`, `failures`, `limitations`, `evaluator_id`, `evaluation_protocol_version`, `decision`, `review_reference`.
-The receipt is a specification, not an implemented signature system. Production review must authenticate the evaluator independently; candidate-generated receipts are not trusted. No automated promotion in current scope.
+The independent evaluator (docs/EVALUATOR.md) implements receipts as statements signed with an OpenSSH Ed25519 key held in its own operating-system account; anyone can verify them with `ssh-keygen`. Candidate-generated receipts are not trusted. No automated promotion in current scope.

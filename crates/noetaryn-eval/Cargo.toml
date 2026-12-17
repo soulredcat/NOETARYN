@@ -1,0 +1,25 @@
+[package]
+name = "noetaryn-eval"
+description = "Independent evaluator: custody of hidden exams under a separate OS account, exposure exclusion, signed receipts and decisions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "noetaryn-evaluator"
+path = "src/main.rs"
+
+[dependencies]
+noetaryn-store.workspace = true
+noetaryn-learn.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+libc.workspace = true
+tempfile.workspace = true
+getrandom.workspace = true
+
+[lints]
+workspace = true

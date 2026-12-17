@@ -117,6 +117,58 @@ pub fn reasoning<S: Scorer>(scorer: &S, examples: &[Example], threads: usize) ->
     tally_examples(examples, &correct)
 }
 
+/// Digit order of addition answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DigitOrder {
+    MostSignificantFirst,
+    LeastSignificantFirst,
+}
+
+/// How a candidate writes reasoning answers. An evaluation protocol fixes
+/// it per candidate role before any scoring; the evaluator maps outputs to
+/// canonical answers (addition most-significant digit first, chain value
+/// alone) and compares exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerInterface {
+    pub add_answer_order: DigitOrder,
+    /// When set, a trace may precede the answer, which is then the text
+    /// after the last occurrence of this character.
+    pub answer_after: Option<char>,
+}
+
+impl AnswerInterface {
+    pub fn canonical(&self, family: Family, output: &str) -> String {
+        let answer = match self.answer_after {
+            Some(c) => output.rsplit(c).next().unwrap_or(output),
+            None => output,
+        };
+        if family == Family::Add && self.add_answer_order == DigitOrder::LeastSignificantFirst {
+            answer.chars().rev().collect()
+        } else {
+            answer.to_owned()
+        }
+    }
+}
+
+/// Exact-match accuracy of greedy answers mapped through `interface`, per
+/// family and overall. `examples` carry canonical answers.
+pub fn reasoning_canonical<S: Scorer>(
+    scorer: &S,
+    examples: &[Example],
+    interface: &AnswerInterface,
+    max_answer_tokens: usize,
+    threads: usize,
+) -> BTreeMap<String, Proportion> {
+    let correct = par_map(examples, threads, || scorer.state(), |st, e| {
+        let mut prompt = vec![BOS];
+        prompt.extend(encode(&e.prompt));
+        interface.canonical(e.family, &decode(&scorer.greedy(st, &prompt, max_answer_tokens))) == e.answer
+    });
+    tally_examples(examples, &correct)
+}
+
 fn tally_examples(examples: &[Example], correct: &[bool]) -> BTreeMap<String, Proportion> {
     let mut tally: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for (e, &ok) in examples.iter().zip(correct) {
@@ -198,6 +250,18 @@ mod tests {
         // Untrained model: close to uniform, about log2(257) bits per byte.
         let m = language(&scorer, &["The cat sleeps.".to_owned()], 2);
         assert!((m.bits_per_byte - 257f64.log2()).abs() < 0.2, "{}", m.bits_per_byte);
+    }
+
+    #[test]
+    fn interface_maps_outputs_to_canonical_answers() {
+        let plain = AnswerInterface { add_answer_order: DigitOrder::MostSignificantFirst, answer_after: None };
+        let lsd_trace = AnswerInterface { add_answer_order: DigitOrder::LeastSignificantFirst, answer_after: Some(',') };
+        assert_eq!(plain.canonical(Family::Add, "136"), "136");
+        assert_eq!(lsd_trace.canonical(Family::Add, "631"), "136");
+        assert_eq!(lsd_trace.canonical(Family::Chain, "c,a,7"), "7");
+        assert_eq!(lsd_trace.canonical(Family::Chain, "7"), "7");
+        assert_eq!(lsd_trace.canonical(Family::Reverse, "cba"), "cba");
+        assert_eq!(plain.canonical(Family::Chain, "c,a,7"), "c,a,7");
     }
 
     #[test]

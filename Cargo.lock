@@ -447,6 +447,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "noetaryn-eval"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "getrandom",
+ "libc",
+ "noetaryn-learn",
+ "noetaryn-store",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "noetaryn-learn"
 version = "0.2.0"
 dependencies = [

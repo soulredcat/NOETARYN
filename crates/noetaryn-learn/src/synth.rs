@@ -13,7 +13,7 @@
 //! Seeds for every split are private (ADR-017): publishing this generator
 //! does not publish the data.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -303,6 +303,19 @@ impl Family {
             Self::Chain => "chain",
         }
     }
+
+    /// Prompt prefix of the family.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::Reverse => "rev:",
+            Self::Add => "add:",
+            Self::Chain => "chain:",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|f| f.name() == name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,11 +338,49 @@ pub enum Band {
     OutOfDistribution,
 }
 
-fn reverse(rng: &mut Rng, band: Band) -> Example {
-    let len = match band {
-        Band::InDistribution => rng.range(3, 8),
-        Band::OutOfDistribution => rng.range(9, 10),
-    };
+impl Band {
+    /// The ranges of the G1 bands.
+    pub const fn difficulty(self) -> Difficulty {
+        match self {
+            Self::InDistribution => Difficulty { reverse_length: [3, 8], add_digits: [1, 3], chain_hops: [1, 3] },
+            Self::OutOfDistribution => Difficulty { reverse_length: [9, 10], add_digits: [4, 4], chain_hops: [4, 4] },
+        }
+    }
+}
+
+/// Inclusive difficulty ranges per family: string length for `reverse`,
+/// operand digits for `add`, hops for `chain`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Difficulty {
+    pub reverse_length: [u64; 2],
+    pub add_digits: [u64; 2],
+    pub chain_hops: [u64; 2],
+}
+
+/// Largest supported values: reversal and addition answers must fit the
+/// answer budget of an exam, and a chain needs `hops + 3` distinct letters.
+pub const MAX_REVERSE_LENGTH: u64 = 64;
+pub const MAX_ADD_DIGITS: u64 = 18;
+pub const MAX_CHAIN_HOPS: u64 = 23;
+
+impl Difficulty {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, [lo, hi], min, max) in [
+            ("reverse_length", self.reverse_length, 1, MAX_REVERSE_LENGTH),
+            ("add_digits", self.add_digits, 1, MAX_ADD_DIGITS),
+            ("chain_hops", self.chain_hops, 1, MAX_CHAIN_HOPS),
+        ] {
+            if lo < min || hi > max || lo > hi {
+                return Err(format!("{name} [{lo}, {hi}] must satisfy {min} <= lo <= hi <= {max}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn reverse(rng: &mut Rng, d: &Difficulty) -> Example {
+    let len = rng.range(d.reverse_length[0], d.reverse_length[1]);
     let s: String = (0..len).map(|_| (b'a' + rng.below(26) as u8) as char).collect();
     Example { family: Family::Reverse, prompt: format!("rev:{s}="), answer: s.chars().rev().collect() }
 }
@@ -342,11 +393,8 @@ fn number_with_digits(rng: &mut Rng, digits: u32) -> u64 {
     }
 }
 
-fn add(rng: &mut Rng, band: Band) -> Example {
-    let (lo, hi) = match band {
-        Band::InDistribution => (1, 3),
-        Band::OutOfDistribution => (4, 4),
-    };
+fn add(rng: &mut Rng, d: &Difficulty) -> Example {
+    let [lo, hi] = d.add_digits;
     let da = rng.range(lo, hi) as u32;
     let a = number_with_digits(rng, da);
     let db = rng.range(lo, hi) as u32;
@@ -354,11 +402,10 @@ fn add(rng: &mut Rng, band: Band) -> Example {
     Example { family: Family::Add, prompt: format!("add:{a}+{b}="), answer: (a + b).to_string() }
 }
 
-fn chain(rng: &mut Rng, band: Band) -> Example {
-    let hops = match band {
-        Band::InDistribution => rng.range(1, 3) as usize,
-        Band::OutOfDistribution => 4,
-    };
+fn chain(rng: &mut Rng, d: &Difficulty) -> Example {
+    // A fixed hop count draws nothing, as in the G1 generator.
+    let [lo, hi] = d.chain_hops;
+    let hops = if lo == hi { lo as usize } else { rng.range(lo, hi) as usize };
     let mut letters: Vec<char> = ('a'..='z').collect();
     rng.shuffle(&mut letters);
     let value = rng.below(10);
@@ -385,15 +432,92 @@ fn configured_example(rng: &mut Rng, family: Family, band: Band, config: &SynthC
     if family == Family::Add && config.add_answer_lsd_first {
         ex.answer = ex.answer.chars().rev().collect();
     }
+    if family == Family::Chain && config.chain_answer_trace {
+        ex.answer = chain_trace(&ex.prompt).expect("generated chains are well formed");
+    }
     ex
 }
 
 pub fn example(rng: &mut Rng, family: Family, band: Band) -> Example {
+    example_at(rng, family, &band.difficulty())
+}
+
+/// An example with canonical answer (addition most-significant digit first,
+/// chain answer the value alone) drawn from explicit difficulty ranges.
+pub fn example_at(rng: &mut Rng, family: Family, d: &Difficulty) -> Example {
     match family {
-        Family::Reverse => reverse(rng, band),
-        Family::Add => add(rng, band),
-        Family::Chain => chain(rng, band),
+        Family::Reverse => reverse(rng, d),
+        Family::Add => add(rng, d),
+        Family::Chain => chain(rng, d),
     }
+}
+
+/// Family of a reasoning prompt, by its prefix.
+pub fn family_of(prompt: &str) -> Option<Family> {
+    Family::ALL.into_iter().find(|f| prompt.starts_with(f.prefix()))
+}
+
+/// Key under which two items count as the same problem, so an exam never
+/// contains a training problem in another surface form:
+/// * `add`: the unordered operand pair (a+b and b+a are one problem);
+/// * `chain`: the set of statements and the queried variable (statement
+///   order does not change the problem);
+/// * `reverse`: the string.
+///
+/// Returns `None` for text that is not a well-formed reasoning prompt.
+pub fn semantic_key(prompt: &str) -> Option<String> {
+    let family = family_of(prompt)?;
+    let body = prompt.strip_prefix(family.prefix())?.strip_suffix('=')?;
+    match family {
+        Family::Reverse => (!body.is_empty() && body.bytes().all(|b| b.is_ascii_lowercase())).then(|| format!("reverse:{body}")),
+        Family::Add => {
+            let (a, b) = body.split_once('+')?;
+            let parse = |t: &str| (!t.is_empty() && t.bytes().all(|c| c.is_ascii_digit())).then(|| t.parse::<u64>().ok()).flatten();
+            let (a, b) = (parse(a)?, parse(b)?);
+            Some(format!("add:{}+{}", a.min(b), a.max(b)))
+        }
+        Family::Chain => {
+            let (statements, query) = body.split_once(";?")?;
+            let mut list: Vec<&str> = statements.split(';').collect();
+            if query.is_empty() || list.iter().any(|s| s.is_empty()) {
+                return None;
+            }
+            list.sort_unstable();
+            Some(format!("chain:{}?{query}", list.join(";")))
+        }
+    }
+}
+
+/// The lookup path of a chain prompt as a trace answer: every variable
+/// passed from the query to the value, then the value, comma-separated
+/// (`chain:c=a;a=7;b=c;?b=` gives `c,a,7`). The final answer is the text
+/// after the last comma.
+pub fn chain_trace(prompt: &str) -> Option<String> {
+    let body = prompt.strip_prefix(Family::Chain.prefix())?.strip_suffix('=')?;
+    let (statements, query) = body.split_once(";?")?;
+    let mut binding: HashMap<&str, &str> = HashMap::new();
+    for s in statements.split(';') {
+        let (var, value) = s.split_once('=')?;
+        binding.insert(var, value);
+    }
+    let mut trace = Vec::new();
+    let mut current = query;
+    while let Some(&next) = binding.get(current) {
+        trace.push(next);
+        if next.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(trace.join(","));
+        }
+        if trace.len() > binding.len() {
+            return None;
+        }
+        current = next;
+    }
+    None
+}
+
+/// A grammatical sentence and its number-flipped twin for `condition`.
+pub fn agreement_pair(rng: &mut Rng, condition: AgreementCondition) -> (String, String) {
+    Grammar { rng }.agreement_pair(condition)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,7 +527,14 @@ pub struct AgreementPair {
     pub ungrammatical: String,
 }
 
-/// Sizes of every split. Seeds are separate and private.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// Sizes of every split. Seeds are separate and private. Format options
+/// added after G1 are omitted from records when off, so earlier records
+/// regenerate byte for byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SynthConfig {
     pub english_train_bytes: u64,
@@ -415,8 +546,12 @@ pub struct SynthConfig {
     pub agreement_pairs_per_condition: usize,
     /// Write addition answers least-significant digit first, so carries are
     /// produced in generation order (absent in G1 records: false).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub add_answer_lsd_first: bool,
+    /// Write chain answers as their lookup trace ([`chain_trace`]) instead
+    /// of the value alone (absent in G1 and G1b records: false).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub chain_answer_trace: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -617,6 +752,7 @@ mod tests {
             reasoning_ood_per_family: 100,
             agreement_pairs_per_condition: 100,
             add_answer_lsd_first: false,
+            chain_answer_trace: false,
         }
     }
 
@@ -697,5 +833,55 @@ mod tests {
         }
         let changed = corpus.reasoning_train.iter().zip(&control).filter(|(x, y)| x.answer != y.answer).count();
         assert!(changed > corpus.reasoning_train.len() / 2);
+    }
+
+    #[test]
+    fn semantic_keys_identify_surface_variants() {
+        assert_eq!(semantic_key("add:73+63="), semantic_key("add:63+73="));
+        assert_eq!(semantic_key("add:73+63=").as_deref(), Some("add:63+73"));
+        assert_ne!(semantic_key("add:73+63="), semantic_key("add:73+64="));
+        assert_eq!(semantic_key("chain:a=7;b=a;?b="), semantic_key("chain:b=a;a=7;?b="));
+        assert_ne!(semantic_key("chain:a=7;b=a;?b="), semantic_key("chain:a=7;b=a;?a="));
+        assert_eq!(semantic_key("rev:abc=").as_deref(), Some("reverse:abc"));
+        for bad in ["add:7+=", "add:7+8", "rev:aB=", "chain:a=7", "chain:;?a=", "hello"] {
+            assert_eq!(semantic_key(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn chain_traces_follow_the_lookup_path() {
+        assert_eq!(chain_trace("chain:c=a;a=7;x=4;b=c;y=x;?b=").as_deref(), Some("c,a,7"));
+        assert_eq!(chain_trace("chain:a=3;?a=").as_deref(), Some("3"));
+        assert_eq!(chain_trace("chain:a=b;b=a;?a="), None, "cycle");
+        assert_eq!(chain_trace("chain:a=b;?a="), None, "unbound");
+        let mut rng = Rng::new(5);
+        for hops in 1..=MAX_CHAIN_HOPS {
+            let d = Difficulty { reverse_length: [3, 3], add_digits: [1, 1], chain_hops: [hops, hops] };
+            let e = example_at(&mut rng, Family::Chain, &d);
+            let trace = chain_trace(&e.prompt).unwrap();
+            assert_eq!(trace.rsplit(',').next(), Some(e.answer.as_str()));
+            assert_eq!(trace.split(',').count() as u64, hops + 1);
+            assert!(semantic_key(&e.prompt).is_some());
+        }
+    }
+
+    #[test]
+    fn difficulty_ranges_are_checked_and_respected() {
+        assert!(Band::InDistribution.difficulty().validate().is_ok());
+        assert!(Band::OutOfDistribution.difficulty().validate().is_ok());
+        let bad = Difficulty { reverse_length: [5, 4], add_digits: [1, 2], chain_hops: [1, 2] };
+        assert!(bad.validate().is_err());
+        let too_long = Difficulty { reverse_length: [3, 4], add_digits: [1, MAX_ADD_DIGITS + 1], chain_hops: [1, 2] };
+        assert!(too_long.validate().is_err());
+        let d = Difficulty { reverse_length: [11, 12], add_digits: [5, 6], chain_hops: [5, 6] };
+        let mut rng = Rng::new(9);
+        for _ in 0..200 {
+            let r = example_at(&mut rng, Family::Reverse, &d);
+            assert!((11..=12).contains(&r.answer.len()));
+            let a = example_at(&mut rng, Family::Add, &d);
+            let (x, y) = a.prompt[4..a.prompt.len() - 1].split_once('+').unwrap();
+            assert!((5..=6).contains(&x.len()) && (5..=6).contains(&y.len()));
+            assert_eq!(a.answer, (x.parse::<u64>().unwrap() + y.parse::<u64>().unwrap()).to_string());
+        }
     }
 }

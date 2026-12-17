@@ -5,6 +5,7 @@ members = [
     "crates/noetaryn-catalog",
     "crates/noetaryn-cli",
     "crates/noetaryn-learn",
+    "crates/noetaryn-eval",
 ]
 
 [workspace.package]
@@ -20,6 +21,7 @@ publish = false
 [workspace.dependencies]
 noetaryn-store = { path = "crates/noetaryn-store" }
 noetaryn-catalog = { path = "crates/noetaryn-catalog" }
+noetaryn-learn = { path = "crates/noetaryn-learn" }
 sha2 = "0.11"
 libc = "0.2.191"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -29,6 +31,8 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "ti
 tokio-postgres = "0.7.18"
 clap = { version = "4.6", features = ["derive"] }
 tempfile = "3.27"
+# Operating-system randomness for evaluator exam seeds.
+getrandom = "0.4.4"
 # CUDA driver, NVRTC and cuBLAS bindings; libraries are loaded at run time.
 cudarc = { version = "0.19.10", default-features = false, features = ["std", "driver", "nvrtc", "cublas", "dynamic-loading", "cuda-13010"] }
 

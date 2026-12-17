@@ -10,11 +10,12 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 |---|---|---|---|
 | clap | 4.6.9 | MIT OR Apache-2.0 | command-line parsing |
 | cudarc | 0.19.10 | MIT OR Apache-2.0 | CUDA driver, NVRTC and cuBLAS bindings (libraries loaded at run time) |
-| libc | 0.2.191 | MIT OR Apache-2.0 | renameat2, flock, posix_fadvise, getrusage |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 | operating-system randomness for the evaluator's exam seeds |
+| libc | 0.2.191 | MIT OR Apache-2.0 | renameat2, flock, posix_fadvise, getrusage, umask, geteuid |
 | serde | 1.0.230 | MIT OR Apache-2.0 | serialization framework |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON parsing and output |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 | SHA-256 (RustCrypto; SHA-NI detected at runtime) |
-| tempfile | 3.27.0 | MIT OR Apache-2.0 | scratch directories (tests, benchmark, ephemeral clusters) |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | scratch directories (tests, benchmark, ephemeral clusters); signature files for OpenSSH verification |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | error types |
 | tokio | 1.54.1 | MIT | async runtime for the catalog client |
 | tokio-postgres | 0.7.18 | MIT OR Apache-2.0 | PostgreSQL wire protocol client |
@@ -116,5 +117,6 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 ## Non-Rust runtime dependencies
 
 - PostgreSQL 18 server and client tools (`pg_dump`, `pg_restore`; `initdb`, `pg_ctl`, `createdb` for ephemeral test clusters), from the operating system packages (PostgreSQL License). Located via `$NOETARYN_PG_BINDIR` or `pg_config --bindir`.
+- OpenSSH `ssh-keygen` (`/usr/bin/ssh-keygen`, BSD-style license) for the independent evaluator's Ed25519 signatures (docs/EVALUATOR.md); `sudo` for running the evaluator as its own account.
 - Linux kernel interfaces: `renameat2(RENAME_NOREPLACE)` (fallback: link + unlink), `flock`, `posix_fadvise`, `/proc/self/io`, `/proc/self/clear_refs`.
 - No containers, no network services other than the local PostgreSQL server.
