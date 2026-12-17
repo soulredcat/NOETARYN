@@ -26,5 +26,12 @@ jobs:
         run: cargo clippy --offline --locked --workspace --all-targets --all-features
       - name: Tests
         run: |
-          cargo test --offline --locked --release --workspace
+          # Failing tests and their panic messages become annotations, which
+          # the checks summary shows to every reader of the repository.
+          if ! cargo test --offline --locked --release --workspace --no-fail-fast > test.log 2>&1; then
+            cat test.log
+            grep -A3 -E "panicked at|^test .* FAILED$" test.log | grep -v "^--$" | head -40 | paste -sd '|' | fold -w 900 | head -8 | while IFS= read -r chunk; do echo "::error title=cargo test::$chunk"; done
+            exit 1
+          fi
+          cat test.log
           python3 -m unittest discover -s tests -v
