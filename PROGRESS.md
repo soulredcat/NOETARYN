@@ -2,7 +2,9 @@
 
 - G0: reference harness included. `python3 -m unittest discover -s tests -v` passes (11 tests, 2026-12-17).
 - G0-D (durable infrastructure): implemented and measured; see below and EXPERIMENTS.md E001 (storage benchmark, 2026-12-17).
-- G1–G6: G1 preparation started under the owner's 2026-12-17 instruction to continue building the AI (synthetic, locally generated data only; no pretrained weights; no network). G2 and later need independent evaluation and are not started.
+- G1 (from-scratch baselines): protocol g1-prereg-1 completed on the GPU backend (EXPERIMENTS.md E002, 2026-12-17). H1 (language) and H2 (agreement) are accepted; H3 (IID reasoning) is rejected because multi-digit addition was not learned. The evaluation is candidate-side.
+- Training runs on a deterministic CUDA backend validated against a CPU reference (docs/ACCELERATION.md); the CPU trainer was removed under ADR-022.
+- G2–G6: not started. G2 needs an independent evaluator.
 - No pretrained model, AGI, or independent capability qualification exists.
 
 ## G0-D evidence (2026-12-17)

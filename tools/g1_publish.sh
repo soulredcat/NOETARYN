@@ -34,14 +34,15 @@ tok_sha=$(field tokenizer_sha256 < "$g1/train/dataset.json")
 dataset=$(build --kind dataset --attr protocol=g1-prereg-1 --attr language=en --attr generator=noetaryn-synth/1 \
   $(entries "$g1/train" dataset.json english-valid.txt reasoning-train.jsonl | sed 's/^/train\//') \
   $(entries "$exam" exam.json english-test.txt agreement.jsonl reasoning-test.jsonl reasoning-ood.jsonl | sed 's/^/exam\//'))
-publish "$dataset"
 for f in "$g1/train/dataset.json" "$g1/train/english-valid.txt" "$g1/train/reasoning-train.jsonl" \
          "$exam/exam.json" "$exam/english-test.txt" "$exam/agreement.jsonl" "$exam/reasoning-test.jsonl" "$exam/reasoning-ood.jsonl"; do
   obj=$(sha256sum "$f" | cut -d' ' -f1)
-  "$store" catalog provenance --object "$obj" --source "noetaryn-synth/1:g1" --status approved \
+  "$store" catalog register --cas "$cas" "$obj" > /dev/null
+  "$store" catalog provenance --object "$obj" --source "noetaryn-synth/1:g1" --status approved --unless-recorded \
     --evidence "generated locally by noetaryn-synth/1 from private seeds; contains no third-party content" \
     --transform "noetaryn-synth/1" > /dev/null
 done
+publish "$dataset"
 # shellcheck disable=SC2046
 tokens=$(build --kind tokens --parent "$dataset" --attr tokenizer=bytes-v1 --attr tokenizer_sha256="$tok_sha" \
   $(entries "$g1/train" train.ntks control-train.ntks))

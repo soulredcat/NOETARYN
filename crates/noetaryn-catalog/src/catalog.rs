@@ -488,6 +488,18 @@ impl Catalog {
         Ok(bytes)
     }
 
+    /// The first provenance record of `object` from `source_id`, if any.
+    pub async fn provenance_id(&mut self, object: &Digest, source_id: &str) -> Result<Option<i64>, CatalogError> {
+        let row = self
+            .client
+            .query_opt(
+                "SELECT id FROM noetaryn.provenance WHERE object_sha256 = $1 AND source_id = $2 ORDER BY id LIMIT 1",
+                &[&object.to_hex(), &source_id],
+            )
+            .await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+
     pub async fn record_provenance(&mut self, rec: &ProvenanceRecord) -> Result<i64, CatalogError> {
         let row = self
             .client

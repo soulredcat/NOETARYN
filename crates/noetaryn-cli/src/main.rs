@@ -195,6 +195,10 @@ enum CatalogCmd {
         transform: String,
         #[arg(long)]
         reviewer: Option<String>,
+        /// Record nothing when the object already has provenance from this
+        /// source (makes repeated pipeline runs idempotent).
+        #[arg(long)]
+        unless_recorded: bool,
     },
     /// Append a rights decision for a provenance record.
     Decide {
@@ -530,8 +534,14 @@ async fn catalog_cmd(cmd: CatalogCmd) -> Res<u8> {
             let bytes = c.register_object(open_cas(&cas, false)?, digest).await?;
             print(&json!({ "sha256": digest, "bytes": bytes }))?;
         }
-        CatalogCmd::Provenance { pg, object, source, status, evidence, transform, reviewer } => {
+        CatalogCmd::Provenance { pg, object, source, status, evidence, transform, reviewer, unless_recorded } => {
             let mut c = Catalog::open(&pg.spec()?).await?;
+            if unless_recorded {
+                if let Some(id) = c.provenance_id(&object, &source).await? {
+                    print(&json!({ "provenance_id": id, "existing": true, "admitted": c.object_admitted(&object).await? }))?;
+                    return Ok(0);
+                }
+            }
             let id = c
                 .record_provenance(&ProvenanceRecord {
                     object,
