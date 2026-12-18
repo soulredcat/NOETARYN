@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::time::Instant;
 
-use noetaryn_learn::compute::cuda::infer::InferEngine;
+use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::corpus::dataset::{self, Exam};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::Layout;
@@ -18,9 +18,6 @@ use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::*;
-
-/// Share of device memory a candidate-side evaluation plans to use.
-const SCORING_SHARE: f64 = 0.5;
 
 pub(crate) fn run(cli: Cli) -> io::Result<()> {
     match cli.cmd {
@@ -60,7 +57,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let started = Instant::now();
             let loaded = Exam::load(&exam)?;
             // In FP32 on the device, agreeing with the CPU scorer to FP32 rounding.
-            let score = |layout: &Layout, params: &[f32]| evaluate(&mut InferEngine::new(layout, params, device, SCORING_SHARE)?, &splits(&loaded), threads);
+            let score = |layout: &Layout, params: &[f32]| evaluate(&mut InferEngine::new(layout, params, device, EVALUATION_SHARE)?, &splits(&loaded), threads);
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
                 let ck = load_checkpoint(&bytes)?;

@@ -79,6 +79,12 @@ fn bytes_per_sequence(layout: &Layout) -> usize {
     c.ctx * (28 * c.d_model + 4 * c.d_ff + 16 + 8 * c.n_layer * c.d_model)
 }
 
+/// Share of the device's memory a registered evaluation plans to use. The
+/// independent evaluator and every candidate-side check use this one plan,
+/// so both score with the same batches, and it leaves room for the other
+/// users of a shared development device.
+pub const EVALUATION_SHARE: f64 = 0.25;
+
 /// Sequences per pass that fit `share` of `device_bytes` beside `weights`
 /// bytes of weights. Follows from the model and the device alone, never from
 /// momentarily free memory.

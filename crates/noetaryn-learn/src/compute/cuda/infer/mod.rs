@@ -27,4 +27,4 @@ mod tests;
 use super::blas::{Elem, Epilogue, Gemm, Lt, Operands};
 use super::*;
 
-pub use engine::InferEngine;
+pub use engine::{InferEngine, EVALUATION_SHARE};

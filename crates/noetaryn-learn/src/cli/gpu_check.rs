@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use noetaryn_learn::compute::cpu::reference::{self, ReferenceStepper};
 use noetaryn_learn::compute::cuda::blas;
-use noetaryn_learn::compute::cuda::infer::InferEngine;
+use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::compute::cuda::mixed::{MixedEngine, MixedStepper};
 use noetaryn_learn::corpus::tokenizer::BOS;
 use noetaryn_learn::evaluation::scoring::{ModelScorer, Scorer};
@@ -19,8 +19,6 @@ use serde_json::{json, Value};
 
 use super::common::DEFAULT_MODEL;
 
-/// Share of device memory the evaluation check plans to use.
-const EVALUATION_SHARE: f64 = 0.25;
 /// Tokens generated per prompt in the greedy comparison.
 const GENERATED: usize = 24;
 

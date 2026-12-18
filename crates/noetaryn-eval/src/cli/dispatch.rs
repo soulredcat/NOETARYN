@@ -10,16 +10,13 @@ use noetaryn_eval::custody::{self, ensure_dir, invalid, write_new, State};
 use noetaryn_eval::exam::{self, Exam, ExamMetrics, Exposure, ExposureSet, ExposureSummary};
 use noetaryn_eval::protocol::{decide, Protocol, Scoring};
 use noetaryn_eval::sign::{self};
-use noetaryn_learn::compute::cuda::infer::InferEngine;
+use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::evaluation::scoring::ModelScorer;
 use noetaryn_learn::training::load_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::*;
-
-/// Share of the device's memory a CUDA-scored candidate may use.
-const DEVICE_SHARE: f64 = 0.25;
 
 pub(crate) fn run(cli: Cli) -> io::Result<()> {
     if let Cmd::Verify { allowed_signers, files } = &cli.cmd {
@@ -153,7 +150,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let metrics: ExamMetrics = match spec.scoring {
                 Scoring::Cpu => exam::score(&mut ModelScorer { layout: &loaded.layout, params }, &exam, &r.interface, spec.max_answer_tokens, threads())?,
                 Scoring::Cuda => {
-                    let mut device = InferEngine::new(&loaded.layout, params, 0, DEVICE_SHARE).map_err(io::Error::from)?;
+                    let mut device = InferEngine::new(&loaded.layout, params, 0, EVALUATION_SHARE).map_err(io::Error::from)?;
                     exam::score(&mut device, &exam, &r.interface, spec.max_answer_tokens, threads())?
                 }
             };
