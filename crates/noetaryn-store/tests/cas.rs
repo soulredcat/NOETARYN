@@ -220,9 +220,9 @@ fn unsafe_inputs_and_roots_are_rejected() {
     fs::write(&real, b"data").unwrap();
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    assert!(matches!(cas.put_file(&link), Err(CasError::UnsafePath(_))));
-    assert!(matches!(cas.put_file(dir.path()), Err(CasError::UnsafePath(_))));
-    assert_eq!(cas.put_file(&real).unwrap().digest, Digest::of(b"data"));
+    assert!(matches!(cas.put_file(&link, Encoding::Raw), Err(CasError::UnsafePath(_))));
+    assert!(matches!(cas.put_file(dir.path(), Encoding::Raw), Err(CasError::UnsafePath(_))));
+    assert_eq!(cas.put_file(&real, Encoding::Raw).unwrap().digest, Digest::of(b"data"));
 
     let other = dir.path().join("not-a-cas");
     fs::create_dir(&other).unwrap();
@@ -271,10 +271,11 @@ fn reopen_and_storage_keys() {
     let root = dir.path().join("cas");
     let d = LocalCas::init(&root, CasOptions::default()).unwrap().put_bytes(b"abc").unwrap().digest;
     let cas = LocalCas::init(&root, CasOptions::default()).unwrap(); // idempotent
-    assert_eq!(
-        cas.storage_key(&d),
-        "objects/sha256/ba/78/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    );
+    let reps = cas.representations(&d).unwrap();
+    assert_eq!(reps.len(), 1);
+    let rep = &reps[0];
+    assert_eq!((rep.encoding, rep.physical_sha256, rep.physical_bytes), (Encoding::Raw, d, 3));
+    assert_eq!(rep.storage_key, "objects/sha256/ba/78/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert_eq!(cas.read_small(&d, 3).unwrap(), b"abc");
     assert!(matches!(cas.read_small(&d, 2), Err(CasError::TooLarge { .. })));
     assert!(matches!(cas.open(&Digest::of(b"missing")), Err(CasError::NotFound(_))));

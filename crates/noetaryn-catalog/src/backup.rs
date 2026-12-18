@@ -29,7 +29,7 @@ use noetaryn_store::{CasOptions, Digest, LocalCas, ObjectStore};
 use serde::{Deserialize, Serialize};
 use tokio_postgres::IsolationLevel;
 
-use crate::catalog::{stream_cataloged_objects, Catalog};
+use crate::catalog::{stream_cataloged_objects, Catalog, CatalogedObject};
 use crate::database::connection::ConnectionSpec;
 use crate::error::CatalogError;
 use crate::database::migrations::LATEST_VERSION;
@@ -69,16 +69,16 @@ fn bulk_options() -> CasOptions {
     CasOptions { drop_cache: true, ..CasOptions::default() }
 }
 
-/// Copies one object with verification on both ends: the source reader fails
-/// at EOF on a digest mismatch and the destination recomputes the digest.
-fn copy_object(source: &dyn ObjectStore, dest: &dyn ObjectStore, digest: Digest, bytes: u64) -> Result<(), CatalogError> {
-    let mut reader = source.open(&digest).map_err(|e| match e {
-        noetaryn_store::CasError::NotFound(d) => CatalogError::MissingObject(d),
-        other => other.into(),
-    })?;
-    let receipt = dest.put(&mut reader)?;
-    if receipt.digest != digest || receipt.bytes != bytes {
-        return Err(fail(format!("copy of {digest} produced {} ({} bytes)", receipt.digest, receipt.bytes)));
+/// Transfers every cataloged representation without re-encoding. The
+/// destination checks the physical identity recorded in the snapshot and the
+/// logical identity of the object.
+fn copy_object(source: &dyn ObjectStore, dest: &dyn ObjectStore, object: &CatalogedObject) -> Result<(), CatalogError> {
+    if object.copies.is_empty() {
+        return Err(CatalogError::RepresentationConflict(object.digest));
+    }
+    for rep in &object.copies {
+        let mut reader = source.open_physical(&object.digest, rep.encoding)?;
+        dest.put_physical(&mut reader, &object.digest, object.bytes, rep)?;
     }
     Ok(())
 }
@@ -91,11 +91,11 @@ async fn copy_cataloged_objects(
 ) -> Result<(u64, u64), CatalogError> {
     let totals = Arc::new(Mutex::new((0u64, 0u64)));
     let sink = Arc::clone(&totals);
-    stream_cataloged_objects(tx, jobs, move |(digest, bytes)| {
-        copy_object(source.as_ref(), dest.as_ref(), digest, bytes)?;
+    stream_cataloged_objects(tx, jobs, move |object| {
+        copy_object(source.as_ref(), dest.as_ref(), &object)?;
         let mut t = sink.lock().unwrap_or_else(|e| e.into_inner());
         t.0 += 1;
-        t.1 += bytes;
+        t.1 += object.bytes;
         Ok(())
     })
     .await?;

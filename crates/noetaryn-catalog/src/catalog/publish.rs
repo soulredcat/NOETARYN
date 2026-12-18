@@ -13,6 +13,8 @@ use noetaryn_store::{
 use crate::error::{bad_row, CatalogError};
 
 use super::*;
+use super::representations;
+use super::integrity::verify_objects;
 
 impl Catalog {
     /// Loads a manifest stored in `cas` by digest and publishes it.
@@ -114,12 +116,15 @@ impl Catalog {
         let refs: Vec<(Digest, u64)> = sizes.iter().map(|(d, b)| (*d, *b)).collect();
         let manifest_bytes = encoded.bytes.clone();
         let store = Arc::clone(&cas);
-        tokio::task::spawn_blocking(move || -> Result<(), CatalogError> {
+        let reps = tokio::task::spawn_blocking(move || -> Result<_, CatalogError> {
             let r = store.put_bytes(&manifest_bytes)?;
             if r.digest != digest {
                 return Err(CatalogError::Manifest(noetaryn_store::ManifestError::DigestMismatch { expected: digest, actual: r.digest }));
             }
-            verify_objects(store.as_ref(), &refs, verification, jobs)
+            verify_objects(store.as_ref(), &refs, verification, jobs)?;
+            let mut digests: Vec<Digest> = refs.iter().map(|(d, _)| *d).collect();
+            digests.push(digest);
+            representations::representations(store.as_ref(), &digests, jobs)
         })
         .await??;
 
@@ -169,7 +174,6 @@ impl Catalog {
         // concurrent publications with overlapping objects cannot deadlock.
         let shas: Vec<String> = sizes.keys().map(Digest::to_hex).collect();
         let bytes: Vec<i64> = sizes.values().map(|b| to_i64(*b)).collect::<Result<_, _>>()?;
-        let keys: Vec<String> = sizes.keys().map(|d| cas.storage_key(d)).collect();
         tx.execute(
             "INSERT INTO noetaryn.object (sha256, logical_bytes)
              SELECT * FROM unnest($1::text[], $2::bigint[]) ON CONFLICT (sha256) DO NOTHING",
@@ -191,14 +195,7 @@ impl Catalog {
                 actual: row.get::<_, i64>(2) as u64,
             });
         }
-        tx.execute(
-            "INSERT INTO noetaryn.representation
-               (logical_sha256, physical_sha256, encoding, physical_bytes, storage_key, format_version)
-             SELECT s, s, 'raw', b, k, 1 FROM unnest($1::text[], $2::bigint[], $3::text[]) AS i(s, b, k)
-             ON CONFLICT DO NOTHING",
-            &[&shas, &bytes, &keys],
-        )
-        .await?;
+        representations::record(&tx, reps).await?;
 
         let digest_hex = digest.to_hex();
         let format_version = manifest.format_version as i32;

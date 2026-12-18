@@ -6,6 +6,7 @@
 
 mod integrity;
 mod publish;
+mod representations;
 mod rights;
 mod session;
 mod types;
@@ -15,6 +16,7 @@ use tokio_postgres::Client;
 use crate::database::connection::ConnectionSpec;
 
 pub(crate) use integrity::*;
+pub(crate) use representations::CatalogedObject;
 pub use types::*;
 
 /// Rows fetched per cursor round trip when streaming the object table.

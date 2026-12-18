@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Enumerating stored objects and the parallel consistency check (fsck).
+//! Enumerating stored copies and the parallel consistency check (fsck).
 
 use std::fs::{self};
 use std::sync::Mutex;
@@ -11,10 +11,26 @@ use crate::platform::parallel;
 use super::*;
 
 impl LocalCas {
-    /// Walks the object tree in directory order with O(1) memory per entry.
+    /// Walks the raw tree, then the Zstandard tree, in directory order with
+    /// O(1) memory per entry.
     pub fn scan(&self, mut visit: impl FnMut(ScanEntry) -> Result<(), CasError>) -> Result<(), CasError> {
+        for encoding in [Encoding::Raw, Encoding::Zstd] {
+            self.scan_tree(encoding, &mut visit)?;
+        }
+        Ok(())
+    }
+
+    fn scan_tree(&self, encoding: Encoding, visit: &mut impl FnMut(ScanEntry) -> Result<(), CasError>) -> Result<(), CasError> {
         let is_hex2 = |n: &str| n.len() == 2 && n.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
-        let mut l1s: Vec<_> = fs::read_dir(&self.objects).ctx("list", &self.objects)?.collect::<Result<_, _>>().ctx("list", &self.objects)?;
+        let tree = self.tree(encoding);
+        let entries = match fs::read_dir(tree) {
+            Ok(entries) => entries,
+            // Stores created before the Zstandard tree gain it on their first
+            // compressed put.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && encoding == Encoding::Zstd => return Ok(()),
+            Err(e) => return Err(e).ctx("list", tree),
+        };
+        let mut l1s: Vec<_> = entries.collect::<Result<_, _>>().ctx("list", tree)?;
         l1s.sort_by_key(|e| e.file_name());
         for l1 in l1s {
             let (p1, n1) = (l1.path(), l1.file_name().to_string_lossy().into_owned());
@@ -38,7 +54,7 @@ impl LocalCas {
                     match Digest::parse_hex(&name) {
                         Ok(d) if meta.file_type().is_file() && name[0..2] == n1 && name[2..4] == n2 => {
                             let modified = meta.modified().unwrap_or(UNIX_EPOCH);
-                            visit(ScanEntry::Object { digest: d, bytes: meta.len(), modified })?;
+                            visit(ScanEntry::Object { digest: d, encoding, bytes: meta.len(), modified })?;
                         }
                         _ => visit(ScanEntry::Stray(path))?,
                     }
@@ -48,8 +64,8 @@ impl LocalCas {
         Ok(())
     }
 
-    /// Verifies every object with `jobs` parallel workers. Corrupt objects are
-    /// quarantined; strays are reported, never deleted.
+    /// Verifies every stored copy with `jobs` parallel workers. Corrupt
+    /// copies are quarantined; strays are reported, never deleted.
     pub fn fsck(&self, jobs: usize) -> Result<FsckReport, CasError> {
         fn lock(r: &Mutex<FsckReport>) -> std::sync::MutexGuard<'_, FsckReport> {
             r.lock().unwrap_or_else(|e| e.into_inner())
@@ -60,16 +76,16 @@ impl LocalCas {
             |emit| {
                 self.scan(|entry| {
                     match entry {
-                        ScanEntry::Object { digest, .. } => {
-                            emit(digest);
+                        ScanEntry::Object { digest, encoding, .. } => {
+                            emit((digest, encoding));
                         }
                         ScanEntry::Stray(p) => lock(&report).strays.push(p),
                     }
                     Ok(())
                 })
             },
-            |digest| {
-                let outcome = self.verify(&digest)?;
+            |(digest, encoding)| {
+                let outcome = self.verify_copy(&digest, encoding)?;
                 let mut r = lock(&report);
                 match outcome {
                     VerifyOutcome::Valid { bytes } => {

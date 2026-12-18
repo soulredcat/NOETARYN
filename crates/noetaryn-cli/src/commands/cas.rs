@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use noetaryn_store::platform::parallel::run_pool;
 use noetaryn_store::{
-    CasOptions, Digest, LocalCas, ObjectRef, ObjectStore, PutOutcome, VerifyOutcome,
+    CasOptions, Digest, Encoding, LocalCas, ObjectRef, ObjectStore, PutOutcome, VerifyOutcome,
 };
 use serde_json::json;
 
@@ -32,8 +32,9 @@ pub(crate) fn cas_cmd(cmd: CasCmd) -> Res<u8> {
             LocalCas::init(&root, CasOptions::default())?;
             print(&json!({ "root": root.display().to_string(), "format_version": 1 }))?;
         }
-        CasCmd::Put { root, files, jobs, drop_cache } => {
+        CasCmd::Put { root, files, jobs, drop_cache, zstd } => {
             let cas = open_cas(&root, drop_cache)?;
+            let encoding = if zstd { Encoding::Zstd } else { Encoding::Raw };
             let out = Mutex::new(io::stdout());
             run_pool(
                 jobs.jobs,
@@ -46,7 +47,7 @@ pub(crate) fn cas_cmd(cmd: CasCmd) -> Res<u8> {
                     Ok(())
                 },
                 |path: &PathBuf| -> Res<()> {
-                    let r = cas.put_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    let r = cas.put_file(path, encoding).map_err(|e| format!("{}: {e}", path.display()))?;
                     let line = json!({
                         "path": path.display().to_string(),
                         "sha256": r.digest,
@@ -115,7 +116,7 @@ pub(crate) fn ingest_batch(cas: &LocalCas, batch: &[(String, PathBuf)], jobs: us
         },
         |i: usize| -> Res<()> {
             let path = &batch[i].1;
-            let r = cas.put_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let r = cas.put_file(path, Encoding::Raw).map_err(|e| format!("{}: {e}", path.display()))?;
             let _ = slots[i].set((r.digest, r.bytes));
             Ok(())
         },

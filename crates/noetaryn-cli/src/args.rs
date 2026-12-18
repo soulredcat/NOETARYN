@@ -63,6 +63,10 @@ pub(super) enum CasCmd {
         /// Evict written data from the page cache (bulk ingest).
         #[arg(long)]
         drop_cache: bool,
+        /// Store Zstandard copies (seekable format, compressed on every core)
+        /// instead of raw ones. Compressed copies cannot be mapped.
+        #[arg(long)]
+        zstd: bool,
     },
     /// Stream an object to stdout; exits non-zero if it fails verification.
     Cat { root: PathBuf, digest: Digest },

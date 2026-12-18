@@ -2,6 +2,7 @@
 //! Rights gating, reference verification and reconciliation.
 
 use super::*;
+use noetaryn_store::Encoding;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn dataset_publication_requires_approved_rights() {
@@ -82,4 +83,24 @@ async fn reconcile_reports_orphans_without_deleting() {
     let graced = c.reconcile(env.cas.clone(), Duration::from_secs(3600)).await.unwrap();
     assert_eq!((graced.orphans, graced.recent_unreferenced), (0, 1), "{graced:?}");
     assert_eq!(env.cas.size(&orphan.sha256).unwrap(), Some(orphan.bytes), "reconcile never deletes");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn verify_and_backup_detect_missing_cataloged_representation() {
+    let env = env_or_skip!();
+    let mut c = env.catalog().await;
+    let text = b"mixed encoding".repeat(1000);
+    let compressed = env.cas.put_encoded(&mut &text[..], Encoding::Zstd).unwrap();
+    env.cas.put_bytes(&text).unwrap();
+    let m = manifest(ManifestKind::Evaluation, vec![], vec![ObjectRef {
+        role: "document".into(), sha256: compressed.digest, bytes: compressed.bytes,
+    }]);
+    c.publish(env.store(), &m, Verification::Full, JOBS).await.unwrap();
+    assert!(c.verify_references(env.store(), Verification::Full, JOBS).await.unwrap().is_clean());
+    fs::remove_file(env.cas.copy_path(&compressed.digest, Encoding::Zstd)).unwrap();
+    assert_eq!(env.cas.read_small(&compressed.digest, compressed.bytes).unwrap(), text);
+    let report = c.verify_references(env.store(), Verification::Full, JOBS).await.unwrap();
+    assert_eq!(report.corrupt, 1);
+    assert!(!report.is_clean());
+    assert!(backup::backup(&mut c, env.store(), &env.dir.path().join("incomplete"), JOBS).await.is_err());
 }

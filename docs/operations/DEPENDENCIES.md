@@ -2,7 +2,7 @@
 
 Generated offline from `cargo metadata` over the exact versions pinned in `Cargo.lock`. Every crate was resolved from the local Cargo cache; nothing was downloaded. Regenerate after any `Cargo.lock` change. `python3 -I tools/checks/licenses.py` fails while this inventory is out of date, or when any package's license is not on the compatible list.
 
-Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
+Total third-party packages: 111. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
 
 ## Direct dependencies
 
@@ -22,7 +22,8 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | tokio-postgres | 0.7.18 | MIT OR Apache-2.0 | PostgreSQL wire protocol client |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 | streaming gzip dialogue input |
 | quick-xml | 0.41.0 | MIT | streaming XML page parsing |
-| rayon | 1.12.0 | MIT OR Apache-2.0 | ordered CPU-parallel ingestion |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | ordered CPU-parallel ingestion and compression |
+| zstd | 0.14.3 | BSD-3-Clause | Zstandard frame compression and decoding for CAS representations |
 
 ## Full closure
 
@@ -39,6 +40,7 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 |
 | byteorder | 1.5.0 | Unlicense OR MIT |
 | bytes | 1.12.2 | MIT |
+| cc | 1.14.0 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | clap | 4.6.9 | MIT OR Apache-2.0 |
@@ -61,6 +63,7 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | fallible-iterator | 0.2.0 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
@@ -73,6 +76,7 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
+| jobserver | 0.1.35 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libloading | 0.9.0 | ISC |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -90,6 +94,7 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | phf | 0.13.1 | MIT |
 | phf_shared | 0.13.1 | MIT |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | postgres-protocol | 0.6.12 | MIT OR Apache-2.0 |
 | postgres-types | 0.2.14 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
@@ -106,6 +111,7 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
+| shlex | 2.0.1 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
@@ -131,6 +137,9 @@ Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, B
 | whoami | 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT |
 | zlib-rs | 0.6.9 | Zlib |
 | zmij | 1.0.23 | MIT |
+| zstd | 0.14.3 | BSD-3-Clause |
+| zstd-safe | 8.2.0 | BSD-3-Clause |
+| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause |
 
 ## License compliance (NOETARYN is Apache-2.0; ADR-024)
 - **Compatibility.** Every package in the closure has an SPDX expression that can be met with permissive licenses compatible with Apache-2.0 distribution (Apache-2.0, MIT, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense). There is no copyleft license, and none is unknown or unverified.

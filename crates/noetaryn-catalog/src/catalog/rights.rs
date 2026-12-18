@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Object registration, provenance records and rights decisions.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use noetaryn_store::{
@@ -11,19 +12,23 @@ use noetaryn_store::{
 use crate::error::CatalogError;
 
 use super::*;
+use super::representations;
 
 impl Catalog {
     /// Verifies an object in the store and records it (needed before
     /// provenance can reference it). Idempotent.
     pub async fn register_object(&mut self, cas: Arc<dyn ObjectStore>, digest: Digest) -> Result<u64, CatalogError> {
         let store = Arc::clone(&cas);
-        let bytes = tokio::task::spawn_blocking(move || match store.verify(&digest)? {
-            VerifyOutcome::Valid { bytes } => Ok(bytes),
+        let (bytes, reps) = tokio::task::spawn_blocking(move || match store.verify(&digest)? {
+            VerifyOutcome::Valid { bytes } => Ok((bytes, store.representations(&digest)?)),
             VerifyOutcome::Missing => Err(CatalogError::MissingObject(digest)),
             VerifyOutcome::Corrupt { .. } => Err(CatalogError::CorruptObject(digest)),
         })
         .await??;
-        let (hex, b, key) = (digest.to_hex(), to_i64(bytes)?, cas.storage_key(&digest));
+        let (hex, b) = (digest.to_hex(), to_i64(bytes)?);
+        if reps.is_empty() {
+            return Err(CatalogError::MissingObject(digest));
+        }
         let tx = self.client.transaction().await?;
         tx.execute(
             "INSERT INTO noetaryn.object (sha256, logical_bytes) VALUES ($1, $2) ON CONFLICT (sha256) DO NOTHING",
@@ -34,13 +39,7 @@ impl Catalog {
         if recorded != b {
             return Err(CatalogError::SizeConflict { digest, expected: recorded as u64, actual: bytes });
         }
-        tx.execute(
-            "INSERT INTO noetaryn.representation
-               (logical_sha256, physical_sha256, encoding, physical_bytes, storage_key, format_version)
-             VALUES ($1, $1, 'raw', $2, $3, 1) ON CONFLICT DO NOTHING",
-            &[&hex, &b, &key],
-        )
-        .await?;
+        representations::record(&tx, BTreeMap::from([(digest, reps)])).await?;
         tx.commit().await?;
         Ok(bytes)
     }

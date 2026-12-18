@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
 use noetaryn_store::platform::parallel::available_jobs;
-use noetaryn_store::{Digest, EncodedManifest, LocalCas, ManifestKind, ObjectStore, SegmentedBuilder};
+use noetaryn_store::{Digest, Encoding, EncodedManifest, LocalCas, ManifestKind, ObjectStore, SegmentedBuilder};
 use serde_json::{json, Value};
 
 use crate::pipeline::{build, Pool, SHARD};
@@ -40,7 +40,7 @@ pub async fn stage(db: &mut Catalog, cas: Arc<LocalCas>, plan: &Plan) -> Result<
             if !metadata.is_file() || metadata.len() != b.bytes {
                 return Err("expected a regular source file with the declared size".into());
             }
-            let receipt = tokio::task::spawn_blocking(move || store.put_file(&path)).await??;
+            let receipt = tokio::task::spawn_blocking(move || store.put_file(&path, Encoding::Raw)).await??;
             if receipt.digest != b.sha256 || receipt.bytes != b.bytes {
                 return Err("source differs from the declared digest or size".into());
             }

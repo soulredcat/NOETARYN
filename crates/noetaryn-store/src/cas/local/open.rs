@@ -37,9 +37,13 @@ impl LocalCas {
                 }
             }
         }
-        for sub in [OBJECTS_DIR, "staging", "quarantine"] {
+        for sub in ["objects", OBJECTS_DIR, ZSTD_DIR, "staging", "quarantine"] {
             let p = root.join(sub);
-            fs::create_dir_all(&p).ctx("create", &p)?;
+            match fs::create_dir(&p) {
+                Ok(()) => {},
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => reject_symlink_root(&p)?,
+                Err(e) => return Err(e).ctx("create", &p),
+            }
         }
         match existing {
             true => {}
@@ -77,6 +81,15 @@ impl LocalCas {
             Ok(text) if text == CAS_FORMAT => {}
             _ => return Err(CasError::NotACasRoot(root.to_path_buf())),
         }
+        for sub in ["objects", OBJECTS_DIR, "staging", "quarantine"] {
+            reject_symlink_root(&root.join(sub))?;
+        }
+        let alternate = root.join(ZSTD_DIR);
+        match fs::symlink_metadata(&alternate) {
+            Ok(_) => reject_symlink_root(&alternate)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e).ctx("stat", &alternate),
+        }
         let lock_path = root.join(LOCK_FILE);
         let lock = OpenOptions::new()
             .read(true)
@@ -97,6 +110,7 @@ impl LocalCas {
         Ok(Self {
             root: root.to_path_buf(),
             objects: root.join(OBJECTS_DIR),
+            zstd: root.join(ZSTD_DIR),
             staging: root.join("staging"),
             quarantine: root.join("quarantine"),
             opts,

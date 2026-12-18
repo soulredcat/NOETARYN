@@ -14,7 +14,9 @@ The production data path uses immutable content-addressed objects plus a transac
 | Neural artifacts | Safetensors shards + manifest | tensor name, dtype, shape, shard digest; optimizer/RNG state typed and versioned separately |
 | Operational DB | PostgreSQL | migrations, role separation, WAL, consistent backup, restore drills |
 
-CAS path `objects/sha256/<first2>/<next2>/<64hex>` is a local mapping for raw encoding. For alternate encodings use representation-specific paths; logical identity never changes. Never trust arbitrary input paths or symlinks. Stage a file on the destination filesystem; stream and hash it, fsync file, atomically publish without replacement, fsync directory; validate any existing object's digest. Commit catalog references only after verified durable object publication. Filesystem and DB are not a single atomic transaction: a failed catalog transaction leaves an orphan; reconcile conservatively after a grace period, never delete referenced objects. Readers pin a committed manifest. Verify before use; corrupt objects are quarantined, not overwritten silently.
+Local CAS paths are `objects/sha256/<first2>/<next2>/<64hex>` for raw bytes and `objects/sha256-zstd/<first2>/<next2>/<64hex>` for Zstandard bytes. Both paths use the logical digest; the catalog records the physical digest and size of each stored representation. Never trust arbitrary input paths or symlinks. Stage a file on the destination filesystem; stream and hash it, fsync file, atomically publish without replacement, fsync directory; validate any existing object's digest. Commit catalog references only after verified durable object publication. Filesystem and DB are not a single atomic transaction: a failed catalog transaction leaves an orphan; reconcile conservatively after a grace period, never delete referenced objects. Readers pin a committed manifest. Verify before use; corrupt objects are quarantined, not overwritten silently.
+
+The Zstandard representation (format version 1) uses independent frames of up to 4 MiB at compression level 3, with content sizes and frame checksums. Frames are compressed in parallel and written in order, followed by the standard seekable-format table. Reads validate each frame against the table and hash the uncompressed bytes. A standard Zstandard decoder can read the same object. Raw representations are preferred for reads and are required for memory mapping. A Zstandard put deduplicates against existing verified raw bytes; a raw put can add a raw representation of compressed bytes. Stores predating compression acquire the alternate tree on first use. Backups and restores transfer each cataloged physical representation byte for byte, verifying physical and logical identities.
 
 Manifest canonical encoding must be explicitly versioned (canonical JSON for small manifests, columnar object lists for large datasets); hash exact stored bytes, do not rely on arbitrary JSON serialization. Record parent digests, rights, transformation version, tokenizer and split identities. For dedup, cluster before splitting, preserve provenance links, distinguish retrieval data from training. Record exclusions and tombstones; legal deletions may restrict reproducibility and must propagate through backups under approved policy.
 
@@ -29,7 +31,7 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 
 | Contract item | Implementation | Evidence |
 |---|---|---|
-| CAS layout, SHA-256 identity, immutability | `noetaryn_store::LocalCas` (raw encoding) | `crates/noetaryn-store/tests/cas.rs` |
+| CAS layout, SHA-256 identity, immutability | `noetaryn_store::LocalCas` (raw and Zstandard encodings) | `crates/noetaryn-store/tests/cas.rs`, `tests/zstd.rs` |
 | Stage, stream-hash, fsync, atomic no-replace publish, directory fsync | `renameat2(RENAME_NOREPLACE)`, link+unlink fallback; pipelined hash/write threads | `tests/crash.rs` (three crash windows) |
 | Symlink and path rejection | `O_NOFOLLOW`, regular-file check, strict 64-hex digests | `tests/cas.rs`, digest unit tests |
 | Corruption detection and quarantine | verifying readers, `verify`, parallel `fsck` | `tests/cas.rs`, catalog `verify_references` tests |
@@ -40,9 +42,9 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 | Migration from the prior schema | forward-only pinned migrations, advisory lock | v1→v2 upgrade test with data |
 | Append-only records, acyclic lineage, rights admission | database triggers and `object_admitted` (migration 0002) | catalog tests |
 | Conservative reconciliation | `Catalog::reconcile` reports, never deletes; grace period | reconcile test |
-| Consistent backup and restore | `pg_dump --snapshot` + verified object copy; empty-target restore | backup/restore round-trip test, real-catalog drill |
+| Consistent backup and restore | `pg_dump --snapshot` + verified physical representation copy; empty-target restore | backup/restore round-trip test, real-catalog drill |
 | Bounded RAM | streaming I/O, bounded worker queues, server-side cursors | E001 per-phase peak RSS |
 
-Not yet implemented: Zstandard representations, columnar (Parquet) object lists, token-shard and Safetensors writers, multi-host backends and cross-host replication, TLS for remote catalogs, tombstones for legal deletion. Each will extend this contract without changing object or manifest identities.
+Not yet implemented: columnar (Parquet) object lists, multi-host backends and cross-host replication, TLS for remote catalogs, tombstones for legal deletion. Token-shard and Safetensors writers were implemented in G1. Each will extend this contract without changing object or manifest identities.
 
-Operator CLI: `noetaryn-store` (`cas`, `manifest`, `catalog`, `bench`). It reads the catalog connection from `--pg`, then `$NOETARYN_PG`, then `NOETARYN_PG` in `./.env`. Exit status 3 means an integrity problem was found.
+Operator CLI: `noetaryn-store` (`cas`, `manifest`, `catalog`, `bench`). `cas put --zstd` requests compressed storage. It reads the catalog connection from `--pg`, then `$NOETARYN_PG`, then `NOETARYN_PG` in `./.env`. Exit status 3 means an integrity problem was found.

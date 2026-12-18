@@ -15,6 +15,7 @@ use tokio_postgres::IsolationLevel;
 use crate::error::CatalogError;
 
 use super::*;
+use super::representations::CatalogedObject;
 
 impl Catalog {
     /// Checks that every cataloged object exists in the store with the
@@ -35,10 +36,17 @@ impl Catalog {
             .await?;
         let report = Arc::new(Mutex::new(IntegrityReport::default()));
         let sink = Arc::clone(&report);
-        stream_cataloged_objects(&tx, jobs, move |(digest, expected)| {
+        stream_cataloged_objects(&tx, jobs, move |object| {
+            let (digest, expected) = (object.digest, object.bytes);
             let found = match verification {
                 Verification::Full => match cas.verify(&digest)? {
-                    VerifyOutcome::Valid { bytes } => Ok(bytes),
+                    VerifyOutcome::Valid { bytes } => {
+                        if object.representations_match(&cas.representations(&digest)?) {
+                            Ok(bytes)
+                        } else {
+                            Err("representation mismatch")
+                        }
+                    }
                     VerifyOutcome::Missing => Err("missing"),
                     VerifyOutcome::Corrupt { .. } => Err("corrupt"),
                 },
@@ -85,7 +93,7 @@ impl Catalog {
             };
             cas.scan(|entry| {
                 match entry {
-                    ScanEntry::Object { digest, bytes, modified } => {
+                    ScanEntry::Object { digest, bytes, modified, .. } => {
                         batch.push((digest, bytes, modified));
                         if batch.len() == FETCH_ROWS {
                             send.blocking_send(std::mem::take(&mut batch)).map_err(|_| gone())?;
@@ -165,7 +173,7 @@ pub(super) fn verify_objects(
     )
 }
 
-/// Streams `(digest, logical_bytes)` of every cataloged object, as seen by
+/// Streams every cataloged object and its representations, as seen by
 /// `tx`'s snapshot, through a server-side cursor into `jobs` blocking workers.
 /// Memory stays bounded by the fetch size, whatever the catalog size.
 pub(crate) async fn stream_cataloged_objects<W>(
@@ -174,11 +182,21 @@ pub(crate) async fn stream_cataloged_objects<W>(
     work: W,
 ) -> Result<(), CatalogError>
 where
-    W: Fn((Digest, u64)) -> Result<(), CatalogError> + Send + Sync + 'static,
+    W: Fn(CatalogedObject) -> Result<(), CatalogError> + Send + Sync + 'static,
 {
-    tx.batch_execute("DECLARE noetaryn_objects NO SCROLL CURSOR FOR SELECT sha256, logical_bytes FROM noetaryn.object")
-        .await?;
-    let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<(Digest, u64)>>(4);
+    tx.batch_execute(
+        "DECLARE noetaryn_objects NO SCROLL CURSOR FOR
+         SELECT o.sha256, o.logical_bytes, p.encodings, p.digests, p.sizes, p.keys, p.versions
+         FROM noetaryn.object o CROSS JOIN LATERAL (
+           SELECT array_agg(encoding ORDER BY storage_key) AS encodings,
+                  array_agg(physical_sha256 ORDER BY storage_key) AS digests,
+                  array_agg(physical_bytes ORDER BY storage_key) AS sizes,
+                  array_agg(storage_key ORDER BY storage_key) AS keys,
+                  array_agg(format_version ORDER BY storage_key) AS versions
+           FROM noetaryn.representation WHERE logical_sha256 = o.sha256
+         ) p"
+    ).await?;
+    let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<CatalogedObject>>(4);
     let worker = tokio::task::spawn_blocking(move || {
         run_pool(
             jobs,
@@ -203,7 +221,7 @@ where
         }
         let batch = rows
             .iter()
-            .map(|r| Ok((parse_digest(r.get(0))?, r.get::<_, i64>(1) as u64)))
+            .map(CatalogedObject::from_row)
             .collect::<Result<Vec<_>, CatalogError>>()?;
         if send.send(batch).await.is_err() {
             break; // a worker failed; its error is returned below

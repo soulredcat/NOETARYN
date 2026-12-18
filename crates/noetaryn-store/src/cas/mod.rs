@@ -7,7 +7,9 @@
 //! ```text
 //! CAS_FORMAT                       format marker (checked on open)
 //! LOCK                             flock: writers shared, maintenance exclusive
-//! objects/sha256/<2>/<2>/<64 hex>  immutable published objects (mode 0444)
+//! objects/sha256/<2>/<2>/<64 hex>  raw copies of published objects (mode 0444)
+//! objects/sha256-zstd/<2>/<2>/<64 hex>
+//!                                  Zstandard copies (seekable format, mode 0444)
 //! staging/                         in-flight writes, never referenced
 //! quarantine/                      objects that failed verification
 //! ```
@@ -18,9 +20,13 @@
 //! object and an existing object is never replaced. An existing object is
 //! re-verified before a write is reported as deduplicated; a corrupt one is
 //! quarantined and replaced by the fresh copy.
+//!
+//! An object is identified by the SHA-256 of its logical bytes whatever its
+//! encoding. Reads use a raw copy when there is one; only raw copies can be
+//! mapped.
 
 mod api;
 mod local;
 
 pub use api::*;
-pub use local::{LocalCas, MappedObject, CAS_FORMAT_FILE};
+pub use local::{LocalCas, MappedObject, CAS_FORMAT_FILE, FRAME_BYTES};

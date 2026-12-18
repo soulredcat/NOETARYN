@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use noetaryn_store::{Digest, LocalCas, ObjectRef, ObjectStore};
+use noetaryn_store::{Digest, Encoding, LocalCas, ObjectRef, ObjectStore};
 use noetaryn_text::{Document, Index};
 use serde::Serialize;
 
@@ -57,7 +57,7 @@ impl Buffer {
         if self.bytes.is_empty() {
             return Ok(());
         }
-        let receipt = cas.put_bytes(&self.bytes)?;
+        let receipt = cas.put_encoded(&mut &self.bytes[..], Encoding::Zstd)?;
         pool.shards.push((
             origin,
             ObjectRef {

@@ -42,6 +42,8 @@ tempfile = "3.27"
 quick-xml = "0.41"
 flate2 = "1.1"
 rayon = "1.12"
+# Zstandard representations of CAS objects: seekable-format frames compressed on every core.
+zstd = { version = "0.14.3", default-features = false }
 # Operating-system randomness for evaluator exam seeds.
 getrandom = "0.4.4"
 # CUDA driver, NVRTC and cuBLASLt bindings; libraries are loaded at run time.

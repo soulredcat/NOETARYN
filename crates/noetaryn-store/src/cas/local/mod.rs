@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! [`LocalCas`]: the POSIX object store. Opening and recovery are in
-//! `open`, streaming ingest and publication in `ingest`, scanning and
-//! consistency checks in `scan`, and verified reads in `read`.
+//! `open`, streaming ingest and publication in `ingest`, the Zstandard
+//! representation in `seekable`, scanning and consistency checks in `scan`,
+//! verified reads in `read`, and exact physical transfers in `transfer`.
 
 mod ingest;
 mod open;
 mod read;
 mod scan;
+mod seekable;
+mod transfer;
 
 pub use read::MappedObject;
+pub use seekable::FRAME_BYTES;
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -25,16 +29,18 @@ pub const CAS_FORMAT_FILE: &str = "CAS_FORMAT";
 const CAS_FORMAT: &str = "noetaryn-cas\nformat_version=1\nidentity=sha256\nencoding=raw\nlayout=objects/sha256/<first2>/<next2>/<64hex>\n";
 const LOCK_FILE: &str = "LOCK";
 const OBJECTS_DIR: &str = "objects/sha256";
+const ZSTD_DIR: &str = "objects/sha256-zstd";
 
 #[derive(Debug)]
 pub struct LocalCas {
     root: PathBuf,
     objects: PathBuf,
+    zstd: PathBuf,
     staging: PathBuf,
     quarantine: PathBuf,
     opts: CasOptions,
     _lock: File,
-    durable_dirs: Mutex<HashSet<u16>>,
+    durable_dirs: Mutex<HashSet<(Encoding, u16)>>,
     seq: AtomicU64,
     #[cfg(feature = "fault-injection")]
     crash_at: Mutex<Option<FaultPoint>>,
@@ -70,7 +76,7 @@ fn reject_symlink_root(root: &Path) -> Result<(), CasError> {
 }
 
 fn open_nofollow(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
 }
 
 /// Reads until `buf` is full or EOF; returns the number of bytes read.

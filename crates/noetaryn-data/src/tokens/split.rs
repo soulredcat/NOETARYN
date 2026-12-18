@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use noetaryn_catalog::{Catalog, Verification};
 use noetaryn_store::platform::parallel::available_jobs;
-use noetaryn_store::{Digest, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
+use noetaryn_store::{Digest, Encoding, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
 use noetaryn_text::Document;
 use rayon::prelude::*;
 use serde_json::{json, Value};
@@ -48,7 +48,7 @@ fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str
     let mut buffer: (Option<&str>, Vec<u8>) = (None, Vec::new());
     let flush = |buffer: &mut (Option<&str>, Vec<u8>), out: &mut Vec<ObjectRef>, written: &mut Vec<Digest>| -> Result<()> {
         if let (Some(role), false) = (buffer.0, buffer.1.is_empty()) {
-            let r = cas.put_bytes(&buffer.1)?;
+            let r = cas.put_encoded(&mut &buffer.1[..], Encoding::Zstd)?;
             out.push(ObjectRef { role: role.into(), sha256: r.digest, bytes: r.bytes });
             written.push(r.digest);
         }

@@ -2,6 +2,7 @@
 //! Segmented trees, backup and restore, and transport security.
 
 use super::*;
+use noetaryn_store::Encoding;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn segmented_trees_publish_bottom_up() {
@@ -66,7 +67,14 @@ async fn publish_tree_walks_segments_and_resumes() {
 async fn backup_and_restore_round_trip() {
     let env = env_or_skip!();
     let mut c = env.catalog().await;
-    let refs = env.objects("corpus", 5);
+    let mut refs = env.objects("corpus", 5);
+    let text = b"compressed example document".repeat(8192);
+    let compressed = env.cas.put_encoded(&mut &text[..], Encoding::Zstd).unwrap();
+    refs.push(ObjectRef { role: "corpus".into(), sha256: compressed.digest, bytes: compressed.bytes });
+    let mixed_text = b"two representations of the same document".repeat(8192);
+    let mixed = env.cas.put_encoded(&mut &mixed_text[..], Encoding::Zstd).unwrap();
+    env.cas.put_bytes(&mixed_text).unwrap();
+    refs.push(ObjectRef { role: "corpus".into(), sha256: mixed.digest, bytes: mixed.bytes });
     for r in &refs {
         c.register_object(env.store(), r.sha256).await.unwrap();
         c.record_provenance(&provenance(r.sha256, RightsStatus::Approved)).await.unwrap();
@@ -77,6 +85,20 @@ async fn backup_and_restore_round_trip() {
     c.publish(env.store(), &ckpt, Verification::Full, JOBS).await.unwrap();
     let uncataloged = env.put("orphan", b"not part of any backup");
     let before = c.status().await.unwrap();
+    for receipt in [compressed, mixed] {
+        let copies = env.cas.representations(&receipt.digest).unwrap();
+        let rows = c.client().query(
+            "SELECT encoding, physical_sha256, physical_bytes, storage_key FROM noetaryn.representation WHERE logical_sha256=$1 ORDER BY encoding",
+            &[&receipt.digest.to_hex()],
+        ).await.unwrap();
+        assert_eq!(rows.len(), copies.len());
+        for (row, rep) in rows.iter().zip(copies) {
+            assert_eq!(row.get::<_, &str>(0), rep.encoding.as_str());
+            assert_eq!(row.get::<_, &str>(1), rep.physical_sha256.to_hex());
+            assert_eq!(row.get::<_, i64>(2), rep.physical_bytes as i64);
+            assert_eq!(row.get::<_, &str>(3), rep.storage_key);
+        }
+    }
 
     let out = env.dir.path().join("backup");
     let made = backup::backup(&mut c, env.store(), &out, JOBS).await.unwrap();
@@ -99,6 +121,11 @@ async fn backup_and_restore_round_trip() {
     let integrity = r.verify_references(restored.clone(), Verification::Full, JOBS).await.unwrap();
     assert!(integrity.is_clean() && integrity.checked == before.objects, "{integrity:?}");
     assert_eq!(restored.size(&uncataloged.sha256).unwrap(), None, "orphans are not backed up");
+    for receipt in [compressed, mixed] {
+        assert_eq!(restored.representations(&receipt.digest).unwrap(), env.cas.representations(&receipt.digest).unwrap());
+        assert_eq!(restored.read_small(&receipt.digest, receipt.bytes).unwrap(), env.cas.read_small(&receipt.digest, receipt.bytes).unwrap());
+    }
+    assert_eq!(restored.encoding(&compressed.digest).unwrap(), Some(Encoding::Zstd));
 
     // Invariants survive the restore (triggers and functions came back).
     let e = CatalogError::from(r.client().batch_execute("DELETE FROM noetaryn.manifest_object").await.unwrap_err());

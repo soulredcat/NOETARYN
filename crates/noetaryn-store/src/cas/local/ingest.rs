@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Object paths, staging, streaming ingest with hashing, quarantine and
-//! file publication.
+//! publication of a copy.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -15,25 +15,50 @@ use crate::platform::sys::{self, Advice};
 use super::*;
 
 impl LocalCas {
+    /// Path of the raw copy of `d`.
     pub fn object_path(&self, d: &Digest) -> PathBuf {
-        let hex = d.to_hex();
-        self.objects.join(&hex[0..2]).join(&hex[2..4]).join(hex)
+        self.copy_path(d, Encoding::Raw)
     }
 
-    /// Ensures both fan-out directories of `d` exist and their entries are
-    /// durable. The parent is synced the first time this process touches a
-    /// directory, even if another thread or process created it, which closes
-    /// the window where an object lands in a not-yet-durable directory.
-    pub(super) fn ensure_object_dir(&self, d: &Digest) -> Result<PathBuf, CasError> {
-        let b = d.as_bytes();
-        let key = u16::from_be_bytes([b[0], b[1]]);
+    /// Path of the copy of `d` with `encoding`.
+    pub fn copy_path(&self, d: &Digest, encoding: Encoding) -> PathBuf {
         let hex = d.to_hex();
-        let l1 = self.objects.join(&hex[0..2]);
+        self.tree(encoding).join(&hex[0..2]).join(&hex[2..4]).join(hex)
+    }
+
+    pub(super) fn tree(&self, encoding: Encoding) -> &Path {
+        match encoding {
+            Encoding::Raw => &self.objects,
+            Encoding::Zstd => &self.zstd,
+        }
+    }
+
+    pub(super) fn storage_key(&self, d: &Digest, encoding: Encoding) -> String {
+        let hex = d.to_hex();
+        let tree = match encoding {
+            Encoding::Raw => OBJECTS_DIR,
+            Encoding::Zstd => ZSTD_DIR,
+        };
+        format!("{tree}/{}/{}/{hex}", &hex[0..2], &hex[2..4])
+    }
+
+    /// Ensures the encoding's tree and both fan-out directories of `d` exist
+    /// and their entries are durable. A parent is synced the first time this
+    /// process touches a directory, even if another thread or process created
+    /// it, which closes the window where an object lands in a not-yet-durable
+    /// directory. Stores created before the Zstandard tree gain it here.
+    pub(super) fn ensure_object_dir(&self, d: &Digest, encoding: Encoding) -> Result<PathBuf, CasError> {
+        let b = d.as_bytes();
+        let key = (encoding, u16::from_be_bytes([b[0], b[1]]));
+        let hex = d.to_hex();
+        let tree = self.tree(encoding).to_path_buf();
+        let l1 = tree.join(&hex[0..2]);
         let l2 = l1.join(&hex[2..4]);
         if self.durable_dirs.lock().unwrap_or_else(|e| e.into_inner()).contains(&key) {
             return Ok(l2);
         }
-        for (dir, parent) in [(&l1, &self.objects), (&l2, &l1)] {
+        let top = self.root.join("objects");
+        for (dir, parent) in [(&tree, &top), (&l1, &tree), (&l2, &l1)] {
             match fs::create_dir(dir) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => reject_symlink_root(dir)?,
@@ -54,6 +79,7 @@ impl LocalCas {
         );
         let path = self.staging.join(name);
         let file = OpenOptions::new()
+            .read(true)
             .write(true)
             .create_new(true)
             .mode(0o600)
@@ -123,9 +149,13 @@ impl LocalCas {
         Ok(hasher.finish())
     }
 
-    pub(super) fn quarantine_object(&self, path: &Path, d: &Digest) -> Result<Option<PathBuf>, CasError> {
+    pub(super) fn quarantine_object(&self, path: &Path, d: &Digest, encoding: Encoding) -> Result<Option<PathBuf>, CasError> {
+        let suffix = match encoding {
+            Encoding::Raw => "",
+            Encoding::Zstd => ".zst",
+        };
         let dest = self.quarantine.join(format!(
-            "{}.{}.{}.corrupt",
+            "{}{suffix}.{}.{}.corrupt",
             d.to_hex(),
             now_nanos(),
             self.seq.fetch_add(1, Ordering::Relaxed)
@@ -142,8 +172,67 @@ impl LocalCas {
         Ok(Some(dest))
     }
 
-    /// Ingests a local file. Symlinks and non-regular files are refused.
-    pub fn put_file(&self, path: &Path) -> Result<PutReceipt, CasError> {
+    /// Writes a copy of `reader` with `encoding` and publishes it, unless a
+    /// valid copy is already in place (a raw copy also serves a compressed
+    /// put).
+    pub(super) fn put_copy(&self, reader: &mut dyn Read, encoding: Encoding) -> Result<PutReceipt, CasError> {
+        let (staging_path, mut file) = self.create_staging()?;
+        let mut guard = StagingGuard(Some(staging_path.clone()));
+        let (digest, bytes) = match encoding {
+            Encoding::Raw => self.stream_into(reader, &mut file, &staging_path)?,
+            Encoding::Zstd => self.compress_into(reader, &mut file, &staging_path)?,
+        };
+        self.finish_staging(file, &staging_path, &mut guard)?;
+        if encoding != Encoding::Raw && matches!(self.verify_copy(&digest, Encoding::Raw)?, VerifyOutcome::Valid { .. }) {
+            let dir = self.ensure_object_dir(&digest, Encoding::Raw)?;
+            sys::fsync_dir(&dir).ctx("fsync", &dir)?;
+            return Ok(PutReceipt { digest, bytes, outcome: PutOutcome::Deduplicated });
+        }
+        let outcome = self.publish_copy(digest, encoding, &staging_path, &mut guard)?;
+        Ok(PutReceipt { digest, bytes, outcome })
+    }
+
+    pub(super) fn finish_staging(&self, file: File, path: &Path, guard: &mut StagingGuard) -> Result<(), CasError> {
+        self.fault(FaultPoint::AfterStagingWrite, guard)?;
+        file.set_permissions(Permissions::from_mode(0o444)).ctx("chmod", path)?;
+        file.sync_all().ctx("fsync", path)?;
+        self.fault(FaultPoint::AfterStagingSync, guard)?;
+        if self.opts.drop_cache {
+            sys::fadvise(&file, Advice::DontNeed);
+        }
+        Ok(())
+    }
+
+    pub(super) fn publish_copy(&self, digest: Digest, encoding: Encoding, staging_path: &Path, guard: &mut StagingGuard) -> Result<PutOutcome, CasError> {
+        let dir = self.ensure_object_dir(&digest, encoding)?;
+        let target = dir.join(digest.to_hex());
+        let mut repaired = false;
+        for _ in 0..4 {
+            match sys::rename_noreplace(staging_path, &target) {
+                Ok(()) => {
+                    guard.release();
+                    self.fault(FaultPoint::AfterPublish, guard)?;
+                    sys::fsync_dir(&dir).ctx("fsync", &dir)?;
+                    let outcome = if repaired { PutOutcome::Repaired } else { PutOutcome::Stored };
+                    return Ok(outcome);
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match self.verify_copy(&digest, encoding)? {
+                    VerifyOutcome::Valid { .. } => {
+                        sys::fsync_dir(&dir).ctx("fsync", &dir)?;
+                        return Ok(PutOutcome::Deduplicated);
+                    }
+                    VerifyOutcome::Corrupt { .. } => repaired = true,
+                    VerifyOutcome::Missing => {}
+                },
+                Err(e) => return Err(e).ctx("publish", &target),
+            }
+        }
+        Err(CasError::PublishContention(digest))
+    }
+
+    /// Ingests a local file as a copy with `encoding`. Symlinks and
+    /// non-regular files are refused.
+    pub fn put_file(&self, path: &Path, encoding: Encoding) -> Result<PutReceipt, CasError> {
         let file = match open_nofollow(path) {
             Ok(f) => f,
             Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(CasError::UnsafePath(path.to_path_buf())),
@@ -153,7 +242,7 @@ impl LocalCas {
             return Err(CasError::UnsafePath(path.to_path_buf()));
         }
         sys::fadvise(&file, Advice::Sequential);
-        let receipt = self.put(&mut &file)?;
+        let receipt = self.put_copy(&mut &file, encoding)?;
         if self.opts.drop_cache {
             sys::fadvise(&file, Advice::DontNeed);
         }

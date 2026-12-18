@@ -31,6 +31,8 @@ pub enum CatalogError {
     MissingObject(Digest),
     #[error("object {0} failed verification and was quarantined")]
     CorruptObject(Digest),
+    #[error("object {0} has a conflicting physical representation in the catalog")]
+    RepresentationConflict(Digest),
     #[error("manifest {0} is already cataloged with different metadata")]
     ManifestConflict(Digest),
     #[error("append-only violation: {0}")]
