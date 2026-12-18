@@ -1,0 +1,26 @@
+[package]
+name = "noetaryn-data"
+description = "Offline, rights-gated normalization and deduplication for the B1 conversation corpus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+noetaryn-store.workspace = true
+noetaryn-catalog.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+tokio.workspace = true
+quick-xml.workspace = true
+flate2.workspace = true
+rayon.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+noetaryn-catalog = { workspace = true, features = ["test-cluster"] }
+
+[lints]
+workspace = true

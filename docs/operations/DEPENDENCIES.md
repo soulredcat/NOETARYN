@@ -2,7 +2,7 @@
 
 Generated offline from `cargo metadata` over the exact versions pinned in `Cargo.lock`. Every crate was resolved from the local Cargo cache; nothing was downloaded. Regenerate after any `Cargo.lock` change. `python3 -I tools/checks/licenses.py` fails while this inventory is out of date, or when any package's license is not on the compatible list.
 
-Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
+Total third-party packages: 102. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
 
 ## Direct dependencies
 
@@ -19,11 +19,15 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | error types |
 | tokio | 1.54.1 | MIT | async runtime for the catalog client |
 | tokio-postgres | 0.7.18 | MIT OR Apache-2.0 | PostgreSQL wire protocol client |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | streaming gzip dialogue input |
+| quick-xml | 0.41.0 | MIT | streaming XML page parsing |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | ordered CPU-parallel ingestion |
 
 ## Full closure
 
 | Crate | Version | License |
 |---|---|---|
+| adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | anstream | 1.0.0 | MIT OR Apache-2.0 |
 | anstyle | 1.0.14 | MIT OR Apache-2.0 |
 | anstyle-parse | 1.0.0 | MIT OR Apache-2.0 |
@@ -44,13 +48,19 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 |
+| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctutils | 0.4.8 | Apache-2.0 OR MIT |
 | cudarc | 0.19.10 | MIT OR Apache-2.0 |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
+| either | 1.19.0 | MIT OR Apache-2.0 |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | fallible-iterator | 0.2.0 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 |
@@ -69,6 +79,7 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | md-5 | 0.11.0 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
+| miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.5 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
@@ -80,9 +91,12 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | postgres-protocol | 0.6.12 | MIT OR Apache-2.0 |
 | postgres-types | 0.2.14 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| quick-xml | 0.41.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | rand | 0.10.4 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| rayon | 1.12.0 | MIT OR Apache-2.0 |
+| rayon-core | 1.13.0 | MIT OR Apache-2.0 |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
@@ -90,6 +104,7 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | serde_derive | 1.0.230 | MIT OR Apache-2.0 |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
+| simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | smallvec | 1.16.6 | MIT OR Apache-2.0 |
@@ -112,6 +127,7 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 | unicode-properties | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT |
 | whoami | 2.1.3 | Apache-2.0 OR BSL-1.0 OR MIT |
+| zlib-rs | 0.6.9 | Zlib |
 | zmij | 1.0.23 | MIT |
 
 ## License compliance (NOETARYN is Apache-2.0; ADR-024)
@@ -125,5 +141,6 @@ Total third-party packages: 89. All licenses are permissive (MIT, Apache-2.0, BS
 - PostgreSQL 18 server and client tools (`pg_dump`, `pg_restore`; `initdb`, `pg_ctl`, `createdb` for ephemeral test clusters), from the operating system packages (PostgreSQL License). Located via `$NOETARYN_PG_BINDIR` or `pg_config --bindir`.
 - NVIDIA CUDA driver, NVRTC, cuBLAS and cuBLASLt (proprietary, NVIDIA license terms; cuBLASLt ships in the cuBLAS package), loaded at run time; see License compliance.
 - OpenSSH `ssh-keygen` (`/usr/bin/ssh-keygen`, BSD-style license) for the independent evaluator's Ed25519 signatures (docs/evaluation/EVALUATOR.md); `sudo` for running the evaluator as its own account.
+- System `/usr/bin/bzip2` decodes Wikipedia streams and compressed indexes via standard input and output. It is installed separately.
 - Linux kernel interfaces: `renameat2(RENAME_NOREPLACE)` (fallback: link + unlink), `flock`, `posix_fadvise`, `/proc/self/io`, `/proc/self/clear_refs`.
 - No containers, no network services other than the local PostgreSQL server.

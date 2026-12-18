@@ -25,6 +25,11 @@
   - It has BF16 tensor-core products with fused epilogues and measured algorithms, NOETARYN's own fused attention, and the whole step as one CUDA graph.
   - Validation and evaluator scoring run on the GPU in FP32.
   - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
+- B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
+  - `stage` stores the exact local inputs in the CAS and requests review under quarantine. `ingest` normalizes only objects whose current rights review approves them, and publishes an unsplit document pool with lineage to its raw parents.
+  - Wikipedia: indexed multistream ranges are decoded in parallel by the system `bzip2` and committed in source order; pages are parsed from XML and wikitext is normalized without expanding templates.
+  - Human dialogue: invalid turns prune their descendants, and each branch becomes its own conversation.
+  - English and quality gates, exact deduplication by SHA-256, and near-duplicate candidates from MinHash bands confirmed by exact shingle-set comparison (checked against exhaustive comparison on generated groups).
 - No pretrained model, AGI, or independent capability qualification exists.
 
 ## B0 current-state audit (2026-12-18)

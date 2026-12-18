@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/noetaryn-store",
     "crates/noetaryn-catalog",
+    "crates/noetaryn-data",
     "crates/noetaryn-cli",
     "crates/noetaryn-learn",
     "crates/noetaryn-eval",
@@ -31,6 +32,9 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "ti
 tokio-postgres = "0.7.18"
 clap = { version = "4.6", features = ["derive"] }
 tempfile = "3.27"
+quick-xml = "0.41"
+flate2 = "1.1"
+rayon = "1.12"
 # Operating-system randomness for evaluator exam seeds.
 getrandom = "0.4.4"
 # CUDA driver, NVRTC and cuBLASLt bindings; libraries are loaded at run time.

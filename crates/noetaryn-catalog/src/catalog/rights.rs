@@ -78,6 +78,49 @@ impl Catalog {
         Ok(row.get(0))
     }
 
+    /// Serialize repeat submissions of the same immutable intake record.
+    /// New rights decisions remain append-only and are never reset on retry.
+    pub async fn ensure_provenance(&mut self, rec: &ProvenanceRecord) -> Result<i64, CatalogError> {
+        let tx = self.client.transaction().await?;
+        let hex = rec.object.to_hex();
+        tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", &[&hex]).await?;
+        let row = tx.query_one(
+            "WITH existing AS (
+               SELECT id FROM noetaryn.provenance
+               WHERE object_sha256=$1 AND source_id=$2 AND acquired_at=$3 AND rights_status=$4
+                 AND rights_evidence=$5 AND transform_version=$6 AND reviewer IS NOT DISTINCT FROM $7
+               ORDER BY id LIMIT 1
+             ), added AS (
+               INSERT INTO noetaryn.provenance
+                 (object_sha256, source_id, acquired_at, rights_status, rights_evidence, transform_version, reviewer)
+               SELECT $1,$2,$3,$4,$5,$6,$7 WHERE NOT EXISTS (SELECT 1 FROM existing)
+               RETURNING id
+             ) SELECT id FROM existing UNION ALL SELECT id FROM added",
+            &[&hex, &rec.source_id, &rec.acquired_at, &rec.rights_status.as_str(), &rec.rights_evidence,
+              &rec.transform_version, &rec.reviewer],
+        ).await?;
+        tx.commit().await?;
+        Ok(row.get(0))
+    }
+
+    /// Require a positive review of this specific intake record, plus
+    /// admission of the whole object across every known source.
+    pub async fn reviewed(&self, rec: &ProvenanceRecord) -> Result<bool, CatalogError> {
+        let row = self.client.query_one(
+            "SELECT noetaryn.object_admitted($1) AND EXISTS (
+               SELECT 1 FROM noetaryn.provenance p
+               JOIN LATERAL (
+                 SELECT * FROM noetaryn.rights_decision WHERE provenance_id=p.id ORDER BY id DESC LIMIT 1
+               ) d ON true
+               WHERE p.object_sha256=$1 AND p.source_id=$2 AND p.acquired_at=$3
+                 AND p.rights_evidence=$4 AND p.transform_version=$5 AND d.rights_status='approved'
+                 AND length(btrim(d.reviewer))>0 AND length(btrim(d.rights_evidence))>0
+             )",
+            &[&rec.object.to_hex(), &rec.source_id, &rec.acquired_at, &rec.rights_evidence, &rec.transform_version],
+        ).await?;
+        Ok(row.get(0))
+    }
+
     /// Appends a rights decision; earlier decisions are kept as history.
     pub async fn decide_rights(
         &mut self,

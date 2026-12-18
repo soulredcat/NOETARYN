@@ -69,6 +69,10 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog |
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
+| `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion |
+| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, quality, deduplication, sharding and catalog publication |
+| `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages and wikitext normalization |
+| `crates/noetaryn-data/tests/` | End-to-end corpus ingestion, recovery and throughput on generated fixtures |
 | `crates/noetaryn-learn/` | Crate: models, training and candidate-side evaluation |
 | `crates/noetaryn-learn/src/` | Library and binary roots |
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
