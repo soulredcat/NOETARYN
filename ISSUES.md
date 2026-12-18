@@ -30,6 +30,6 @@ Open after B0 (GOAL.md, ADR-023):
   - Each change aimed at these goes through a registered, bounded experiment against the Transformer baseline (ADR-027).
 - Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
-- Tokenizer v1 is byte-level (257 symbols). Real text at useful context lengths needs a learned tokenizer with its own versioned identity.
+- Tokenizer v1 is byte-level (257 symbols). Tokenizer v2 (byte-level BPE, its own identity) is built, but it can be fitted only once the corpus is acquired and the evaluator has held out its documents.
 - Training uses one GPU. Data-parallel and then tensor-parallel training, with a deterministic collective order, come when more than one device is available.
 - There is no inference interface (`noetaryn chat`), no conversational evaluation protocol, and no memory, routing or metacognitive component yet.

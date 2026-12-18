@@ -520,6 +520,7 @@ dependencies = [
  "flate2",
  "noetaryn-catalog",
  "noetaryn-store",
+ "noetaryn-tokenizer",
  "quick-xml",
  "rayon",
  "serde",
@@ -549,6 +550,7 @@ dependencies = [
  "clap",
  "cudarc",
  "noetaryn-store",
+ "noetaryn-tokenizer",
  "serde",
  "serde_json",
  "tempfile",
@@ -564,6 +566,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "noetaryn-tokenizer"
+version = "0.2.0"
+dependencies = [
+ "noetaryn-store",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 

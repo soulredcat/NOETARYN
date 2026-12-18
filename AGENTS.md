@@ -69,14 +69,18 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog |
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
-| `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion |
+| `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
 | `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, quality, deduplication, sharding and catalog publication |
+| `crates/noetaryn-data/src/tokens/` | Training pools: tokenizer v2 fitting on a seeded sample, token shards, rights of derived objects |
 | `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages and wikitext normalization |
-| `crates/noetaryn-data/tests/` | End-to-end corpus ingestion, recovery and throughput on generated fixtures |
+| `crates/noetaryn-data/tests/` | End-to-end ingestion, tokenization, recovery and throughput on generated fixtures |
+| `crates/noetaryn-tokenizer/` | Crate: versioned, lossless tokenizers |
+| `crates/noetaryn-tokenizer/src/` | Library root and tokenizer v1 (bytes) |
+| `crates/noetaryn-tokenizer/src/bpe/` | Tokenizer v2: pre-split rule, deterministic fitting, stored form and identity, encoding |
 | `crates/noetaryn-learn/` | Crate: models, training and candidate-side evaluation |
 | `crates/noetaryn-learn/src/` | Library and binary roots |
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
-| `crates/noetaryn-learn/src/corpus/` | Tokenizer and the dataset files built from generated text |
+| `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1 |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, n-gram baseline |
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |

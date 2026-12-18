@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native CLI and catalog checks on local, generated inputs.
+//! Native CLI and catalog checks on local, generated inputs: ingestion,
+//! tokenizer v2 fitting and token shards.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -9,10 +10,13 @@ use std::sync::Arc;
 
 use flate2::{write::GzEncoder, Compression};
 use noetaryn_catalog::database::testcluster::{ClusterOptions, TestCluster};
-use noetaryn_catalog::{Catalog, RightsStatus, Verification};
-use noetaryn_data::{ingest, stage, Plan};
+use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
+use noetaryn_data::{fit_tokenizer, ingest, stage, tokenize, FitOptions, Plan};
+use noetaryn_store::formats::tokenshard::TokenShard;
+use noetaryn_store::manifest::walk_leaves;
 use noetaryn_store::platform::parallel::available_jobs;
-use noetaryn_store::{Digest, LocalCas, Manifest, ObjectStore};
+use noetaryn_store::{Digest, EncodedManifest, LocalCas, Manifest, ManifestError, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
+use noetaryn_tokenizer::bpe::{Bpe, BOS};
 use serde_json::{json, Value};
 
 fn blob(dir: &Path, name: &str, bytes: &[u8]) -> Value {
@@ -161,6 +165,91 @@ async fn full_pipeline_is_repeatable_and_requires_current_review() {
         .await
         .unwrap();
     assert!(ingest(&mut db, cas, plan(&v), 1).await.is_err());
+}
+
+fn manifest(cas: &LocalCas, digest: &Digest) -> Manifest {
+    Manifest::decode_verified(&cas.read_small(digest, 1 << 20).unwrap(), digest).unwrap()
+}
+
+/// The leaves of a manifest tree, in order.
+fn leaves(cas: &LocalCas, root: &Digest) -> Vec<ObjectRef> {
+    let mut out = vec![];
+    let mut load = |d: &Digest| Ok::<_, ManifestError>(manifest(cas, d));
+    let mut visit = |r: &ObjectRef| {
+        out.push(r.clone());
+        Ok::<_, ManifestError>(())
+    };
+    walk_leaves(&manifest(cas, root), &mut load, &mut visit).unwrap();
+    out
+}
+
+#[tokio::test]
+async fn training_pool_tokenizer_and_token_shards() {
+    let Some(pg) = TestCluster::start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let cas = Arc::new(LocalCas::init(dir.path().join("cas"), Default::default()).unwrap());
+    let mut db = Catalog::connect(&pg.spec("noetaryn")).await.unwrap();
+    db.migrate().await.unwrap();
+    let v = fixture(dir.path());
+    let staged = stage(&mut db, cas.clone(), &plan(&v)).await.unwrap();
+    approve(&mut db, &staged).await;
+    let unsplit: Digest = serde_json::from_value(ingest(&mut db, cas.clone(), plan(&v), 1).await.unwrap()["manifest"].clone()).unwrap();
+    // The evaluator hold-out step writes the training split; here it keeps every document.
+    let attributes = [("encoding", "utf8-jsonl"), ("split", "train")].map(|(k, v)| (k.to_string(), v.to_string()));
+    let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, vec![unsplit], attributes.into()).unwrap();
+    let mut put = |doc: EncodedManifest| -> Result<(), Box<dyn std::error::Error>> {
+        cas.put_bytes(&doc.bytes)?;
+        Ok(())
+    };
+    for r in leaves(&cas, &unsplit) {
+        tree.push(r, &mut put).unwrap();
+    }
+    let train = cas.put_bytes(&tree.finish(&mut put).unwrap().bytes).unwrap().digest;
+    db.publish_tree(cas.clone(), train, Verification::Full, 1).await.unwrap();
+
+    let o = FitOptions { seed: 7, per_million: 1_000_000, vocab_size: 300 };
+    assert!(fit_tokenizer(&mut db, cas.clone(), unsplit, o, 1).await.is_err(), "not a training pool");
+    assert!(fit_tokenizer(&mut db, cas.clone(), train, FitOptions { per_million: 1, ..o }, 1).await.is_err(), "empty sample");
+    let fitted = fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.unwrap();
+    assert_eq!(fitted["sampled_documents"], 3);
+    let again = fit_tokenizer(&mut db, cas.clone(), train, o, available_jobs()).await.unwrap();
+    assert_eq!((&again["manifest"], &again["newly_published"]), (&fitted["manifest"], &json!(false)));
+    let tokenizer: Digest = serde_json::from_value(fitted["manifest"].clone()).unwrap();
+    let parts = manifest(&cas, &tokenizer).object_references;
+    let bpe = Bpe::load(&cas.read_small(&parts[0].sha256, 1 << 20).unwrap(), &cas.read_small(&parts[1].sha256, 1 << 20).unwrap()).unwrap();
+    assert_eq!(json!(bpe.digest()), fitted["tokenizer"]);
+
+    assert!(tokenize(&mut db, cas.clone(), unsplit, tokenizer, 1).await.is_err());
+    let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, available_jobs()).await.unwrap();
+    assert_eq!(tokens["documents"], 3);
+    assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.unwrap()["manifest"], tokens["manifest"]);
+    let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
+    let mut text = String::new();
+    for r in leaves(&cas, &root) {
+        let bytes = cas.read_small(&r.sha256, 8 << 20).unwrap();
+        let shard = TokenShard::parse(&bytes).unwrap();
+        assert_eq!((shard.tokenizer, shard.vocab_size), (bpe.digest(), bpe.vocab_size()));
+        for d in 0..shard.document_count {
+            let doc = shard.document(d);
+            assert_eq!(doc[0], BOS);
+            text.push_str(&String::from_utf8(bpe.decode(&doc).unwrap()).unwrap());
+        }
+    }
+    assert!(text.contains("The ocean is a body of water.") && text.contains("less dense than water"));
+
+    // Withdrawing the tokenizer's rights stops its use.
+    let spec = ProvenanceRecord {
+        object: parts[0].sha256,
+        source_id: format!("b1/{train}/noetaryn.b1.tokenizer/1"),
+        acquired_at: std::time::UNIX_EPOCH,
+        rights_status: RightsStatus::Approved,
+        rights_evidence: format!("Inherited B1 rights from admitted training pool {train}"),
+        transform_version: "noetaryn.b1.tokenizer/1".into(),
+        reviewer: None,
+    };
+    let id = db.ensure_provenance(&spec).await.unwrap();
+    db.decide_rights(id, RightsStatus::Withdrawn, "withdrawn", "fixture").await.unwrap();
+    assert!(tokenize(&mut db, cas, train, tokenizer, 1).await.is_err());
 }
 
 #[tokio::test]

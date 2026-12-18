@@ -1,6 +1,6 @@
 [package]
 name = "noetaryn-learn"
-description = "From-scratch neural baseline research (G1): synthetic data, byte tokenizer, CUDA transformer training, evaluation"
+description = "From-scratch neural baseline research: synthetic data, CUDA transformer training, evaluation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 noetaryn-store.workspace = true
+noetaryn-tokenizer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true

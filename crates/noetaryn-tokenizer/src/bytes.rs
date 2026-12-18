@@ -2,7 +2,8 @@
 //! Byte-level tokenizer v1: every UTF-8 byte is a token (0-255) and token 256
 //! marks the beginning of a document. No vocabulary is learned, so the
 //! tokenizer is fixed, lossless and identical for every experiment; its
-//! identity is the SHA-256 of its canonical specification.
+//! identity is the SHA-256 of its canonical specification. Readers of v1
+//! token shards compare that identity and refuse every other tokenizer.
 
 use noetaryn_store::identity::canonical;
 use noetaryn_store::Digest;

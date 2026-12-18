@@ -27,6 +27,7 @@
   - Validation and evaluator scoring run on the GPU in FP32.
   - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
 - B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
+- B1 tokenizer v2 (`crates/noetaryn-tokenizer`, docs/phases/B1.md step 4): byte-level BPE with special tokens for documents and conversation roles, fitted deterministically. The `fit-tokenizer` and `tokenize` actions of `noetaryn-data` publish it and its u16 token shards to the CAS and catalog. Tested end to end on generated fixtures; not yet fitted on a real corpus.
   - `stage` stores the exact local inputs in the CAS and requests review under quarantine. `ingest` normalizes only objects whose current rights review approves them, and publishes an unsplit document pool with lineage to its raw parents.
   - Wikipedia: indexed multistream ranges are decoded in parallel by the system `bzip2` and committed in source order; pages are parsed from XML and wikitext is normalized without expanding templates.
   - Human dialogue: invalid turns prune their descendants, and each branch becomes its own conversation.

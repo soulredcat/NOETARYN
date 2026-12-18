@@ -1,6 +1,6 @@
 [package]
 name = "noetaryn-data"
-description = "Offline, rights-gated normalization and deduplication for the B1 conversation corpus"
+description = "Offline, rights-gated normalization, deduplication and tokenization for the B1 conversation corpus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 noetaryn-store.workspace = true
 noetaryn-catalog.workspace = true
+noetaryn-tokenizer.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
