@@ -16,6 +16,9 @@
 - R3 (training chain items that query one to three chains at once): pre-registered in docs/experiments/R3.md after two disclosed pilots, and decided by the independent evaluator (EXPERIMENTS.md E007, 17 signed statements):
   - **Valid; K1–K5 accepted, H1 and H2 rejected.** At 5–6 hops R3 scores 21.4–53.4% and at 7–8 hops 15.4–28.6%, no better than R2. No other skill was lost.
   - The pilot that motivated R3 did not replicate: each trace counts its own steps, wherever in the answer it starts. Pilots that motivate an experiment now train three seeds (ADR-028).
+- R4 (isolated trace steps on R2's data): pre-registered in docs/experiments/R4.md after a disclosed three-seed pilot, trained, and declared as `contracts/evaluation/r4.json` (EXPERIMENTS.md E008).
+  - Candidate side, not the decision: at 5–6 hops the seeds reach 83.2–100%, at 7–8 hops 9.2–98.8%. In-distribution skills, agreement and English bits per byte are retained.
+  - The independent evaluation waits for the owner to reinstall the evaluator, which then accepts checkpoint format version 2.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/architecture/ACCELERATION.md); the CPU trainer was removed under ADR-022.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.

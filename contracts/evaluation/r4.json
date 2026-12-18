@@ -1,0 +1,247 @@
+{
+ "format": "noetaryn.evaluation-protocol",
+ "format_version": 1,
+ "name": "r4",
+ "description": "R4 (docs/experiments/R4.md): isolated trace steps, each step of a lookup trace attending only to the prompt and its own tokens at the positions of the first step, trained on R2's data configuration; generalization to chains of 5-8 hops against the frozen G1b, R2 and R3 candidates, with retention checks; scored on the GPU.",
+ "exam": {
+  "english_test_documents": 1000,
+  "agreement_pairs_per_condition": 1000,
+  "max_answer_tokens": 24,
+  "scoring": "cuda",
+  "reasoning": [
+   {
+    "split": "iid",
+    "per_family": 1000,
+    "difficulty": {
+     "reverse_length": [
+      3,
+      8
+     ],
+     "add_digits": [
+      1,
+      3
+     ],
+     "chain_hops": [
+      1,
+      3
+     ]
+    }
+   },
+   {
+    "split": "ood_1",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      9,
+      10
+     ],
+     "add_digits": [
+      4,
+      4
+     ],
+     "chain_hops": [
+      4,
+      4
+     ]
+    }
+   },
+   {
+    "split": "ood_2",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      11,
+      12
+     ],
+     "add_digits": [
+      5,
+      6
+     ],
+     "chain_hops": [
+      5,
+      6
+     ]
+    }
+   },
+   {
+    "split": "ood_3",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      13,
+      14
+     ],
+     "add_digits": [
+      7,
+      8
+     ],
+     "chain_hops": [
+      7,
+      8
+     ]
+    }
+   }
+  ]
+ },
+ "roles": {
+  "g1b": {
+   "description": "G1b seeds 1-3 (EXPERIMENTS.md E003), frozen prior baseline",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": null
+   },
+   "training_shards": [
+    "c9b2a82eda91998379a08ab1fea155798dcf284d8dbb79e43d6f265ee9c16503"
+   ]
+  },
+  "r2": {
+   "description": "R2 seeds 1-3 (EXPERIMENTS.md E005), frozen prior baseline",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "67b10ee9fe84c49b1004616288bff2e3dbbad88d9d0877617fa36f090efc2545"
+   ]
+  },
+  "r3": {
+   "description": "R3 seeds 1-3 (EXPERIMENTS.md E007), frozen prior baseline",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "df8a1a2a6e23a2f1479f49c19c0107a84c0342054f1370191fe971816ee55509"
+   ]
+  },
+  "r4": {
+   "description": "R4 seeds 1-3: R2 setup with isolated trace steps",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "6c980ab8c7f97c13d221702e84fb0ef2746ab8e7716c19c6e2f3f29d72f82634"
+   ]
+  },
+  "r4_control": {
+   "description": "R4 label-shuffled control, seed 1, isolated trace steps",
+   "slots": 1,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "c1231350a32d8fe6865fda6213a324199233ebda6d33bb92d2969fdfa7d2e65a"
+   ]
+  }
+ },
+ "rules": [
+  {
+   "kind": "exceeds",
+   "id": "H1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_2.chain",
+   "candidates": "r4",
+   "reference": [
+    "g1b",
+    "r2",
+    "r3"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "H2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_3.chain",
+   "candidates": "r4",
+   "reference": [
+    "g1b",
+    "r2",
+    "r3"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "at_least",
+   "id": "K1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r4",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.add",
+   "candidates": "r4",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K3",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.reverse",
+   "candidates": "r4",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K4",
+   "purpose": "hypothesis",
+   "metric": "agreement.all",
+   "candidates": "r4",
+   "threshold": 0.99
+  },
+  {
+   "kind": "not_worse",
+   "id": "K5",
+   "purpose": "hypothesis",
+   "metric": "english_test.bits_per_byte",
+   "candidates": "r4",
+   "reference": [
+    "g1b"
+   ],
+   "margin": 0.01,
+   "min_passing": 3
+  },
+  {
+   "kind": "at_most",
+   "id": "V1",
+   "purpose": "validity",
+   "metric": "reasoning.iid.reverse",
+   "candidates": "r4_control",
+   "threshold": 0.05
+  },
+  {
+   "kind": "at_most",
+   "id": "V2",
+   "purpose": "validity",
+   "metric": "reasoning.iid.add",
+   "candidates": "r4_control",
+   "threshold": 0.05
+  },
+  {
+   "kind": "at_most",
+   "id": "V3",
+   "purpose": "validity",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r4_control",
+   "threshold": 0.15
+  },
+  {
+   "kind": "at_least",
+   "id": "V4",
+   "purpose": "validity",
+   "metric": "reasoning.iid.add",
+   "candidates": "g1b",
+   "threshold": 0.95
+  }
+ ]
+}
