@@ -11,7 +11,6 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr::null_mut;
 
-use cudarc::cublas::sys::cublasOperation_t;
 use cudarc::cublaslt::{result as lt, sys};
 
 use super::lt::ALIGN;
@@ -48,7 +47,8 @@ impl Plan {
         use sys::cublasLtEpilogue_t as E;
         use sys::cublasLtMatmulDescAttributes_t as A;
         use sys::cudaDataType::{CUDA_R_16BF, CUDA_R_32F};
-        let op = |t: bool| if t { cublasOperation_t::CUBLAS_OP_T } else { cublasOperation_t::CUBLAS_OP_N };
+        // The transpose attributes are cublasOperation_t, an int32: CUBLAS_OP_N = 0, CUBLAS_OP_T = 1.
+        let op = |t: bool| i32::from(t);
         let (m, n, k) = (g.m as u64, g.n as u64, g.k as u64);
         let desc = lt::create_matmul_desc(sys::cublasComputeType_t::CUBLAS_COMPUTE_32F, CUDA_R_32F).map_err(err)?;
         let algo = sys::cublasLtMatmulAlgo_t { data: [0; 8] };

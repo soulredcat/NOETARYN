@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `gpu-check`: the CUDA engine against the CPU oracle (gradient,
-//! trajectory, determinism), throughput and memory, and FP32 against BF16
-//! tensor-core products.
+//! `gpu-check`: the mixed-precision engine against the CPU oracle
+//! (gradient, trajectory, determinism), GPU evaluation against the CPU
+//! scorer, and training throughput and memory.
 
 use std::io;
 use std::time::Instant;
 
-use noetaryn_learn::compute::cuda::{GpuEngine, GpuStepper};
-use noetaryn_learn::compute::cuda::matmul;
-use noetaryn_learn::model::Layout;
 use noetaryn_learn::compute::cpu::reference::{self, ReferenceStepper};
+use noetaryn_learn::compute::cuda::blas;
+use noetaryn_learn::compute::cuda::infer::InferEngine;
+use noetaryn_learn::compute::cuda::mixed::{MixedEngine, MixedStepper};
+use noetaryn_learn::corpus::tokenizer::BOS;
+use noetaryn_learn::evaluation::scoring::{ModelScorer, Scorer};
+use noetaryn_learn::model::Layout;
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::training::{Stepper, TrainConfig, TrainState};
 use serde_json::{json, Value};
 
 use super::common::DEFAULT_MODEL;
+
+/// Share of device memory the evaluation check plans to use.
+const EVALUATION_SHARE: f64 = 0.25;
+/// Tokens generated per prompt in the greedy comparison.
+const GENERATED: usize = 24;
 
 fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
     let diff: f64 = a.iter().zip(b).map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2)).sum();
@@ -42,61 +50,94 @@ fn config(seed: u64, batch: usize, steps: u64) -> TrainConfig {
     }
 }
 
-/// Byte-valued windows from a seeded generator: the comparison needs
+/// Byte-valued tokens from a seeded generator: the comparison needs
 /// identical inputs on both sides, not natural text.
-fn windows(rng: &mut Rng, batch: usize, span: usize) -> Vec<u32> {
-    (0..batch * span).map(|_| rng.below(256) as u32).collect()
+fn tokens(rng: &mut Rng, n: usize) -> Vec<u32> {
+    (0..n).map(|_| rng.below(256) as u32).collect()
 }
 
-pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_steps: u64, matmul_repeats: usize, device: usize) -> io::Result<Value> {
+/// Model FLOPs of one training step: six per parameter and token, plus the
+/// attention scores and their weighted sums.
+fn step_flops(layout: &Layout, batch: usize) -> f64 {
+    let c = layout.config;
+    let positions = (batch * c.ctx) as f64;
+    6.0 * layout.total as f64 * positions + 12.0 * (c.n_layer * c.d_model * c.ctx) as f64 * positions
+}
+
+/// Per-document bits and greedy outputs of the device against the CPU
+/// scorer, for the given weights.
+fn evaluation(layout: &Layout, params: &[f32], rng: &mut Rng, device: usize) -> io::Result<Value> {
+    let ctx = layout.config.ctx;
+    let doc = |rng: &mut Rng, n: usize| std::iter::once(BOS).chain(tokens(rng, n - 1)).collect::<Vec<u32>>();
+    let lengths = [1, 2, 17, ctx - 1, ctx, ctx + 1, ctx + 2, 2 * ctx, 3 * ctx + 7];
+    let docs: Vec<Vec<u32>> = lengths.iter().chain(&lengths).map(|&n| doc(rng, n)).collect();
+    let prompts: Vec<Vec<u32>> = [1, 2, 5, 9, 33, ctx - GENERATED, ctx - 5, ctx - 1, ctx].iter().map(|&n| doc(rng, n)).collect();
+    let mut cpu = ModelScorer { layout, params };
+    let mut gpu = InferEngine::new(layout, params, device, EVALUATION_SHARE)?;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let (want, got) = (cpu.doc_bits(&docs, threads)?, gpu.doc_bits(&docs, 1)?);
+    let worst = want.iter().zip(&got).map(|(w, g)| (w.0 - g.0).abs() / w.0.abs().max(1e-30)).fold(0f64, f64::max);
+    let (want, got) = (cpu.greedy(&prompts, GENERATED, threads)?, gpu.greedy(&prompts, GENERATED, 1)?);
+    Ok(json!({
+        "documents": docs.len(),
+        "worst_relative_bits_difference": worst,
+        "prompts": prompts.len(),
+        "greedy_identical": want.iter().zip(&got).filter(|(w, g)| w == g).count(),
+    }))
+}
+
+pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_steps: u64, device: usize) -> io::Result<Value> {
     let span = DEFAULT_MODEL.ctx + 1;
-    let tokens = |b: usize| (b * DEFAULT_MODEL.ctx) as u64;
+    let positions = |b: usize| (b * DEFAULT_MODEL.ctx) as u64;
 
     // 1. One batch gradient against the oracle, and GPU repeatability.
     let cfg = config(seed, batch, steps);
     let layout = Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, seed);
     let mut data = Rng::stream(seed, "gpu-check-data");
-    let batch0 = windows(&mut data, batch, span);
-    let scale = 1.0 / tokens(batch) as f32;
+    let batch0 = tokens(&mut data, batch * span);
+    let scale = 1.0 / positions(batch) as f32;
     let (ref_nll, ref_grad) = reference::batch_gradient(&layout, &fresh.params, &batch0, scale);
-    let mut engine = GpuEngine::new(&layout, batch, &fresh, device)?;
+    let mut engine = MixedEngine::new(&layout, batch, &fresh, device)?;
     let gpu_nll = engine.gradients(&batch0, scale)?;
     let gpu_grad = engine.gradient_host()?;
     engine.gradients(&batch0, scale)?;
     let repeat_identical = engine.gradient_host()? == gpu_grad;
+    let micro_batch = engine.micro_batch();
+    drop(engine);
     let worst = layout
         .tensors
         .iter()
         .map(|t| (t.name.clone(), rel_l2(&gpu_grad[t.offset..t.offset + t.len()], &ref_grad[t.offset..t.offset + t.len()])))
         .fold((String::new(), 0f64), |a, b| if b.1 > a.1 { b } else { a });
-    let cublas_version = engine.cublas_version()?;
-    drop(engine);
 
     // 2. A short trajectory (gradients and AdamW) from the same state and data.
-    let batches: Vec<Vec<u32>> = (0..steps).map(|_| windows(&mut data, batch, span)).collect();
+    let batches: Vec<Vec<u32>> = (0..steps).map(|_| tokens(&mut data, batch * span)).collect();
     let trajectory = |stepper: &mut dyn Stepper| -> io::Result<(TrainState, Vec<f64>)> {
         let mut state = fresh.clone();
         let mut losses = Vec::new();
         for w in &batches {
             let lr = cfg.lr_at(state.step);
             let (nll, _) = stepper.step(w, &mut state, lr)?;
-            losses.push(nll / tokens(batch) as f64);
+            losses.push(nll / positions(batch) as f64);
             state.step += 1;
         }
         stepper.sync(&mut state)?;
         Ok((state, losses))
     };
     let (ref_state, ref_losses) = trajectory(&mut ReferenceStepper::new(&cfg, &layout))?;
-    let (gpu_state, gpu_losses) = trajectory(&mut GpuStepper::new(&cfg, &layout, &fresh, device)?)?;
+    let (gpu_state, gpu_losses) = trajectory(&mut MixedStepper::new(&cfg, &layout, &fresh, device)?)?;
     let max_loss_diff = ref_losses.iter().zip(&gpu_losses).map(|(a, b)| (a - b).abs()).fold(0f64, f64::max);
 
-    // 3. Throughput and memory over increasing batch sizes.
+    // 3. Evaluation of the trained weights on the device against the CPU scorer.
+    let evaluation = evaluation(&layout, &gpu_state.params, &mut data, device)?;
+
+    // 4. Throughput and memory over increasing batch sizes.
     let mut bench = Vec::new();
     for &b in bench_batches {
         let cfg_b = config(seed, b, bench_steps + 3);
         let mut state = TrainState::fresh(&layout, seed);
-        let mut stepper = match GpuStepper::new(&cfg_b, &layout, &state, device) {
+        let mut stepper = match MixedStepper::new(&cfg_b, &layout, &state, device) {
             Ok(s) => s,
             Err(e) => {
                 bench.push(json!({"batch": b, "error": e.to_string()}));
@@ -104,7 +145,7 @@ pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_s
             }
         };
         let memory = stepper.engine().memory()?;
-        let batch_windows = windows(&mut data, b, span);
+        let batch_windows = tokens(&mut data, b * span);
         let mut timed = 0f64;
         for i in 0..bench_steps + 3 {
             let started = Instant::now();
@@ -115,27 +156,27 @@ pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_s
                 timed += started.elapsed().as_secs_f64();
             }
         }
+        let per_step = timed / bench_steps as f64;
         bench.push(json!({
             "batch": b,
-            "tokens_per_second": (tokens(b) * bench_steps) as f64 / timed,
-            "seconds_per_step": timed / bench_steps as f64,
+            "micro_batch": stepper.engine().micro_batch(),
+            "tokens_per_second": positions(b) as f64 / per_step,
+            "seconds_per_step": per_step,
+            "model_tflops_per_second": step_flops(&layout, b) / per_step / 1e12,
             "engine_bytes": memory.engine_bytes,
             "device_free_bytes_after_alloc": memory.device_free_bytes,
         }));
     }
 
-    // 4. FP32 SGEMM against BF16 tensor-core products (FP32 accumulation)
-    // on the matrix shapes of the planned B1 base model.
-    let matmul = matmul::measure(device, &matmul::B1_SHAPES, matmul_repeats, 4096, seed)?;
-
     Ok(json!({
         "format": "noetaryn.gpu-check",
-        "format_version": 3,
+        "format_version": 4,
         "model": cfg.model,
         "parameters": layout.total,
-        "cublas_version": cublas_version,
+        "cublaslt_version": blas::version(),
         "gradient": {
             "batch": batch,
+            "micro_batch": micro_batch,
             "nll_relative_difference": (gpu_nll - ref_nll).abs() / ref_nll,
             "relative_l2_error": rel_l2(&gpu_grad, &ref_grad),
             "worst_tensor": worst.0,
@@ -150,7 +191,7 @@ pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_s
             "max_abs_loss_difference": max_loss_diff,
             "final_params_relative_l2_difference": rel_l2(&gpu_state.params, &ref_state.params),
         },
+        "evaluation": evaluation,
         "throughput": bench,
-        "matmul": matmul,
     }))
 }

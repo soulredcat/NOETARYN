@@ -20,5 +20,5 @@ use super::{err, Buf, GpuError};
 use plan::Plan;
 
 pub use gemm::{Elem, Epilogue, Gemm, Operands};
-pub use lt::Lt;
+pub use lt::{version, Lt};
 pub use tune::table_dir;

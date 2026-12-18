@@ -25,6 +25,12 @@ pub(super) const ALIGN: u64 = 16;
 const TRIALS: usize = 3;
 const REPEATS: usize = 4;
 
+/// The loaded cuBLASLt's version: major·10000 + minor·100 + patch.
+pub fn version() -> usize {
+    // SAFETY: reports the version of the loaded library.
+    unsafe { sys::cublasLtGetVersion() }
+}
+
 /// cuBLASLt handle, workspace and the plans of every product run so far.
 pub struct Lt {
     handle: sys::cublasLtHandle_t,

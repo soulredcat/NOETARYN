@@ -6,7 +6,8 @@ use std::io::{self};
 
 use noetaryn_learn::corpus::dataset::{self, emit};
 use noetaryn_learn::model::Layout;
-use noetaryn_learn::compute::cuda::GpuStepper;
+use noetaryn_learn::compute::cuda::blas;
+use noetaryn_learn::compute::cuda::mixed::MixedStepper;
 use noetaryn_learn::training::{self, load_checkpoint, peak_rss_bytes, Stepper, TokenStream, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
 use noetaryn_store::Digest;
@@ -50,9 +51,9 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
     let document_count = docs.len();
     let stream = TokenStream::pack(docs, cfg.seed);
     let valid = dataset::read_lines(&a.data.join("english-valid.txt"))?;
-    let mut backend = GpuStepper::new(&cfg, &layout, &state, a.cuda_device)?;
+    let mut backend = MixedStepper::new(&cfg, &layout, &state, a.cuda_device)?;
     let run = json!({
-        "format": "noetaryn.g1-run",
+        "format": "noetaryn.training-run",
         "format_version": 1,
         "train_config": cfg,
         "parameters": layout.total,
@@ -63,7 +64,7 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
         "stream_tokens": stream.len(),
         "threads": threads,
         "backend": backend.backend(),
-        "cublas_version": backend.engine().cublas_version()?,
+        "cublaslt_version": blas::version(),
         "gpu_engine_bytes": backend.engine().memory()?.engine_bytes,
         "build_features": build_features(),
         "resumed_from_step": state.step,

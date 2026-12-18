@@ -77,7 +77,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, n-gram baseline |
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |
 | `crates/noetaryn-learn/src/compute/cpu/` | CPU kernels, thread-parallel helpers and the reference stepper (the oracle) |
-| `crates/noetaryn-learn/src/compute/cuda/` | CUDA engine: kernels, buffers, launches, gradients, updates, BF16 tensor-core products |
+| `crates/noetaryn-learn/src/compute/cuda/` | CUDA backend root: device buffers, kernel compilation and launches, library checks |
 | `crates/noetaryn-learn/src/compute/cuda/attention/` | NOETARYN's own causal attention kernels: tiled exact attention with online softmax on tensor cores, deterministic backward |
 | `crates/noetaryn-learn/src/compute/cuda/infer/` | FP32 evaluation on the device: batched document scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer |
 | `crates/noetaryn-learn/src/compute/cuda/mixed/` | The mixed-precision training step: FP32 master weights, BF16 tensor-core products, fused row kernels, micro-batches |
@@ -142,8 +142,8 @@ Enforcement:
 
 ## 4. Rebuild instead of patching around
 When existing code blocks a better design (speed, numerical capability, structure, or these rules), rebuild it properly. Never add workarounds. The following conditions apply:
-- **Registered experiments stay reproducible.** G1, G1b and R1 are defined on the FP32 CUDA engine and the synthetic generators, whose outputs must still regenerate byte-identically.
-- **Validate, measure, then replace.** A rebuilt path is validated against the reference implementation and measured before it replaces the old one. The old path is then deleted (ADR-022), unless it defines a registered experiment.
+- **Registered experiments stay reproducible.** G1, G1b and R1 ran on the FP32 CUDA engine, which was deleted when the maximal engine replaced it. They are reproduced with the binaries of their recorded revisions (section 0). The synthetic generators' outputs must still regenerate byte-identically.
+- **Validate, measure, then replace.** A rebuilt path is validated against the reference implementation and measured before it replaces the old one. The old path is then deleted (ADR-022).
 - **Restructuring proves itself.** A behavior-preserving restructuring is proven by the existing tests, and by unchanged outputs wherever outputs are recorded.
 - **Running jobs are left alone.** A running or resumable experiment keeps the binary built from its recorded source revision.
 

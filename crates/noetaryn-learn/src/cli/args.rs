@@ -74,9 +74,10 @@ pub(super) enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Check the CUDA backend against the reference oracle (gradient, a short
-    /// training trajectory, determinism) and measure its throughput and
-    /// memory over increasing batch sizes.
+    /// Check the CUDA engine against the reference oracle (gradient, a short
+    /// training trajectory, determinism) and GPU evaluation against the CPU
+    /// scorer, and measure training throughput and memory over increasing
+    /// batch sizes.
     GpuCheck {
         #[arg(long, default_value_t = 1)]
         seed: u64,
@@ -90,9 +91,6 @@ pub(super) enum Cmd {
         bench_batches: Vec<usize>,
         #[arg(long, default_value_t = 30)]
         bench_steps: u64,
-        /// Timed repetitions of each matrix product in the FP32/BF16 comparison.
-        #[arg(long, default_value_t = 20)]
-        matmul_repeats: usize,
         /// CUDA device ordinal.
         #[arg(long, default_value_t = 0)]
         device: usize,

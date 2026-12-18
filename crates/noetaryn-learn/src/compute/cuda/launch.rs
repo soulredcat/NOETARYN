@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Kernel names, launch geometry, kernel arguments, and the compilation and
-//! launch of NVRTC kernels.
+//! Launch geometry, kernel arguments, and the compilation and launch of
+//! NVRTC kernels.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,27 +9,6 @@ use cudarc::driver::{CudaContext, CudaFunction, CudaStream, LaunchConfig, PushKe
 use cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
 
 use super::{err, GpuError};
-
-pub(super) const KERNEL_NAMES: [&str; 18] = [
-    "embed",
-    "layernorm_fwd",
-    "layernorm_bwd_dx",
-    "ln_param_partial",
-    "colsum_partial",
-    "sum_chunks",
-    "bias_rows",
-    "gelu_fwd",
-    "gelu_bwd",
-    "split_cols",
-    "merge_cols",
-    "causal_softmax",
-    "softmax_bwd",
-    "xent",
-    "embed_bwd_tok",
-    "embed_bwd_pos",
-    "sumsq_partial",
-    "adamw",
-];
 
 /// Threads per block; the reductions need a power of two.
 pub(super) const BLOCK: u32 = 256;

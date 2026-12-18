@@ -7,8 +7,8 @@
 //!   generators, dataset files.
 //! * [`model`]: decoder-only transformer (layout, CPU forward and
 //!   hand-derived backward pass) and the Witten-Bell n-gram baseline.
-//! * [`compute`]: the CPU oracle and the CUDA training engine (cuBLAS,
-//!   NVRTC kernels, BF16 tensor-core products).
+//! * [`compute`]: the CPU oracle and the CUDA engine (mixed-precision
+//!   training on cuBLASLt and NVRTC kernels, FP32 evaluation on the device).
 //! * [`training`]: deterministic AdamW training loop over a
 //!   [`training::Stepper`] backend, and resumable checkpoints.
 //! * [`evaluation`]: one scoring path for candidate and baselines, Wilson

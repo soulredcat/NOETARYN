@@ -140,6 +140,10 @@ impl<'a> MixedStepper<'a> {
     pub fn new(cfg: &'a TrainConfig, layout: &Layout, state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
         Ok(Self { cfg, graph: None, scorer: None, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
     }
+
+    pub fn engine(&self) -> &MixedEngine {
+        &self.engine
+    }
 }
 
 impl Stepper for MixedStepper<'_> {

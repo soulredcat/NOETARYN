@@ -17,7 +17,10 @@
   - Files are limited to 200, 300 or 400 lines by kind.
   - No dead code.
   - The whole workspace was restructured into that hierarchy without behavior change: all tests pass, and the G1, G1b and R1 data regenerate byte-identically.
-- B1 numerics: BF16 tensor-core matrix products with FP32 accumulation (`noetaryn-learn` compute/cuda/matmul) agree with FP64 products within bfloat16 rounding in tests. `gpu-check` (format 3) compares them with FP32 on the planned B1 shapes. They are not yet used in training.
+- Maximal engine (ADR-026, docs/architecture/ACCELERATION.md): built, validated against the oracle and measured privately.
+  - It has BF16 tensor-core products with fused epilogues and measured algorithms, NOETARYN's own fused attention, and the whole step as one CUDA graph.
+  - Validation and evaluator scoring run on the GPU in FP32.
+  - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
 - No pretrained model, AGI, or independent capability qualification exists.
 
 ## B0 current-state audit (2026-12-18)

@@ -17,7 +17,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use cudarc::cublaslt::sys::{self, cublasLtMatmulAlgo_t as Algo};
+use cudarc::cublaslt::sys::cublasLtMatmulAlgo_t as Algo;
 use cudarc::driver::CudaStream;
 
 use super::*;
@@ -97,9 +97,7 @@ impl Table {
     pub(super) fn open(stream: &CudaStream, dir: Option<&Path>) -> Result<Self, GpuError> {
         let uuid = stream.context().uuid().map_err(err)?;
         let device: String = uuid.bytes.iter().map(|&b| format!("{:02x}", b as u8)).collect();
-        // SAFETY: reports the version of the loaded library.
-        let version = unsafe { sys::cublasLtGetVersion() };
-        let file = format!("cublaslt-{version}-{device}.txt");
+        let file = format!("cublaslt-{}-{device}.txt", super::version());
         let name = (dir.map(|d| d.join(&file)), file);
         let mut tables = tables();
         if !tables.contains_key(&name) {

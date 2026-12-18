@@ -42,8 +42,8 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(io::Error::other)?);
         }
         Cmd::Train(a) => run_train(a)?,
-        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, matmul_repeats, device, out } => {
-            let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, matmul_repeats, device)?;
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, out } => {
+            let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, device)?;
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
