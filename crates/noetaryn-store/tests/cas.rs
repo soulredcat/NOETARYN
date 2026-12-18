@@ -119,6 +119,29 @@ fn concurrent_publish_of_distinct_content() {
     assert_eq!(report.staging_files, 0);
 }
 
+/// Many small puts from many threads: every fourth object is written by all
+/// sixteen threads at once, so new and duplicate objects publish side by side.
+#[test]
+fn concurrent_small_puts_with_shared_duplicates() {
+    let (_d, cas) = new_store();
+    let seed = |t: u64, i: u64| if i % 4 == 0 { 7_000 + i } else { t * 1_000 + i };
+    let receipts: Vec<(u64, u64, PutReceipt)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..16u64)
+            .map(|t| {
+                let cas = &cas;
+                s.spawn(move || (0..64u64).map(|i| (seed(t, i), 1_000 + i, cas.put(&mut SyntheticReader::new(seed(t, i), 1_000 + i)).unwrap())).collect::<Vec<_>>())
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(receipts.iter().all(|(seed, len, r)| r.digest == digest_of_stream(*seed, *len) && r.bytes == *len));
+    let count = |o: PutOutcome| receipts.iter().filter(|(_, _, r)| r.outcome == o).count();
+    assert_eq!((count(PutOutcome::Stored), count(PutOutcome::Deduplicated)), (16 * 48 + 16, 16 * 15));
+    let report = cas.fsck(8).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!((report.objects_verified, report.staging_files), (16 * 48 + 16, 0));
+}
+
 #[test]
 fn corruption_is_detected_quarantined_and_repaired() {
     let (_d, cas) = new_store();
