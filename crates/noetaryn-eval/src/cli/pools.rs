@@ -91,7 +91,7 @@ pub(super) fn check_pool(state: &State, name: &str, train: Digest) -> io::Result
     let _lock = state.lock()?;
     let (p, pool, held) = HeldOut::open(state, name)?;
     let started = Instant::now();
-    let summary = check(BufReader::with_capacity(STDIN_BUFFER, io::stdin()), &pool, &held, threads())?;
+    let summary = check(BufReader::with_capacity(STDIN_BUFFER, io::stdin()), &pool, &held, threads(), &p.dir)?;
     if summary.training_pool_sha256 != train {
         return Err(invalid(format!("standard input carries pool {}, not {train}", summary.training_pool_sha256)));
     }

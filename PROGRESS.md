@@ -62,6 +62,8 @@
   - Wikipedia: indexed multistream ranges are decoded in parallel by the system `bzip2` and committed in source order; pages are parsed from XML and wikitext is normalized without expanding templates.
   - Human dialogue: invalid turns prune their descendants, and each branch becomes its own conversation.
   - English and quality gates, exact deduplication by SHA-256, and near-duplicate candidates from MinHash bands confirmed by exact shingle-set comparison (checked against exhaustive comparison on generated groups).
+  - Corpus-scale intake preparation: the downloaded Wikipedia index has 26,042,560 indexed pages over 260,462 ranges, a first indexed offset of 567 bytes and a maximum compressed range of 5,266,343 bytes. The first range's page IDs match the index. A fixture covers independent unindexed header and footer streams. The dialogue source schemas and maximum input-line sizes fit the parser's declared limits.
+  - Deduplication's exact-comparison scratch file now uses independent checksummed Zstandard frames on the CAS filesystem, and the evaluator uses its own private state volume. Exact aliases point to the retained entry ID, reducing index memory. A 90,000-record generated benchmark against the preceding revision produced an identical decision fingerprint (30,000 retained, 30,000 near duplicates and 30,000 exact duplicates). Scratch bytes fell from 45,736,800 to 5,016,953; peak RSS was 38,380 and 34,232 KiB, and elapsed time was 2.829 and 3.128 seconds for the original and compressed index respectively. The compressed spool permits a larger corpus on disk. Detailed measurements stay private.
 - No pretrained model, AGI, or independent capability qualification exists.
 
 ## B0 current-state audit (2026-12-18)

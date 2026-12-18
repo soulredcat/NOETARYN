@@ -34,3 +34,30 @@ fn refuse_bad_index_or_compressed_input() {
         assert!(read(&mut input, 7, idx, &mut budget, |_| Ok(())).is_err());
     }
 }
+
+#[test]
+fn multistream_header_and_footer_can_be_separate_unindexed_streams() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let compress = |text: &str| {
+        let mut child = Command::new("/usr/bin/bzip2").arg("-c").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    let header = compress("<mediawiki><siteinfo><sitename>Fixture</sitename></siteinfo>");
+    let one = compress("<page><ns>0</ns><id>7</id><revision><text>The first page.</text></revision></page>");
+    let two = compress("<page><ns>0</ns><id>8</id><revision><text>The second page.</text></revision></page>");
+    let footer = compress("</mediawiki>");
+    let index = format!("{}:7:First\n{}:8:Second\n", header.len(), header.len() + one.len());
+    let bytes = [header, one, two, footer].concat();
+    let len = bytes.len() as u64;
+    let mut budget = 1 << 20;
+    let mut ids = Vec::new();
+    read(&mut Cursor::new(bytes), len, Box::new(Cursor::new(compress(&index))), &mut budget, |item| {
+        ids.push(item.key);
+        Ok(())
+    }).unwrap();
+    assert_eq!(ids, ["7", "8"]);
+}

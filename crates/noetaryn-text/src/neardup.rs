@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Near-duplicate detection. Stable MinHash bands select candidates; only an
 //! exact comparison of shingle sets confirms a near match. The text kept for
-//! that comparison lives in an anonymous file, so an index over a whole
-//! corpus holds only signatures in memory.
+//! that comparison lives in an anonymous compressed file on an explicitly
+//! selected filesystem, so a corpus holds only index metadata in memory.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::os::unix::fs::FileExt;
+use std::path::Path;
+
+use zstd::bulk::{Compressor, Decompressor};
+use zstd::zstd_safe::CParameter;
 
 use noetaryn_store::Digest;
 
@@ -87,33 +92,57 @@ pub fn similar(a: &str, b: &str) -> bool {
 struct Entry {
     digest: Digest,
     start: u64,
-    len: usize,
+    physical_len: usize,
+    logical_len: usize,
     previous: [u32; BANDS],
 }
 
 /// Retained signatures, searchable by band.
-#[derive(Debug)]
 pub struct Index {
-    exact: HashMap<Digest, Digest>,
+    exact: HashMap<Digest, u32>,
     heads: [HashMap<u64, u32>; BANDS],
     entries: Vec<Entry>,
     text: BufWriter<File>,
     offset: u64,
+    compressor: Compressor<'static>,
+    decoder: Decompressor<'static>,
+}
+
+impl fmt::Debug for Index {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Index").field("retained", &self.entries.len()).field("identities", &self.exact.len())
+            .field("scratch_bytes", &self.offset).finish_non_exhaustive()
+    }
 }
 
 impl Index {
-    pub fn new() -> Result<Self> {
+    /// Creates an anonymous, automatically removed scratch file on `directory`.
+    /// Each retained normalized document is an independently checksummed frame.
+    pub fn new(directory: &Path) -> Result<Self> {
+        let mut compressor = Compressor::new(1)?;
+        compressor.set_parameter(CParameter::ChecksumFlag(true))?;
         Ok(Self {
             exact: HashMap::new(),
             heads: std::array::from_fn(|_| HashMap::new()),
             entries: vec![],
-            text: BufWriter::with_capacity(1 << 20, tempfile::tempfile()?),
+            text: BufWriter::with_capacity(1 << 20, tempfile::tempfile_in(directory)?),
             offset: 0,
+            compressor,
+            decoder: Decompressor::new()?,
         })
+    }
+
+    /// Physical bytes of the compressed scratch file, including buffered bytes.
+    pub fn scratch_bytes(&self) -> u64 {
+        self.offset
     }
 
     /// The retained document `sig` duplicates, exactly or nearly, if any.
     pub fn find(&mut self, sig: &Signature) -> Result<Option<(&'static str, Digest)>> {
+        Ok(self.locate(sig)?.map(|(kind, id)| (kind, self.entries[id as usize].digest)))
+    }
+
+    fn locate(&mut self, sig: &Signature) -> Result<Option<(&'static str, u32)>> {
         if let Some(&first) = self.exact.get(&sig.digest) {
             return Ok(Some(("exact", first)));
         }
@@ -132,10 +161,14 @@ impl Index {
         }
         for id in candidates {
             let entry = &self.entries[id as usize];
-            let mut bytes = vec![0; entry.len];
-            self.text.get_ref().read_exact_at(&mut bytes, entry.start)?;
+            let mut frame = vec![0; entry.physical_len];
+            self.text.get_ref().read_exact_at(&mut frame, entry.start)?;
+            let bytes = self.decoder.decompress(&frame, entry.logical_len)?;
+            if bytes.len() != entry.logical_len {
+                return Err("deduplication scratch frame has a different logical size".into());
+            }
             if similar(&sig.text, std::str::from_utf8(&bytes)?) {
-                return Ok(Some(("near", entry.digest)));
+                return Ok(Some(("near", id)));
             }
         }
         Ok(None)
@@ -144,24 +177,27 @@ impl Index {
     /// Retains `sig` unless it duplicates a retained document, which it
     /// then names; the first retained copy wins.
     pub fn insert(&mut self, sig: Signature) -> Result<Option<(&'static str, Digest)>> {
-        if let Some(found) = self.find(&sig)? {
-            self.exact.insert(sig.digest, found.1);
-            return Ok(Some(found));
+        if let Some((kind, first)) = self.locate(&sig)? {
+            self.exact.insert(sig.digest, first);
+            return Ok(Some((kind, self.entries[first as usize].digest)));
         }
         let id = u32::try_from(self.entries.len())?;
         if id == EMPTY {
             return Err("deduplication index capacity exceeded".into());
         }
+        let frame = self.compressor.compress(sig.text.as_bytes())?;
+        let next_offset = self.offset.checked_add(frame.len() as u64).ok_or("deduplication scratch offset overflow")?;
+        self.text.write_all(&frame)?;
         let previous = std::array::from_fn(|i| self.heads[i].insert(sig.bands[i], id).unwrap_or(EMPTY));
-        self.text.write_all(sig.text.as_bytes())?;
         self.entries.push(Entry {
             digest: sig.digest,
             start: self.offset,
-            len: sig.text.len(),
+            physical_len: frame.len(),
+            logical_len: sig.text.len(),
             previous,
         });
-        self.offset += sig.text.len() as u64;
-        self.exact.insert(sig.digest, sig.digest);
+        self.offset = next_offset;
+        self.exact.insert(sig.digest, id);
         Ok(None)
     }
 }

@@ -11,7 +11,8 @@ use crate::*;
 
 #[test]
 fn lsh_matches_exhaustive_greedy_decisions_on_generated_groups() {
-    let mut index = Index::new().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let mut index = Index::new(scratch.path()).unwrap();
     let mut retained: Vec<(Digest, String)> = Vec::new();
     let mut accepted = 0;
     let mut near = 0;
@@ -36,6 +37,8 @@ fn lsh_matches_exhaustive_greedy_decisions_on_generated_groups() {
         }
     }
     assert_eq!((accepted, near, exact), (60, 30, 30));
+    assert!(index.scratch_bytes() < retained.iter().map(|(_, text)| text.len() as u64).sum::<u64>());
+    assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
     assert!(similar("a b c d e f g h", "a b c d e f g h i"));
     assert!(!similar("a b c d e f g h", "a b c d e f g h i j"));
 }
@@ -44,7 +47,8 @@ fn lsh_matches_exhaustive_greedy_decisions_on_generated_groups() {
 fn find_only_reads_the_index() {
     let words: Vec<_> = (0..60).map(|i| format!("term{i}")).collect();
     let (text, near) = (words.join(" "), words[1..].join(" "));
-    let mut index = Index::new().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let mut index = Index::new(scratch.path()).unwrap();
     let sig = |t: &str, dialogue| Signature::new(Digest::of(t.as_bytes()), t, dialogue);
     assert!(index.find(&sig(&text, false)).unwrap().is_none());
     assert!(index.find(&sig(&text, false)).unwrap().is_none(), "find retains nothing");
@@ -52,6 +56,8 @@ fn find_only_reads_the_index() {
     assert_eq!(index.find(&sig(&text, false)).unwrap().map(|f| f.0), Some("exact"));
     assert_eq!(index.find(&sig(&near, false)).unwrap().map(|f| f.0), Some("near"));
     assert!(index.find(&sig(&near, true)).unwrap().is_none(), "a dialogue never matches an article");
+    assert_eq!(index.insert(sig(&near, false)).unwrap(), Some(("near", Digest::of(text.as_bytes()))));
+    assert_eq!(index.find(&sig(&near, false)).unwrap(), Some(("exact", Digest::of(text.as_bytes()))));
 }
 
 fn document(source: Digest, key: &str, body: Body) -> Document {

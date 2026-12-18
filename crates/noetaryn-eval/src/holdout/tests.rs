@@ -89,7 +89,7 @@ fn check_finds_held_documents_and_their_duplicates() {
     let (held, _) = draw(stream(&cas, root).as_slice(), 3, HALF).unwrap();
     let ids = identities(&held);
     let rest: Vec<Document> = docs.iter().filter(|d| !ids.contains(&format!("{}\n", d.id()))).cloned().collect();
-    let run = |train: &[Document], parents: Vec<Digest>, split: &str| check(stream(&cas, pool(&cas, train, split, parents)).as_slice(), &root, &held, 4);
+    let run = |train: &[Document], parents: Vec<Digest>, split: &str| check(stream(&cas, pool(&cas, train, split, parents)).as_slice(), &root, &held, 4, dir.path());
 
     let clean = run(&rest, vec![root], "train").unwrap();
     assert!(clean.excluded && clean.violations.is_empty());

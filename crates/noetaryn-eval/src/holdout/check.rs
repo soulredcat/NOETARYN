@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, BufRead};
+use std::path::Path;
 
 use noetaryn_store::Digest;
 use noetaryn_text::{dedup_policy, Document, Index, PoolReader, Signature, StreamCounts};
@@ -44,7 +45,7 @@ fn signatures(shard: &[Document], threads: usize) -> Vec<Signature> {
 
 /// Reads a training pool from `input` and checks it against the documents
 /// held out of `pool`.
-pub fn check(input: impl BufRead, pool: &Digest, held: &[Document], threads: usize) -> io::Result<CheckSummary> {
+pub fn check(input: impl BufRead, pool: &Digest, held: &[Document], threads: usize, scratch: &Path) -> io::Result<CheckSummary> {
     let reader = PoolReader::open(input).map_err(io::Error::other)?;
     require_split(&reader, "train")?;
     if !reader.manifest.parent_digests.contains(pool) {
@@ -52,7 +53,7 @@ pub fn check(input: impl BufRead, pool: &Digest, held: &[Document], threads: usi
     }
     let training_pool_sha256 = reader.root;
     let ids: HashSet<String> = held.iter().map(Document::id).collect();
-    let mut index = Index::new().map_err(io::Error::other)?;
+    let mut index = Index::new(scratch).map_err(io::Error::other)?;
     for d in held {
         index.insert(signature(d)).map_err(io::Error::other)?;
     }

@@ -25,6 +25,7 @@ pub(crate) struct Audit {
 pub(crate) struct Pool {
     pub audit: Audit,
     pub shards: Vec<(usize, ObjectRef)>,
+    pub dedup_scratch_bytes: u64,
 }
 
 struct Buffer {
@@ -84,9 +85,10 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
     let mut pool = Pool {
         audit: Audit::default(),
         shards: vec![],
+        dedup_scratch_bytes: 0,
     };
     let mut budget = plan.max_decoded_bytes;
-    let mut index = Index::new()?;
+    let mut index = Index::new(&cas.root().join("staging"))?;
     for (origin, source) in plan.sources.iter().enumerate() {
         let source_sha256 = source.file.sha256;
         let mut input = cas.open(&source_sha256)?;
@@ -156,5 +158,6 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
         return Err("no eligible records, refusing to publish an empty corpus".into());
     }
     pool.audit.decoded_bytes = plan.max_decoded_bytes - budget;
+    pool.dedup_scratch_bytes = index.scratch_bytes();
     Ok(pool)
 }

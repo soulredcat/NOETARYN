@@ -132,6 +132,6 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jobs: usiz
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
         "manifest": root, "parents": parents, "newly_published": receipt.newly_published,
-        "audit": pool.audit, "shards": pool.shards.len(), "jobs": jobs,
+        "audit": pool.audit, "shards": pool.shards.len(), "jobs": jobs, "dedup_scratch_bytes": pool.dedup_scratch_bytes,
     }))
 }
