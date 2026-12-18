@@ -211,3 +211,79 @@ Resources:
 Failures and deviations:
 - R1 was interrupted externally twice. Both times it resumed bitwise-identically from its checkpoints (amendment A1).
 - The owner then stopped it (amendment A2). The evaluator's `r1` and `r1_control` slots remain unused, and the protocol stays undecided.
+
+## E005 — R2 lookup traces for chain reasoning on the maximal engine (protocol r2)
+Purpose: test once, on the maximal engine, whether writing the lookup path before the value (`?b=` → `c,a,7`) improves chain reasoning, generalizes to more hops than were trained, and keeps the other skills. The question, candidates, exam and rules were pre-registered in docs/experiments/R2.md (commit de3def5) before any R2 data existed. The binding protocol `contracts/evaluation/r2.json` (sha256 `02ed0905…`, commit 43d7603) was committed before it was declared. The decision is the independent evaluator's.
+
+Status: **completed; valid. H1, H2, H4 and K1–K4 are accepted; H3 is rejected.**
+- **Data.** Generated from fresh private seeds with R1's generator configuration: 0 split collisions, and 4,750 reasoning test items rejected because they were already seen.
+- **Training.** Seeds 1–3 and the label-shuffled control ran 8,000 steps each on the maximal engine from revision de3def5 (backend `cuda-mixed`, micro-batch 128).
+- **Evaluator.** The evaluator was reinstalled from de3def5 for GPU scoring (binary `cdb7bbb3…`; same key; contracts/evaluator/installs.md). It then:
+  - declared the protocol;
+  - excluded the G1, G1b, R2 and R2-control training shards by semantic key;
+  - sealed a new 9,000-item exam (`b9aa6b3a…`): 3,000 IID, 1,500 OOD 1 and 1,500 OOD 2 reasoning items, plus 1,000 English documents and 3,000 agreement pairs;
+  - scored all ten candidates in FP32 on the GPU, and decided.
+- **Signed statements.** The 17 signed statements are in `contracts/evaluation/statements/r2.jsonl`. All of them verify against the evaluator's published key:
+  `noetaryn-evaluator verify --allowed-signers contracts/evaluator/allowed_signers contracts/evaluation/statements/r2.jsonl`.
+
+Decision (each hypothesis needs at least 2 of 3 R2 seeds with a Wilson 95% lower bound above the highest G1 and G1b upper bound):
+
+| Rule | Metric | Bar | R2 seeds 1, 2, 3 | Outcome |
+|---|---|---|---|---|
+| H1 | IID chain (1–3 hops) | 56.5 | 100.0, 100.0, 100.0 | accepted (3/3) |
+| H2 | OOD 1 chain (4 hops) | 62.4 | 100.0, 100.0, 91.6 | accepted (3/3) |
+| H3 | OOD 2 chain (5–6 hops) | 61.1 | 45.0, 27.0, 44.0 | rejected (0/3) |
+| H4 | IID, all families, over G1 | 42.0 | 100.0, 100.0, 99.97 | accepted (3/3) |
+| K1–K3 | IID add, IID reverse, agreement | floor 99.0 | lowest 100.0, 99.9, 100.0 | accepted |
+| K4 | English test bits/byte | at most 0.7705 | 0.7613, 0.7607, 0.7604 | accepted |
+| V1–V3 | Control: IID reverse, add, chain | at most 5, 5, 15 | 0.0, 0.0, 10.6 | valid |
+| V4 | G1b IID add | floor 95.0 | lowest 100.0 | valid |
+
+Independent results. Rates are percentages with Wilson 95% intervals in brackets; the splits are those of E004.
+
+| Metric | R2 seed 1 | R2 seed 2 | R2 seed 3 | R2 control |
+|---|---|---|---|---|
+| English test bits/byte | 0.761 | 0.761 | 0.760 | 0.761 |
+| Agreement, all conditions | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] |
+| IID, reverse | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 99.9 [99.4, 100.0] | 0.0 [0.0, 0.4] |
+| IID, add | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 0.0 [0.0, 0.4] |
+| IID, chain | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 10.6 [8.8, 12.7] |
+| OOD 1, reverse | 44.6 [40.3, 49.0] | 71.8 [67.7, 75.6] | 79.8 [76.1, 83.1] | 0.0 [0.0, 0.8] |
+| OOD 1, add | 0.8 [0.3, 2.0] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| OOD 1, chain | 100.0 [99.2, 100.0] | 100.0 [99.2, 100.0] | 91.6 [88.8, 93.7] | 9.6 [7.3, 12.5] |
+| OOD 2, reverse | 0.0 [0.0, 0.8] | 1.0 [0.4, 2.3] | 7.8 [5.8, 10.5] | 0.0 [0.0, 0.8] |
+| OOD 2, add | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| OOD 2, chain | 45.0 [40.7, 49.4] | 27.0 [23.3, 31.1] | 44.0 [39.7, 48.4] | 10.2 [7.8, 13.2] |
+
+| Metric | G1 seed 1 | G1 seed 2 | G1 seed 3 | G1B seed 1 | G1B seed 2 | G1B seed 3 |
+|---|---|---|---|---|---|---|
+| English test bits/byte | 0.769 | 0.769 | 0.770 | 0.761 | 0.761 | 0.760 |
+| Agreement, all conditions | 100.0 [99.9, 100.0] | 100.0 [99.8, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] | 100.0 [99.9, 100.0] |
+| IID, reverse | 99.9 [99.4, 100.0] | 98.7 [97.8, 99.2] | 99.4 [98.7, 99.7] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] |
+| IID, add | 0.4 [0.2, 1.0] | 0.1 [0.0, 0.6] | 0.3 [0.1, 0.9] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] | 100.0 [99.6, 100.0] |
+| IID, chain | 20.4 [18.0, 23.0] | 15.8 [13.7, 18.2] | 20.2 [17.8, 22.8] | 53.4 [50.3, 56.5] | 53.2 [50.1, 56.3] | 53.4 [50.3, 56.5] |
+| OOD 1, reverse | 54.4 [50.0, 58.7] | 27.6 [23.9, 31.7] | 30.6 [26.7, 34.8] | 62.8 [58.5, 66.9] | 70.4 [66.3, 74.2] | 42.6 [38.3, 47.0] |
+| OOD 1, add | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.2 [0.0, 1.1] | 0.4 [0.1, 1.4] |
+| OOD 1, chain | 23.0 [19.5, 26.9] | 15.2 [12.3, 18.6] | 19.2 [16.0, 22.9] | 58.2 [53.8, 62.4] | 56.0 [51.6, 60.3] | 58.2 [53.8, 62.4] |
+| OOD 2, reverse | 0.8 [0.3, 2.0] | 0.2 [0.0, 1.1] | 0.0 [0.0, 0.8] | 0.4 [0.1, 1.4] | 2.4 [1.4, 4.1] | 0.0 [0.0, 0.8] |
+| OOD 2, add | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] | 0.0 [0.0, 0.8] |
+| OOD 2, chain | 16.6 [13.6, 20.1] | 14.2 [11.4, 17.5] | 18.2 [15.1, 21.8] | 56.8 [52.4, 61.1] | 54.8 [50.4, 59.1] | 53.6 [49.2, 57.9] |
+
+Observations:
+- **Lookup traces fix chain reasoning in distribution.** All three R2 seeds answer every 1–3-hop chain (100.0%), where G1b stays at 53.2–53.4% on the same sealed exam. This is the project's first reasoning improvement decided by the independent evaluator.
+- **They generalize one hop beyond training, not three.** At 4 hops R2 reaches 91.6–100%, against 56.0–58.2% for G1b. At 5–6 hops it falls to 27.0–45.0%, below G1b's 53.6–56.8%. G1b's accuracy does not depend on chain length (E004), while R2's breaks between 4 and 5–6 hops. The cause is not identified, and the sealed exam does not expose per-item errors.
+- **No skill was lost.** Addition and reversal stay exact in distribution, agreement stays at 100%, and English bits per byte (0.760–0.761) equals G1b's.
+- **The control learned no reasoning.** It scores 0% on reversal and addition, and 9.6–10.6% on chains at every length, which is the floor of guessing among the values in the prompt.
+- **Length generalization of reversal and addition is unchanged.** It is exploratory here: reversal holds partly at 9–10 letters (44.6–79.8%) and collapses at 11–12 (0–7.8%); addition fails from 4 digits (at most 0.8%).
+- **The frozen candidates reproduce E004 on a new exam.** Every G1 and G1b interval overlaps its E004 interval.
+- **The candidate-side cross-check agreed with the evaluator.** On its own 4-hop items it gave R2 99.4–100% for seeds 1–2 and 84.4% for seed 3, which is also the least stable seed independently (91.6%).
+
+Resources:
+- The R2 protocol took 28 minutes within its 2-hour budget. That covers building, data generation, four training runs, the candidate-side cross-check and the baselines.
+- Each R2 run trained in about 6.7 minutes; an R1 run of the same model and schedule took about 21 minutes on the FP32 engine.
+- The evaluator declared, excluded, sealed, scored all ten candidates and decided in 26 seconds.
+
+Failures, deviations and limitations:
+- None during training or evaluation. The evaluator reinstallation was pre-registered.
+- A first installation command was run from the wrong directory and changed nothing.
+- Limitations: the training shards of each role are the researcher's declaration, and the exam is synthetic. The cause of the break between 4 and 5–6 hops is untested.
