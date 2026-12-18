@@ -54,6 +54,35 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare the B1 conversation protocol and its corpus binding (JSON on stdin).
+    DeclareConversation {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Seal the examiner's privately provisioned conversation questions.
+    SealConversation {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score a frozen tokenizer v2 checkpoint on the sealed conversation exam.
+    ScoreConversation {
+        #[arg(long)]
+        protocol: String,
+        #[arg(long)]
+        role: String,
+        #[arg(long)]
+        label: String,
+    },
+    /// Apply the pre-registered conversation rules once every role is scored.
+    DecideConversation {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Conversation protocol status, without the private questions or answers.
+    ConversationStatus {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

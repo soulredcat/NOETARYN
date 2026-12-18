@@ -37,6 +37,12 @@ impl HeldOut {
             .map_err(|e| invalid(e.to_string()))?;
         let pool = serde_json::from_value(summary["pool_sha256"].clone()).map_err(|e| invalid(e.to_string()))?;
         let held = Document::parse_shard(&fs::read(p.dir.join("heldout.jsonl"))?).map_err(io::Error::other)?;
+        for doc in &held {
+            doc.verify().map_err(io::Error::other)?;
+        }
+        if summary["identities_sha256"].as_str() != Some(Digest::of(identities(&held).as_bytes()).to_hex().as_str()) {
+            return Err(invalid("held-out identities differ from their recorded digest"));
+        }
         Ok((p, pool, held))
     }
 
@@ -95,4 +101,23 @@ pub(super) fn check_pool(state: &State, name: &str, train: Digest) -> io::Result
 
 pub(super) fn pool_log(state: &State, name: &str) -> io::Result<()> {
     log::print_log(&HeldOut::at(state, name)?.dir.join("log.jsonl"))
+}
+
+/// The documents and signed evidence that the declared training pool has
+/// already been screened against this hold-out.
+pub(super) struct CheckedPool {
+    pub pool: Digest,
+    pub held: Vec<Document>,
+    pub training_receipt: Digest,
+}
+
+pub(super) fn checked_pool(state: &State, name: &str, train: Digest) -> io::Result<CheckedPool> {
+    let (p, pool, held) = HeldOut::open(state, name)?;
+    let hash = train.to_hex();
+    let receipt = log::entries(&p.dir.join("log.jsonl"))?.into_iter().find(|(_, s)| {
+        s["kind"] == "training-pool" && s["training_pool"]["training_pool_sha256"] == hash
+            && s["training_pool"]["excluded"] == true
+            && s["training_pool"]["held_out_pool_sha256"] == pool.to_hex()
+    }).ok_or_else(|| invalid("the declared training pool has no clean hold-out check"))?;
+    Ok(CheckedPool { pool, held, training_receipt: Digest::of(receipt.0.statement.as_bytes()) })
 }

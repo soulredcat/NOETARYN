@@ -109,6 +109,13 @@ pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
     if version != format_version(&config) {
         return Err(bad(format!("checkpoint version {version} does not match its trace steps or dialogue objective")));
     }
+    let total = config.model.parameter_count().ok_or_else(|| bad("checkpoint parameter count overflows"))?;
+    let expected_bytes = total.checked_mul(12).ok_or_else(|| bad("checkpoint byte count overflows"))? as u64;
+    let tensor_count = config.model.n_layer.checked_mul(12).and_then(|n| n.checked_add(4)).and_then(|n| n.checked_mul(3));
+    let stored_bytes: u64 = st.tensors.values().map(|t| t.data_offsets[1] - t.data_offsets[0]).sum();
+    if tensor_count != Some(st.tensors.len()) || stored_bytes != expected_bytes {
+        return Err(bad("checkpoint tensor count or size differs from its model dimensions"));
+    }
     let layout = Layout::new(config.model);
     let step: u64 = meta("step")?.parse().map_err(|_| bad("invalid step"))?;
     let sampler = rng_from_hex(&meta("sampler_state")?).ok_or_else(|| bad("invalid sampler state"))?;
@@ -117,6 +124,9 @@ pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
         for (prefix, buf) in ["param", "adam_m", "adam_v"].iter().zip(bufs.iter_mut()) {
             let name = format!("{prefix}/{}", t.name);
             let values = st.f32(&name).map_err(|e| bad(format!("{name}: {e}")))?;
+            if values.iter().any(|v| !v.is_finite()) {
+                return Err(bad(format!("{name}: non-finite tensor values")));
+            }
             let info = &st.tensors[&name];
             if info.shape.iter().map(|&d| d as usize).collect::<Vec<_>>() != t.shape {
                 return Err(bad(format!("{name}: shape mismatch")));

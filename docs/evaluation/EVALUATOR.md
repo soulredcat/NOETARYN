@@ -36,6 +36,7 @@ The statement kinds are:
 - `decision`: each rule's result, validity, accepted and rejected hypotheses, and the receipts used (sequence, candidate digest, statement digest).
 - `holdout`: the unsplit pool, its document counts, the rates per kind, the held-out counts and text bytes, and the SHA-256 of the held-out identities.
 - `training-pool`: one training pool checked against a hold-out: its digest, document counts, the deduplication policy, and the identity, exact and near-duplicate violations with the first identities of each.
+- `declare-conversation`, `seal-conversation`, `score-conversation`, `decision-conversation`: the B1 corpus binding, sealed question digest and counts, aggregate candidate metrics and the decision under the declared rules.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
 
@@ -94,6 +95,46 @@ Natural-language evaluation needs documents no candidate was trained on (docs/ph
 3. `heldout-keys` prints those identities. `noetaryn-data split` builds the training pool from the rest, keeping each document's bytes and order, and records the identities' SHA-256 in its manifest.
 4. `check-pool` reads a training pool the same way. It must be derived from the held-out pool. A document that is held out, an exact copy of a held-out document, or a near duplicate under the ingestion policy (MinHash bands, confirmed by exact 5-word shingle sets at 80% Jaccard similarity) is a violation. The statement is signed either way and says whether the pool is clean.
 
+## Conversation protocols (B1)
+
+A conversation protocol uses format `noetaryn.conversation-protocol`, version 1. Before any candidate is scored, it binds one named hold-out, the SHA-256 of a training pool already signed as excluded from that hold-out, its token manifest and tokenizer manifest, the tokenizer identity, the validation rate, the hash of the independently authored questions, a generation limit, fixed role slots and the same pre-registered verdict rules used for synthetic exams. Each role pins the model shape and completed training steps. A tuned role names its base role; its checkpoint must name a base checkpoint already scored under that role.
+
+The researcher transfers the exact manifests and tokenizer specification and merge table with `tools/evaluator/conversation_binding.py`. The evaluator verifies their hashes, kinds and parent relationships against the checked training pool, and verifies the tokenizer identity and candidate vocabulary. Candidate checkpoints must carry format-v3 corpus lineage (docs/phases/B1.md). Token-shard production is the researcher's declared input; the corpus receipt checks normalized text for held-out and near-duplicate exposure.
+
+### Examiner-authored questions
+
+The examiner independently prepares one UTF-8 JSON file in format `noetaryn.conversation-exam`, version 1, containing a `tasks` array. It is installed by the owner in the evaluator's private directory `conversation-exams/<protocol>.json`, owned by the evaluator with mode 0600. The evaluator CLI provides no command to write this file. Its digest is declared in the protocol before scoring, and the sealed copy never leaves the evaluator's custody.
+
+Each task has a unique `id` and one of three `kind` values:
+
+- `factual` carries `article` (a held-out document identity), `context` (an exact excerpt), `question` and `answers` (accepted exact answers). Every accepted answer must occur in the excerpt. The context and question are supplied together to the model.
+- `format` carries `instruction` and a `requirement` object. Types are `json_object` (`keys`, exactly the requested key set), `json_array` (`length`), and `lines` (`count`, with no blank lines).
+- `abstention` carries `article`, `context`, `question` and `answers`. The examiner verifies that the question is unanswerable from the excerpt and defines the accepted expressions of uncertainty.
+
+Factual and abstention answer comparison folds case and whitespace while retaining punctuation. The seal verifies each article excerpt, all three nonempty task sets, unique tasks and prompts, the questions' hash and that the longest tokenized prompt plus the answer limit fits every declared model. No question text, token sequence or candidate answer is printed in receipts or errors.
+
+### Scoring and decision
+
+The model is evaluated in FP32 on CUDA, using its frozen tokenizer:
+- `articles.bits_per_byte` scores the held-out articles in sliding context windows.
+- `dialogue.bits_per_byte` scores only the assistant's text and end-of-turn tokens per assistant text byte.
+- `factual`, `format` and `abstention` are exact task proportions with Wilson 95% intervals. Prompts have conversation role tokens. Generation is greedy, bounded by the declared number of tokens and stopped by the end-of-turn token. A generation containing another role or document marker or invalid UTF-8 fails the task.
+
+Each signed score binds the candidate, exam, checked-pool receipt, objective and five metrics. Duplicate labels, duplicate checkpoints, undeclared base lineage and overfilled roles are refused. The decision records the results of the declared rules and the exact score receipts used. A B1 report may establish a baseline; it does not confer the charter's conversational or scientific qualification.
+
+The protocol JSON contains `format`, `format_version`, `name`, `pool` (the hold-out name), `training_pool`, `token_manifest`, `tokenizer_manifest`, `tokenizer`, `valid_per_million`, `questions_sha256`, `max_answer_tokens`, `roles` and `rules`. Each role contains `slots`, `model` (the checkpoint's model configuration), `training_steps` and optionally `base_role`. The rule paths are the five metric names above.
+
+```sh
+python3 tools/evaluator/conversation_binding.py PRIVATE/b1-protocol.json PRIVATE/cas | tools/evaluator/run.sh declare-conversation --protocol b1
+# The owner provisions the private, independently authored question file.
+tools/evaluator/run.sh seal-conversation --protocol b1
+tools/evaluator/run.sh score-conversation --protocol b1 --role base --label base-seed1 < PRIVATE/base/checkpoint.safetensors
+tools/evaluator/run.sh score-conversation --protocol b1 --role dialogue --label dialogue-seed1 < PRIVATE/dialogue/checkpoint.safetensors
+tools/evaluator/run.sh decide-conversation --protocol b1
+tools/evaluator/run.sh conversation-status --protocol b1
+tools/evaluator/run.sh log --protocol b1 > PRIVATE/b1-receipts.jsonl
+```
+
 ## Use (researcher)
 ```sh
 tools/evaluator/run.sh declare --protocol r1 < contracts/evaluation/r1.json
@@ -131,6 +172,6 @@ An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a 
 
 ## Limitations
 - One machine. The evaluator account is separated from the researcher account by the operating system, and the administrator can read everything. Separate hardware or a separate operator is stronger and remains an owner decision.
-- A checkpoint does not record which shard it was trained on. A role's training shards are the researcher's declaration, and the evaluator excludes all of them.
+- Legacy synthetic checkpoints do not record their training shards; the evaluator checks the shards declared by their roles. Corpus format-v3 checkpoints pin the token manifest and validation split, and the conversation evaluator checks the manifest's declared lineage to the screened pool. The evaluator cannot prove which inputs produced a submitted weight tensor.
 - Exam items come from the same public generators as the training data, with a hidden seed, so they are new problems of known families. Held-out task families authored outside the research process are needed for transfer claims.
-- Held-out pools screen training pools for exact and near duplicates of held-out documents. A near duplicate is decided at the ingestion policy's threshold; paraphrases below it are not detected. Natural-language exams built from held-out documents, and their scoring, come with the B1 evaluation protocol.
+- Held-out pools screen training pools for exact and near duplicates of held-out documents. A near duplicate is decided at the ingestion policy's threshold; paraphrases below it are not detected. Natural-language exam scoring is implemented; the independent examiner must still author and provision the B1 questions before the real corpus is evaluated.

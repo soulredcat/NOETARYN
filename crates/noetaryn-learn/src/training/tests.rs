@@ -73,3 +73,25 @@ fn isolated_steps_are_checkpoint_version_2_and_need_tokenizer_v1() {
     let cfg = TrainConfig { tokenizer: Some(noetaryn_store::Digest::of(b"tokenizer v2")), ..config(Steps::Isolated) };
     assert!(cfg.validate().unwrap_err().contains("tokenizer v1"));
 }
+
+#[test]
+fn malformed_checkpoint_dimensions_and_nonfinite_weights_are_refused() {
+    let cfg = config(Steps::Shared);
+    let layout = crate::model::Layout::new(cfg.model);
+    let state = TrainState::fresh(&layout, cfg.seed);
+    let bytes = checkpoint_bytes(&cfg, &layout, &state).unwrap();
+    let header_len = u64::from_le_bytes(bytes[..8].try_into().unwrap()) as usize;
+    let mut header: serde_json::Value = serde_json::from_slice(&bytes[8..8 + header_len]).unwrap();
+    let mut train: serde_json::Value = serde_json::from_str(header["__metadata__"]["train_config"].as_str().unwrap()).unwrap();
+    train["model"]["ctx"] = serde_json::json!(u64::MAX);
+    header["__metadata__"]["train_config"] = serde_json::json!(serde_json::to_string(&train).unwrap());
+    let header = serde_json::to_vec(&header).unwrap();
+    let mut altered = (header.len() as u64).to_le_bytes().to_vec();
+    altered.extend_from_slice(&header);
+    altered.extend_from_slice(&bytes[8 + header_len..]);
+    assert!(load_checkpoint(&altered).is_err());
+    let mut altered = bytes;
+    // The first stored tensor's first F32 value, independent of tensor order.
+    altered[8 + header_len..12 + header_len].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(matches!(load_checkpoint(&altered), Err(e) if e.to_string().contains("non-finite")));
+}

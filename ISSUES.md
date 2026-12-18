@@ -32,4 +32,4 @@ Open after B0 (GOAL.md, ADR-023):
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue. The owner authorized acquisition on 2026-12-18; the sources still require intake and review before training.
 - Tokenizer v1 is byte-level (257 symbols). Tokenizer v2 (byte-level BPE, its own identity) is built, but it can be fitted only once the corpus is acquired and the evaluator has held out its documents.
 - Training uses one GPU. Data-parallel and then tensor-parallel training, with a deterministic collective order, come when more than one device is available.
-- `noetaryn chat` is built but has no dialogue checkpoint to serve. There is no conversational evaluation protocol, and no memory, routing or metacognitive component yet.
+- `noetaryn chat` is built but has no dialogue checkpoint to serve. Conversation evaluation code is built and tested on fixtures; the real protocol and private questions await independent preparation. Memory, routing and metacognitive components are not implemented yet.

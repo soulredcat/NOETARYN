@@ -35,6 +35,8 @@ pub fn sliding_windows(ctx: usize, len: usize) -> Vec<Window> {
 pub trait WindowScorer: Scorer {
     /// Scores only the declared targets, with the context in each window.
     fn window_bits(&mut self, docs: &[Vec<u32>], windows: &[Vec<Window>], threads: usize) -> io::Result<Vec<(f64, usize)>>;
+    /// Greedy continuation until the requested stop token (excluded from the result).
+    fn greedy_until(&mut self, prompts: &[Vec<u32>], max_new: usize, stop: u32, threads: usize) -> io::Result<Vec<Vec<u32>>>;
 }
 
 pub(crate) fn document_windows(ctx: usize, docs: &[Vec<u32>]) -> Vec<Vec<Window>> {

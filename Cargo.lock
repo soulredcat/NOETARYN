@@ -590,6 +590,7 @@ dependencies = [
  "noetaryn-learn",
  "noetaryn-store",
  "noetaryn-text",
+ "noetaryn-tokenizer",
  "serde",
  "serde_json",
  "tempfile",

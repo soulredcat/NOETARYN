@@ -4,6 +4,7 @@
 
 mod args;
 mod common;
+mod conversation;
 mod declared;
 mod dispatch;
 mod log;

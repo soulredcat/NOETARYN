@@ -224,37 +224,8 @@ impl Protocol {
                 }
             }
         }
-        let mut ids = BTreeSet::new();
-        for rule in &self.rules {
-            let id = rule.id();
-            crate::custody::check_name("rule", &id.to_ascii_lowercase(), 64).map_err(|e| e.to_string())?;
-            if !ids.insert(id) {
-                return Err(format!("rule {id} declared twice"));
-            }
-            let (metric, candidates, reference) = rule.parts();
-            let kind = self.exam.metric_kind(metric)?;
-            for role in std::iter::once(candidates).chain(reference.iter().map(String::as_str)) {
-                if !self.roles.contains_key(role) {
-                    return Err(format!("rule {id}: unknown role {role}"));
-                }
-            }
-            match rule {
-                Rule::Exceeds { min_passing, reference, .. } | Rule::NotWorse { min_passing, reference, .. } => {
-                    let wanted = if matches!(rule, Rule::Exceeds { .. }) { MetricKind::Proportion } else { MetricKind::LowerIsBetter };
-                    if kind != wanted {
-                        return Err(format!("rule {id}: {metric} has the wrong kind for this rule"));
-                    }
-                    if reference.is_empty() || *min_passing == 0 || *min_passing > self.roles[candidates].slots {
-                        return Err(format!("rule {id}: needs reference roles and 1 <= min_passing <= candidate slots"));
-                    }
-                }
-                Rule::AtMost { threshold, .. } | Rule::AtLeast { threshold, .. } => {
-                    if kind != MetricKind::Proportion || !(0.0..=1.0).contains(threshold) {
-                        return Err(format!("rule {id}: needs a proportion metric and a threshold in [0, 1]"));
-                    }
-                }
-            }
-        }
+        let slots = self.roles.iter().map(|(name, role)| (name.clone(), role.slots)).collect();
+        validate_rules(&slots, &self.rules, |metric| self.exam.metric_kind(metric))?;
         if self.exam.reasoning.iter().any(|s| s.difficulty.chain_hops[1] > MAX_CHAIN_HOPS) {
             return Err("chain hops out of range".into());
         }
@@ -265,4 +236,41 @@ impl Protocol {
     pub fn training_shards(&self) -> BTreeSet<&str> {
         self.roles.values().flat_map(|r| r.training_shards.iter().map(String::as_str)).collect()
     }
+}
+
+/// Validates the shared rules of a protocol against its named metrics and
+/// fixed role slots. Natural-language and synthetic exams use the same logic.
+pub(crate) fn validate_rules(slots: &BTreeMap<String, u32>, rules: &[Rule], metric_kind: impl Fn(&str) -> Result<MetricKind, String>) -> Result<(), String> {
+    let mut ids = BTreeSet::new();
+    for rule in rules {
+        let id = rule.id();
+        crate::custody::check_name("rule", &id.to_ascii_lowercase(), 64).map_err(|e| e.to_string())?;
+        if !ids.insert(id) {
+            return Err(format!("rule {id} declared twice"));
+        }
+        let (metric, candidates, reference) = rule.parts();
+        let kind = metric_kind(metric)?;
+        for role in std::iter::once(candidates).chain(reference.iter().map(String::as_str)) {
+            if !slots.contains_key(role) {
+                return Err(format!("rule {id}: unknown role {role}"));
+            }
+        }
+        match rule {
+            Rule::Exceeds { min_passing, reference, .. } | Rule::NotWorse { min_passing, reference, .. } => {
+                let wanted = if matches!(rule, Rule::Exceeds { .. }) { MetricKind::Proportion } else { MetricKind::LowerIsBetter };
+                if kind != wanted {
+                    return Err(format!("rule {id}: {metric} has the wrong kind for this rule"));
+                }
+                if reference.is_empty() || *min_passing == 0 || *min_passing > slots[candidates] {
+                    return Err(format!("rule {id}: needs reference roles and 1 <= min_passing <= candidate slots"));
+                }
+            }
+            Rule::AtMost { threshold, .. } | Rule::AtLeast { threshold, .. } => {
+                if kind != MetricKind::Proportion || !(0.0..=1.0).contains(threshold) {
+                    return Err(format!("rule {id}: needs a proportion metric and a threshold in [0, 1]"));
+                }
+            }
+        }
+    }
+    Ok(())
 }

@@ -227,7 +227,19 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 "statements": entries.len(),
             }))
         }
-        Cmd::Log { protocol: Some(protocol), .. } => log::print_log(&Declared::open(&state, &protocol)?.log_path()),
+        Cmd::DeclareConversation { protocol } => conversation::declare(&state, &protocol),
+        Cmd::SealConversation { protocol } => conversation::seal(&state, &protocol),
+        Cmd::ScoreConversation { protocol, role, label } => conversation::score(&state, &protocol, &role, &label),
+        Cmd::DecideConversation { protocol } => conversation::decide(&state, &protocol),
+        Cmd::ConversationStatus { protocol } => conversation::status(&state, &protocol),
+        Cmd::Log { protocol: Some(protocol), .. } => {
+            let dir = state.protocol_dir(&protocol)?;
+            if dir.join("binding.json").is_file() {
+                log::print_log(&dir.join("log.jsonl"))
+            } else {
+                log::print_log(&Declared::open(&state, &protocol)?.log_path())
+            }
+        }
         Cmd::Log { pool: Some(pool), .. } => pools::pool_log(&state, &pool),
         Cmd::Log { .. } => Err(invalid("name a protocol or a pool")),
         Cmd::Holdout { name, pool, articles_per_million, dialogues_per_million } => {

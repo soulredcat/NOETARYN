@@ -43,9 +43,9 @@ impl Scorer for ModelScorer<'_> {
     }
 
     fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, threads: usize) -> io::Result<Vec<Vec<u32>>> {
-        let Self { layout, params } = *self;
-        Ok(par_map(prompts, threads, || Workspace::new(&layout.config), |ws, p| generate_greedy(layout, params, ws, p, max_new, BOS)))
+        self.greedy_until(prompts, max_new, BOS, threads)
     }
+
 }
 
 impl WindowScorer for ModelScorer<'_> {
@@ -62,6 +62,14 @@ impl WindowScorer for ModelScorer<'_> {
             }
             (nats / std::f64::consts::LN_2, count)
         }))
+    }
+
+    fn greedy_until(&mut self, prompts: &[Vec<u32>], max_new: usize, stop: u32, threads: usize) -> io::Result<Vec<Vec<u32>>> {
+        let Self { layout, params } = *self;
+        if stop as usize >= layout.config.vocab || prompts.iter().any(Vec::is_empty) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid prompt or stop token"));
+        }
+        Ok(par_map(prompts, threads, || Workspace::new(&layout.config), |ws, p| generate_greedy(layout, params, ws, p, max_new, stop)))
     }
 }
 

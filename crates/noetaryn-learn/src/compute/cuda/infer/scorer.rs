@@ -31,62 +31,10 @@ impl Scorer for InferEngine {
         self.window_bits(docs, &document_windows(self.layout.config.ctx, docs), threads)
     }
 
-    /// Prompts longest first, `seqs` per pass: one pass over the prompts,
-    /// then one single-row pass per generated token for the sequences still
-    /// running, each extending its own cache slot.
-    fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, _threads: usize) -> io::Result<Vec<Vec<u32>>> {
-        self.check_tokens(prompts)?;
-        if prompts.iter().any(Vec::is_empty) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty prompt"));
-        }
-        let ctx = self.layout.config.ctx;
-        let mut out = vec![Vec::new(); prompts.len()];
-        // As the CPU scorer: a prompt longer than the context yields nothing.
-        let mut order: Vec<usize> = (0..prompts.len()).filter(|&i| max_new > 0 && prompts[i].len() <= ctx).collect();
-        order.sort_by_key(|&i| Reverse(prompts[i].len()));
-        for group in order.chunks(self.seqs) {
-            let nq = prompts[group[0]].len();
-            let mut ids = vec![0u32; group.len() * nq];
-            let (mut at, mut tracers) = (Vec::with_capacity(ids.len()), Vec::with_capacity(group.len()));
-            for (s, &i) in group.iter().enumerate() {
-                ids[s * nq..][..prompts[i].len()].copy_from_slice(&prompts[i]);
-                let mut tracer = Tracer::new(self.layout.config.steps);
-                at.extend(prompts[i].iter().map(|&t| tracer.push(t)));
-                at.extend(padding(prompts[i].len(), nq - prompts[i].len()));
-                tracers.push(tracer);
-            }
-            let slots: Vec<u32> = (0..group.len() as u32).collect();
-            self.pass(&ids, &slots, &vec![0; group.len()], nq, &at)?;
-            let ends: Vec<u32> = group.iter().enumerate().map(|(s, &i)| (s * nq + prompts[i].len() - 1) as u32).collect();
-            let mut next = self.next_tokens(&ends)?;
-            let mut lens: Vec<usize> = group.iter().map(|&i| prompts[i].len()).collect();
-            let mut live: Vec<u32> = slots;
-            for k in 0..max_new {
-                let mut running = Vec::new();
-                for (&s, &token) in live.iter().zip(&next) {
-                    let s = s as usize;
-                    if token == BOS {
-                        continue;
-                    }
-                    out[group[s]].push(token);
-                    lens[s] += 1;
-                    if k + 1 < max_new && lens[s] <= ctx {
-                        running.push(s as u32);
-                    }
-                }
-                if running.is_empty() {
-                    break;
-                }
-                let last: Vec<u32> = running.iter().map(|&s| out[group[s as usize]][out[group[s as usize]].len() - 1]).collect();
-                let pos0: Vec<u32> = running.iter().map(|&s| (lens[s as usize] - 1) as u32).collect();
-                let at: Vec<Slot> = running.iter().zip(&last).map(|(&s, &t)| tracers[s as usize].push(t)).collect();
-                self.pass(&last, &running, &pos0, 1, &at)?;
-                next = self.next_tokens(&(0..running.len() as u32).collect::<Vec<_>>())?;
-                live = running;
-            }
-        }
-        Ok(out)
+    fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, threads: usize) -> io::Result<Vec<Vec<u32>>> {
+        self.greedy_until(prompts, max_new, BOS, threads)
     }
+
 }
 
 impl WindowScorer for InferEngine {
@@ -127,5 +75,62 @@ impl WindowScorer for InferEngine {
             out[*i].1 += w.end - w.start - w.score_from;
         }
         Ok(out.into_iter().map(|(n, c)| (n / std::f64::consts::LN_2, c)).collect())
+    }
+
+    /// Prompts longest first, `seqs` per pass: one pass over the prompts,
+    /// then one single-row pass per generated token for the sequences still
+    /// running, each extending its own cache slot.
+    fn greedy_until(&mut self, prompts: &[Vec<u32>], max_new: usize, stop: u32, _threads: usize) -> io::Result<Vec<Vec<u32>>> {
+        self.check_tokens(prompts)?;
+        if stop as usize >= self.layout.config.vocab || prompts.iter().any(Vec::is_empty) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid prompt or stop token"));
+        }
+        let ctx = self.layout.config.ctx;
+        let mut out = vec![Vec::new(); prompts.len()];
+        // As the CPU scorer: a prompt longer than the context yields nothing.
+        let mut order: Vec<usize> = (0..prompts.len()).filter(|&i| max_new > 0 && prompts[i].len() <= ctx).collect();
+        order.sort_by_key(|&i| Reverse(prompts[i].len()));
+        for group in order.chunks(self.seqs) {
+            let nq = prompts[group[0]].len();
+            let mut ids = vec![0u32; group.len() * nq];
+            let (mut at, mut tracers) = (Vec::with_capacity(ids.len()), Vec::with_capacity(group.len()));
+            for (s, &i) in group.iter().enumerate() {
+                ids[s * nq..][..prompts[i].len()].copy_from_slice(&prompts[i]);
+                let mut tracer = Tracer::new(self.layout.config.steps);
+                at.extend(prompts[i].iter().map(|&t| tracer.push(t)));
+                at.extend(padding(prompts[i].len(), nq - prompts[i].len()));
+                tracers.push(tracer);
+            }
+            let slots: Vec<u32> = (0..group.len() as u32).collect();
+            self.pass(&ids, &slots, &vec![0; group.len()], nq, &at)?;
+            let ends: Vec<u32> = group.iter().enumerate().map(|(s, &i)| (s * nq + prompts[i].len() - 1) as u32).collect();
+            let mut next = self.next_tokens(&ends)?;
+            let mut lens: Vec<usize> = group.iter().map(|&i| prompts[i].len()).collect();
+            let mut live: Vec<u32> = slots;
+            for k in 0..max_new {
+                let mut running = Vec::new();
+                for (&s, &token) in live.iter().zip(&next) {
+                    let s = s as usize;
+                    if token == stop {
+                        continue;
+                    }
+                    out[group[s]].push(token);
+                    lens[s] += 1;
+                    if k + 1 < max_new && lens[s] <= ctx {
+                        running.push(s as u32);
+                    }
+                }
+                if running.is_empty() {
+                    break;
+                }
+                let last: Vec<u32> = running.iter().map(|&s| out[group[s as usize]][out[group[s as usize]].len() - 1]).collect();
+                let pos0: Vec<u32> = running.iter().map(|&s| (lens[s as usize] - 1) as u32).collect();
+                let at: Vec<Slot> = running.iter().zip(&last).map(|(&s, &t)| tracers[s as usize].push(t)).collect();
+                self.pass(&last, &running, &pos0, 1, &at)?;
+                next = self.next_tokens(&(0..running.len() as u32).collect::<Vec<_>>())?;
+                live = running;
+            }
+        }
+        Ok(out)
     }
 }

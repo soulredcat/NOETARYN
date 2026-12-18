@@ -28,7 +28,23 @@ impl ModelConfig {
         if !c.d_model.is_multiple_of(c.n_head) {
             return Err(format!("d_model {} is not divisible by n_head {}", c.d_model, c.n_head));
         }
+        if c.parameter_count().is_none() {
+            return Err("model dimensions overflow the parameter count".into());
+        }
         Ok(())
+    }
+
+    /// Total parameters, with checked arithmetic before allocating a layout
+    /// for a checkpoint or a declared model shape.
+    pub fn parameter_count(&self) -> Option<usize> {
+        let d = self.d_model;
+        let ff = self.d_ff;
+        let embeddings = self.vocab.checked_add(self.ctx)?.checked_mul(d)?;
+        let attention = d.checked_mul(d)?.checked_mul(4)?;
+        let mlp = d.checked_mul(ff)?.checked_mul(2)?;
+        let biases = d.checked_mul(9)?.checked_add(ff)?;
+        let block = attention.checked_add(mlp)?.checked_add(biases)?;
+        embeddings.checked_add(block.checked_mul(self.n_layer)?)?.checked_add(d.checked_mul(2)?)
     }
 
     pub fn head_dim(&self) -> usize {
@@ -121,6 +137,7 @@ impl Layout {
         let lnf_g = add("lnf.g".into(), vec![d], false);
         let lnf_b = add("lnf.b".into(), vec![d], false);
         let total = tensors.last().map_or(0, |t| t.offset + t.len());
+        debug_assert_eq!(config.parameter_count(), Some(total));
         Self { config, tensors, total, tok, pos, layers, lnf_g, lnf_b }
     }
 
