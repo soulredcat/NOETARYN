@@ -171,6 +171,8 @@ Unit tests cover:
 
 An end-to-end run of the held-out pool commands with the real binaries, in a throwaway state directory, held out 8 of 30 articles and 2 of 10 dialogues at 30%. The identities' SHA-256 matched the signed statement, a second hold-out under the same name was refused, a clean training pool was signed as clean, a pool with one held-out document copied under another key was signed with one exact violation, and all three statements verified.
 
+The B1 operator script was tested on 160 generated documents using a separate temporary PostgreSQL catalog and evaluator key. Rerunning after removing local hold-out, split and training-pool receipts recovered the same training manifest and two signed log statements without a new draw or check.
+
 An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a throwaway state directory:
 - Exclusion took 0.14 s (G1) and 1.1 s (G1b).
 - Sealing took 0.2 s and rejected 2,182 exposed reasoning items and 1,435 exposed agreement pairs.
