@@ -21,6 +21,8 @@ fn config(steps: Steps) -> TrainConfig {
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
+        corpus: None,
+        dialogue_base: None,
     }
 }
 

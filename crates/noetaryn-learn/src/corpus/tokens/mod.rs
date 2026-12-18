@@ -5,8 +5,10 @@
 //! share of documents, chosen by the SHA-256 of their shard and position,
 //! is held out for validation, the same for every run on the manifest.
 
+mod dialogue;
 mod load;
 #[cfg(test)]
 mod tests;
 
+pub use dialogue::{assistant_ranges, assistant_windows};
 pub use load::*;

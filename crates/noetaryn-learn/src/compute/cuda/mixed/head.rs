@@ -10,7 +10,7 @@ impl MixedEngine {
     /// `loss_scale · Σ NLL`) into `dln`, and the head's share of the
     /// token-embedding gradient added to the gradient buffer. Chunks run in
     /// row order.
-    pub(super) fn head(&self, i: usize, loss_scale: f32) -> Result<(), GpuError> {
+    pub(super) fn head(&self, i: usize) -> Result<(), GpuError> {
         let (lay, a) = (&self.layout, &self.a);
         let c = lay.config;
         let (n, d, v, vp) = (self.rows(), c.d_model, c.vocab, self.vp);
@@ -20,7 +20,7 @@ impl MixedEngine {
             let lnf = a.lnf.at(r0 * d);
             self.mm(Gemm::new(r, vp, d, false, true), Operands { a: lnf, b: tok16, d: a.logits.ptr, ..Default::default() })?;
             let targets = a.targets.ptr + 4 * (i * n + r0) as u64;
-            self.launch("xent", per_row(r), &[A::P(a.dlogits.ptr), A::P(a.losses.at(i * n + r0)), A::P(a.logits.ptr), A::P(targets), int(v), int(vp), A::F(loss_scale)])?;
+            self.launch("xent", per_row(r), &[A::P(a.dlogits.ptr), A::P(a.losses.at(i * n + r0)), A::P(a.logits.ptr), A::P(targets), int(v), int(vp), A::P(a.scalars.at(3))])?;
             self.mm(Gemm::new(r, d, vp, false, false), Operands { a: a.dlogits.ptr, b: tok16, d: a.dln.at(r0 * d), ..Default::default() })?;
             // Token-embedding rows only: the padding columns of dlogits are skipped by the stride.
             let g = Gemm { lda: vp, accumulate: true, ..Gemm::new(v, d, r, true, false) };

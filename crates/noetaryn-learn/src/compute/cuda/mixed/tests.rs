@@ -131,6 +131,8 @@ fn config(steps: u64) -> TrainConfig {
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
+        corpus: None,
+        dialogue_base: None,
     }
 }
 
@@ -169,7 +171,7 @@ fn training_follows_the_oracle_trajectory() {
     let want = run(&cfg, &mut b, &mut ReferenceStepper::new(&cfg, &layout), u64::MAX, None);
     // Validation on the device reads the trained master weights in place.
     let docs: Vec<String> = (0..9).map(|i| format!("the dogs {i} sleep. the cat sleeps.")).collect();
-    let on_device = mixed.language(&layout, &a, &TokenDocs::bytes_v1(&docs), 1).unwrap().bits_per_byte;
+    let on_device = mixed.language(&layout, &a, &TokenDocs::bytes_v1(&docs), 1, false).unwrap().bits_per_byte;
     let on_cpu = language(&mut ModelScorer { layout: &layout, params: &a.params }, &docs, 2).unwrap().bits_per_byte;
     assert!((on_device - on_cpu).abs() < 1e-6 * on_cpu, "validation {on_device} vs {on_cpu}");
     let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w).fold(0.0, f64::max);
@@ -208,4 +210,57 @@ fn training_is_bitwise_reproducible_and_resumes_bitwise() {
     assert_eq!((loaded.state.step, &loaded.state.params), (13, &part.params));
     run(&cfg, &mut loaded.state, &mut stepper(&part).unwrap(), u64::MAX, None);
     assert!(loaded.state.params == full.params, "resume is not bitwise identical");
+}
+
+#[test]
+fn assistant_only_gradients_and_graph_normalization_match_the_oracle() {
+    use crate::training::{target_count, IGNORE_TARGET};
+    let _device = device_lock();
+    let mut cfg = config(5);
+    cfg.model.vocab = 300;
+    cfg.micro_batch = Some(2);
+    let layout = Layout::new(cfg.model);
+    let mut device = TrainState::fresh(&layout, 77);
+    let mut cpu = device.clone();
+    let Ok(mut engine) = MixedEngine::build(&layout, (cfg.batch_sequences, cfg.micro_batch), &device, 0) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let mut oracle = ReferenceStepper::new(&cfg, &layout);
+    let mut rng = Rng::new(99);
+    let span = cfg.model.ctx + 1;
+    let windows: Vec<u32> = (0..cfg.batch_sequences * span).map(|_| rng.below(300) as u32).collect();
+    let target_mask = |period: usize| -> Vec<u32> {
+        windows.chunks(span).flat_map(|w| w[1..].iter().copied()).enumerate().map(|(i, token)| if i.is_multiple_of(period) { token } else { IGNORE_TARGET }).collect()
+    };
+    let targets = target_mask(3);
+    let scale = 1.0 / target_count(&windows, Some(&targets), cfg.model.ctx).unwrap() as f32;
+    let (expected, cpu_grad) = reference::batch_gradient_targets(&layout, &device.params, &windows, Some(&targets), scale);
+    let actual = engine.gradients_targets(&windows, Some(&targets), scale).unwrap();
+    assert!((actual - expected).abs() / expected < 1e-4, "masked NLL: {actual} vs {expected}");
+    let gradient_error = rel_l2(&engine.gradient_host().unwrap(), &cpu_grad);
+    eprintln!("assistant targets: NLL {actual} vs {expected}; gradient relative L2 {gradient_error:.3e}");
+    assert!(gradient_error < 1e-2);
+    drop(engine);
+    let mut mixed = MixedStepper::new(&cfg, &layout, &device, 0).unwrap();
+    // Every replay has a different count of targets. The captured graph must
+    // read the current scale, and accumulate across all micro-batches.
+    for period in [2, 5, 3, 7, 1] {
+        let targets = target_mask(period);
+        let lr = cfg.lr_at(device.step);
+        let (a, _) = mixed.step_targets(&windows, Some(&targets), &mut device, lr).unwrap();
+        let (b, _) = oracle.step_targets(&windows, Some(&targets), &mut cpu, lr).unwrap();
+        assert!((a - b).abs() / b < 0.015, "masked step: {a} vs {b}");
+        device.step += 1;
+        cpu.step += 1;
+    }
+    mixed.sync(&mut device).unwrap();
+    assert!(rel_l2(&device.params, &cpu.params) < 0.02);
+    assert!(rel_l2(&device.m, &cpu.m) < 0.025);
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let docs = TokenDocs { docs: vec![vec![BOS, USER, 10, 11, END_OF_TURN, ASSISTANT, 12, 13, END_OF_TURN]], bytes: 2 };
+    let gpu = mixed.language(&layout, &device, &docs, 1, true).unwrap().bits_per_byte;
+    let cpu = crate::evaluation::windows::dialogue_tokens(&mut ModelScorer { layout: &layout, params: &device.params }, cfg.model.ctx, &docs, 2).unwrap().bits_per_byte;
+    assert!((gpu - cpu).abs() < 1e-6 * cpu, "assistant validation {gpu} vs {cpu}");
+    assert!(mixed.step_targets(&windows, Some(&vec![IGNORE_TARGET; cfg.batch_sequences * cfg.model.ctx]), &mut device, 0.01).is_err());
 }

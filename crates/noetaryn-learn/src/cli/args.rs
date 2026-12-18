@@ -119,6 +119,9 @@ pub(super) enum Cmd {
         /// Model shape checked and measured (default: the G1 model).
         #[command(flatten)]
         shape: ShapeArgs,
+        /// Measure assistant-answer loss masking with generated target windows.
+        #[arg(long)]
+        masked_targets: bool,
         /// Vocabulary size (257: tokenizer v1; 32768: tokenizer v2).
         #[arg(long, default_value_t = 257)]
         vocab: usize,
@@ -179,6 +182,12 @@ pub(super) struct TrainArgs {
     /// Train on the label-shuffled control shard instead of the real one.
     #[arg(long)]
     pub(super) control: bool,
+    /// Fine-tune on assistant answers only, using the dialogue shards of --tokens.
+    #[arg(long, requires = "tokens")]
+    pub(super) assistant_only: bool,
+    /// Start a new optimizer from a trained local base checkpoint.
+    #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
+    pub(super) init_from: Option<PathBuf>,
     /// Continue from `<out>/checkpoint.safetensors`.
     #[arg(long)]
     pub(super) resume: bool,

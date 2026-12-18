@@ -111,3 +111,53 @@ fn foreign_manifests_and_shards_are_refused() {
     assert!(load(&cas, &no_tokenizer, 0, 1, 2).is_err(), "no tokenizer parent");
     assert!(load(&cas, &Digest::of(b"absent"), 0, 1, 2).is_err(), "absent manifest");
 }
+
+#[test]
+fn assistant_windows_cover_answers_without_user_or_role_targets() {
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let doc = vec![BOS, USER, 1, 2, END_OF_TURN, ASSISTANT, 3, 4, 5, 6, 7, 8,
+        END_OF_TURN, USER, 9, END_OF_TURN, ASSISTANT, 10, END_OF_TURN];
+    let wanted = [3, 4, 5, 6, 7, 8, END_OF_TURN, 10, END_OF_TURN];
+    for ctx in [1, 4, 8, 64] {
+        let windows = assistant_windows(&doc, ctx).unwrap();
+        let mut actual = Vec::new();
+        for w in windows {
+            assert!(w.end - w.start <= ctx + 1 && w.score_from > 0);
+            actual.extend_from_slice(&doc[w.start + w.score_from..w.end]);
+        }
+        assert_eq!(actual, wanted);
+    }
+    assert!(assistant_ranges(&[BOS, USER, 1, ASSISTANT, 2, END_OF_TURN]).is_err());
+    assert!(assistant_ranges(&[BOS, ASSISTANT, 1, END_OF_TURN]).is_err());
+    assert!(assistant_ranges(&[BOS, USER, 1, END_OF_TURN]).unwrap().is_empty());
+}
+
+#[test]
+fn dialogue_loading_keeps_the_split_and_counts_only_assistant_bytes() {
+    use noetaryn_tokenizer::bpe::Role;
+    let dir = tempfile::tempdir().unwrap();
+    let cas = LocalCas::init(dir.path().join("cas"), CasOptions::default()).unwrap();
+    let mut counts = ChunkCounts::default();
+    counts.add("The answer is a test of a conversation.");
+    let bpe = fit(&counts, 280).unwrap();
+    let mut enc = bpe.encoder();
+    let parent = tokenizer_manifest(&cas, &bpe);
+    let mut article = TokenShardWriter::new(Vec::new(), bpe.digest(), bpe.vocab_size()).unwrap();
+    article.push_document(&enc.document("An article must be ignored.")).unwrap();
+    let mut dialogue = TokenShardWriter::new(Vec::new(), bpe.digest(), bpe.vocab_size()).unwrap();
+    let answers: Vec<_> = (0..48).map(|i| format!("An answer number {i}.")).collect();
+    for answer in &answers {
+        dialogue.push_document(&enc.dialogue([(Role::User, "A user prompt."), (Role::Assistant, answer.as_str())])).unwrap();
+    }
+    let shard = put(&cas, &dialogue.finish().unwrap());
+    let refs = vec![ObjectRef { role: "articles".into(), ..put(&cas, &article.finish().unwrap()) }, ObjectRef { role: "dialogues".into(), ..shard.clone() }];
+    let attributes = BTreeMap::from([("format".into(), TOKENS_FORMAT.into()), ("tokenizer".into(), bpe.digest().to_hex())]);
+    let root = Manifest::new(ManifestKind::Tokens, vec![parent], refs, attributes).unwrap().encode().unwrap();
+    let digest = cas.put_bytes(&root.bytes).unwrap().digest;
+    let loaded = load_dialogue(&cas, &digest, 500_000, 4, 2).unwrap();
+    let valid: Vec<_> = answers.iter().enumerate().filter(|(i, _)| held_out(&shard.sha256, *i as u64, 500_000)).collect();
+    assert_eq!(loaded.valid.docs.len(), valid.len());
+    assert_eq!(loaded.valid.bytes, valid.iter().map(|(_, answer)| answer.len() as u64).sum::<u64>());
+    assert_eq!(loaded.train_documents + valid.len(), answers.len());
+    assert!(load_dialogue(&cas, &digest, 0, 4, 2).is_err());
+}

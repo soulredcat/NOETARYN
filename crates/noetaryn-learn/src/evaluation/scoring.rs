@@ -26,30 +26,8 @@ pub trait Scorer {
     fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, threads: usize) -> io::Result<Vec<Vec<u32>>>;
 }
 
-/// One window of a document's sliding-window scoring: the model reads
-/// `doc[start..end - 1]` and the predictions of `doc[start + score_from..end]`
-/// are scored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Window {
-    pub start: usize,
-    pub end: usize,
-    pub score_from: usize,
-}
-
-/// Windows of the model context `ctx` over a document of `len` tokens, with
-/// half-context stride: each token after the first is scored once, with at
-/// least half a context of history.
-pub fn sliding_windows(ctx: usize, len: usize) -> Vec<Window> {
-    let (span, stride) = (ctx + 1, (ctx / 2).max(1));
-    let (mut windows, mut scored_to, mut start) = (Vec::new(), 1, 0);
-    while scored_to < len {
-        let end = (start + span).min(len);
-        windows.push(Window { start, end, score_from: scored_to - start });
-        scored_to = end;
-        start += stride;
-    }
-    windows
-}
+pub use super::windows::{sliding_windows, Window};
+use super::windows::{document_windows, validate_windows, WindowScorer};
 
 /// The model on the CPU, in FP32: the reference every other scorer of the
 /// model agrees with.
@@ -61,21 +39,29 @@ pub struct ModelScorer<'a> {
 
 impl Scorer for ModelScorer<'_> {
     fn doc_bits(&mut self, docs: &[Vec<u32>], threads: usize) -> io::Result<Vec<(f64, usize)>> {
+        self.window_bits(docs, &document_windows(self.layout.config.ctx, docs), threads)
+    }
+
+    fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, threads: usize) -> io::Result<Vec<Vec<u32>>> {
         let Self { layout, params } = *self;
-        Ok(par_map(docs, threads, || Workspace::new(&layout.config), |ws, doc| {
+        Ok(par_map(prompts, threads, || Workspace::new(&layout.config), |ws, p| generate_greedy(layout, params, ws, p, max_new, BOS)))
+    }
+}
+
+impl WindowScorer for ModelScorer<'_> {
+    fn window_bits(&mut self, docs: &[Vec<u32>], windows: &[Vec<Window>], threads: usize) -> io::Result<Vec<(f64, usize)>> {
+        let Self { layout, params } = *self;
+        validate_windows(layout.config.ctx, docs, windows)?;
+        let pairs: Vec<_> = docs.iter().zip(windows).collect();
+        Ok(par_map(&pairs, threads, || Workspace::new(&layout.config), |ws, (doc, windows)| {
             let (mut nats, mut count) = (0.0, 0);
-            for w in sliding_windows(layout.config.ctx, doc.len()) {
+            for w in *windows {
                 let (n, c) = sequence_nll(layout, params, ws, &doc[w.start..w.end], w.score_from);
                 nats += n;
                 count += c;
             }
             (nats / std::f64::consts::LN_2, count)
         }))
-    }
-
-    fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, threads: usize) -> io::Result<Vec<Vec<u32>>> {
-        let Self { layout, params } = *self;
-        Ok(par_map(prompts, threads, || Workspace::new(&layout.config), |ws, p| generate_greedy(layout, params, ws, p, max_new, BOS)))
     }
 }
 

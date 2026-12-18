@@ -3,11 +3,14 @@
 //! seed-determined order, read in place from owned buffers or from verified
 //! mappings of token shards, so a corpus larger than memory is never copied.
 
+use std::io;
 use std::ops::Deref;
 
 use noetaryn_store::MappedObject;
 
 use crate::support::rng::Rng;
+use crate::corpus::tokens::assistant_windows;
+use crate::evaluation::scoring::Window;
 
 /// Little-endian u16 tokens (no tokenizer has more than 65,536 entries).
 #[derive(Debug)]
@@ -81,6 +84,22 @@ impl TokenStream {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Assistant-answer windows with offsets in this stream. Each window
+    /// is inside one conversation, even when the stream joins two documents.
+    pub(super) fn dialogue_windows(&self, ctx: usize) -> io::Result<Vec<Window>> {
+        let mut doc = Vec::new();
+        let mut windows = Vec::new();
+        for offsets in self.offsets.windows(2) {
+            self.window(offsets[0], offsets[1] - offsets[0], &mut doc);
+            for mut w in assistant_windows(&doc, ctx)? {
+                w.start += offsets[0];
+                w.end += offsets[0];
+                windows.push(w);
+            }
+        }
+        Ok(windows)
     }
 
     /// Tokens `start..start + len` of the stream; the range must lie within it.

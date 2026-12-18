@@ -8,15 +8,24 @@
 use std::io;
 
 use crate::model::{forward_backward, Layout, Workspace};
-use crate::training::{Stepper, TrainConfig, TrainState};
+use crate::training::{target_count, Stepper, TrainConfig, TrainState};
 
 /// Summed NLL (nats) and gradient of `loss_scale · Σ NLL` over windows of
 /// `ctx + 1` tokens, accumulated window by window in order.
 pub fn batch_gradient(layout: &Layout, params: &[f32], windows: &[u32], loss_scale: f32) -> (f64, Vec<f32>) {
+    batch_gradient_targets(layout, params, windows, None, loss_scale)
+}
+
+/// Whole-batch gradient for the given target mask, in the same order.
+pub fn batch_gradient_targets(layout: &Layout, params: &[f32], windows: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> (f64, Vec<f32>) {
     let span = layout.config.ctx + 1;
     let mut grad = vec![0f32; layout.total];
     let mut ws = Workspace::new(&layout.config);
-    let nll = windows.chunks(span).map(|w| forward_backward(layout, params, &mut grad, &mut ws, w, loss_scale).0).sum();
+    let ctx = layout.config.ctx;
+    let nll = windows.chunks(span).enumerate().map(|(i, w)| {
+        let masked = targets.map(|all| &all[i * ctx..(i + 1) * ctx]);
+        forward_backward(layout, params, &mut grad, &mut ws, w, masked, loss_scale).0
+    }).sum();
     (nll, grad)
 }
 
@@ -52,9 +61,9 @@ impl<'a> ReferenceStepper<'a> {
 }
 
 impl Stepper for ReferenceStepper<'_> {
-    fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
-        let loss_scale = 1.0 / (self.cfg.batch_sequences * self.cfg.model.ctx) as f32;
-        let (nll, grad) = batch_gradient(self.layout, &state.params, windows, loss_scale);
+    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+        let loss_scale = 1.0 / target_count(windows, targets, self.cfg.model.ctx)? as f32;
+        let (nll, grad) = batch_gradient_targets(self.layout, &state.params, windows, targets, loss_scale);
         Ok((nll, adamw(self.cfg, &self.mask, &grad, state, lr)))
     }
 

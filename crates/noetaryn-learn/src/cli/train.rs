@@ -12,7 +12,7 @@ use noetaryn_learn::corpus::dataset::{self, emit};
 use noetaryn_learn::corpus::{tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
 use noetaryn_learn::model::{Layout, ModelConfig};
-use noetaryn_learn::training::{self, load_checkpoint, peak_rss_bytes, Stepper, TokenStream, TrainConfig, TrainState};
+use noetaryn_learn::training::{self, load_checkpoint, peak_rss_bytes, CorpusInput, LoadedCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
 use noetaryn_store::{Digest, LocalCas};
 use serde_json::{json, Value};
@@ -51,9 +51,13 @@ fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data> {
     })
 }
 
-fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize) -> io::Result<Data> {
+fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool) -> io::Result<Data> {
     let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
-    let c = tokens::load(&cas, manifest, valid_per_million, seed, threads)?;
+    let c = if assistant_only {
+        tokens::load_dialogue(&cas, manifest, valid_per_million, seed, threads)?
+    } else {
+        tokens::load(&cas, manifest, valid_per_million, seed, threads)?
+    };
     let identity = c.tokenizer.digest();
     Ok(Data {
         record: json!({
@@ -71,9 +75,19 @@ fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, thre
     })
 }
 
-fn fresh(a: &TrainArgs, data: &Data) -> io::Result<(TrainConfig, Layout, TrainState)> {
+fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, LoadedCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
+    let (model, dialogue_base) = if let Some((digest, loaded)) = &base {
+        if loaded.state.step == 0 || loaded.config.dialogue_base.is_some() || loaded.config.tokenizer != data.tokenizer
+            || loaded.config.model.vocab != data.vocab
+        {
+            return Err(invalid("dialogue tuning needs a trained base checkpoint using the same tokenizer"));
+        }
+        (loaded.config.model, Some(*digest))
+    } else {
+        (ModelConfig { vocab: data.vocab, ..a.shape.model() }, None)
+    };
     let cfg = TrainConfig {
-        model: ModelConfig { vocab: data.vocab, ..a.shape.model() },
+        model,
         seed: a.seed,
         steps: a.steps,
         batch_sequences: a.batch,
@@ -90,10 +104,15 @@ fn fresh(a: &TrainArgs, data: &Data) -> io::Result<(TrainConfig, Layout, TrainSt
         checkpoint_every: a.checkpoint_every,
         tokenizer: data.tokenizer,
         micro_batch: a.micro_batch,
+        corpus: a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million }),
+        dialogue_base,
     };
     cfg.validate().map_err(|e| invalid(&e))?;
     let layout = Layout::new(cfg.model);
-    let state = TrainState::fresh(&layout, cfg.seed);
+    let state = match base {
+        Some((_, loaded)) => TrainState::initialized(loaded.state.params, cfg.seed),
+        None => TrainState::fresh(&layout, cfg.seed),
+    };
     Ok((cfg, layout, state))
 }
 
@@ -102,16 +121,39 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
     fs::create_dir_all(&a.out)?;
     let ckpt = a.out.join("checkpoint.safetensors");
     let resumed = if a.resume { Some(load_checkpoint(&fs::read(&ckpt)?)?) } else { None };
+    let tuning = resumed.as_ref().is_some_and(|l| l.config.dialogue_base.is_some());
+    if a.assistant_only && resumed.is_some() && !tuning {
+        return Err(invalid("use a new dialogue run initialized from the base checkpoint"));
+    }
+    if a.assistant_only && !a.resume && a.init_from.is_none() {
+        return Err(invalid("a new dialogue run requires --init-from"));
+    }
+    if a.assistant_only && !a.resume && ckpt.exists() {
+        return Err(invalid("dialogue tuning needs a new output directory"));
+    }
+    let assistant_only = a.assistant_only || tuning;
     let seed = resumed.as_ref().map_or(a.seed, |l| l.config.seed);
+    let base = a.init_from.as_ref().map(|path| -> io::Result<_> {
+        let bytes = fs::read(path)?;
+        Ok((Digest::of(&bytes), load_checkpoint(&bytes)?))
+    }).transpose()?;
+    let pinned = resumed.as_ref().and_then(|l| l.config.corpus).or_else(|| base.as_ref().and_then(|(_, l)| l.config.corpus));
+    if a.init_from.is_some() && pinned.is_none() {
+        return Err(invalid("base checkpoint must record its token manifest and validation split"));
+    }
+    if pinned.is_some_and(|c| a.tokens != Some(c.token_manifest)) {
+        return Err(invalid("use the checkpoint's original token manifest"));
+    }
+    let valid_per_million = pinned.map_or(a.valid_per_million, |c| c.valid_per_million);
     let data = match (&a.data, &a.tokens, &a.cas) {
         (Some(dir), None, _) => synthetic(dir, a.control, seed)?,
         (None, Some(_), _) if a.control => return Err(invalid("a token manifest has no control shard")),
-        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, a.valid_per_million, seed, threads)?,
+        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, seed, threads, assistant_only)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
     let (cfg, layout, mut state) = match resumed {
         Some(loaded) => (loaded.config, loaded.layout, loaded.state),
-        None => fresh(&a, &data)?,
+        None => fresh(&a, &data, base, valid_per_million)?,
     };
     if cfg.model.vocab != data.vocab || cfg.tokenizer != data.tokenizer {
         return Err(invalid("the checkpoint was trained with another tokenizer than the data's"));

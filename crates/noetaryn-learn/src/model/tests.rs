@@ -32,7 +32,7 @@ fn traced(ctx: usize, steps: Steps) -> (Layout, Vec<f32>) {
 fn mean_loss(layout: &Layout, p: &[f32], window: &[u32]) -> f64 {
     let mut ws = Workspace::new(&layout.config);
     let mut g = vec![0f32; layout.total];
-    let (nll, n) = forward_backward(layout, p, &mut g, &mut ws, window, 1.0);
+    let (nll, n) = forward_backward(layout, p, &mut g, &mut ws, window, None, 1.0);
     nll / n as f64
 }
 
@@ -64,7 +64,7 @@ fn gradients_match(layout: &Layout, mut p: Vec<f32>, window: &[u32]) {
     let n = (window.len() - 1) as f32;
     let mut ws = Workspace::new(&layout.config);
     let mut g = vec![0f32; layout.total];
-    forward_backward(&layout, &p, &mut g, &mut ws, window, 1.0 / n);
+    forward_backward(&layout, &p, &mut g, &mut ws, window, None, 1.0 / n);
     let mut rng = Rng::new(17);
     let mut checked = 0;
     for t in &layout.tensors {
@@ -92,7 +92,7 @@ fn nll_paths_agree_and_generation_is_deterministic() {
     let (layout, p, window) = tiny();
     let mut ws = Workspace::new(&layout.config);
     let mut g = vec![0f32; layout.total];
-    let (a, n) = forward_backward(&layout, &p, &mut g, &mut ws, &window, 1.0);
+    let (a, n) = forward_backward(&layout, &p, &mut g, &mut ws, &window, None, 1.0);
     let (b, m) = sequence_nll(&layout, &p, &mut ws, &window, 1);
     assert_eq!(n, m);
     assert!((a - b).abs() < 1e-4 * a.abs());

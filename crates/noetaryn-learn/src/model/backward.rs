@@ -6,11 +6,13 @@ use crate::compute::cpu::kernels::{
 };
 
 use super::*;
+use crate::training::IGNORE_TARGET;
 
 /// Forward and backward for one training window: predicts `window[t+1]`
 /// from `window[..=t]`. Gradients of `loss_scale · Σ NLL` are added to `g`.
-/// Returns the summed NLL and the number of predictions.
-pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Workspace, window: &[u32], loss_scale: f32) -> (f64, usize) {
+/// Returns summed NLL and the number of predictions. Ignored targets retain
+/// their input context and contribute no direct output-head gradient.
+pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Workspace, window: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> (f64, usize) {
     let c = layout.config;
     let n = window.len() - 1;
     let tokens = &window[..n];
@@ -24,9 +26,17 @@ pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Work
     logits.fill(0.0);
     matmul_bt_acc(logits, &ws.lnf[..td], &p[layout.tok..][..v * d], n, v, d);
     let mut nll = 0f64;
+    let mut count = 0;
+    let targets = targets.unwrap_or(&window[1..]);
     for t in 0..n {
         let row = &mut logits[t * v..(t + 1) * v];
-        let target = window[t + 1] as usize;
+        let target = targets[t];
+        if target == IGNORE_TARGET {
+            row.fill(0.0);
+            continue;
+        }
+        let target = target as usize;
+        count += 1;
         nll += log_softmax_nll(row, target);
         row[target] -= 1.0;
         for r in row.iter_mut() {
@@ -123,5 +133,5 @@ pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Work
         axpy(&mut g[layout.tok + tok as usize * d..][..d], 1.0, row);
         axpy(&mut g[layout.pos + ws.slots[t].pos as usize * d..][..d], 1.0, row);
     }
-    (nll, n)
+    (nll, count)
 }

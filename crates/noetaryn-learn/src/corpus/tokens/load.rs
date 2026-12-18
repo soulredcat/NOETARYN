@@ -12,6 +12,8 @@ use crate::compute::cpu::parallel::par_map;
 use crate::evaluation::scoring::TokenDocs;
 use crate::training::{DocumentSpan, TokenBytes, TokenStream};
 
+use super::assistant_ranges;
+
 /// Format of the token manifests this reader accepts.
 pub const TOKENS_FORMAT: &str = "noetaryn.b1.tokens/1";
 /// Largest stored tokenizer part (specification or merge table).
@@ -65,6 +67,20 @@ pub(super) fn held_out(shard: &Digest, index: u64, per_million: u32) -> bool {
 /// validation documents with their text bytes. Shards are verified and
 /// parsed on `threads` threads.
 pub fn load(cas: &LocalCas, tokens: &Digest, valid_per_million: u32, seed: u64, threads: usize) -> io::Result<CorpusTokens> {
+    load_selected(cas, tokens, valid_per_million, seed, threads, false)
+}
+
+/// Reads only dialogue shards for assistant-answer fine-tuning, keeping the
+/// same document split as base training and counting only assistant text bytes.
+pub fn load_dialogue(cas: &LocalCas, tokens: &Digest, valid_per_million: u32, seed: u64, threads: usize) -> io::Result<CorpusTokens> {
+    let corpus = load_selected(cas, tokens, valid_per_million, seed, threads, true)?;
+    if corpus.train_documents == 0 || corpus.valid.docs.is_empty() || corpus.valid.bytes == 0 {
+        return Err(bad("dialogue tuning needs assistant answers on both sides of the validation split"));
+    }
+    Ok(corpus)
+}
+
+fn load_selected(cas: &LocalCas, tokens: &Digest, valid_per_million: u32, seed: u64, threads: usize, dialogue_only: bool) -> io::Result<CorpusTokens> {
     if valid_per_million > 1_000_000 {
         return Err(bad("valid_per_million must be at most 1000000"));
     }
@@ -88,7 +104,9 @@ pub fn load(cas: &LocalCas, tokens: &Digest, valid_per_million: u32, seed: u64, 
     let mut leaves = Vec::new();
     let mut load = |d: &Digest| -> Result<Manifest, Error> { Ok(manifest(cas, d)?) };
     let mut visit = |r: &ObjectRef| -> Result<(), Error> {
-        leaves.push(r.clone());
+        if !dialogue_only || r.role == "dialogues" {
+            leaves.push(r.clone());
+        }
         Ok(())
     };
     walk_leaves(&root, &mut load, &mut visit).map_err(|e| bad(e.to_string()))?;
@@ -100,14 +118,28 @@ pub fn load(cas: &LocalCas, tokens: &Digest, valid_per_million: u32, seed: u64, 
         }
         let (mut spans, mut valid) = (Vec::new(), TokenDocs::default());
         for doc in 0..shard.document_count {
-            if held_out(&leaf.sha256, doc, valid_per_million) {
+            let is_valid = held_out(&leaf.sha256, doc, valid_per_million);
+            if dialogue_only {
+                let tokens = shard.document(doc);
+                let answers = assistant_ranges(&tokens)?;
+                if answers.is_empty() {
+                    continue;
+                }
+                if is_valid {
+                    for range in answers {
+                        valid.bytes += bpe.decode(&tokens[range]).map_err(|e| bad(e.to_string()))?.len() as u64;
+                    }
+                    valid.docs.push(tokens);
+                    continue;
+                }
+            } else if is_valid {
                 let tokens = shard.document(doc);
                 valid.bytes += bpe.decode(&tokens).map_err(|e| bad(e.to_string()))?.len() as u64;
                 valid.docs.push(tokens);
-            } else {
-                let (s, e) = shard.document_range(doc);
-                spans.push((HEADER_BYTES + 2 * s, u32::try_from(e - s).map_err(|_| bad("document exceeds u32 tokens"))?));
+                continue;
             }
+            let (s, e) = shard.document_range(doc);
+            spans.push((HEADER_BYTES + 2 * s, u32::try_from(e - s).map_err(|_| bad("document exceeds u32 tokens"))?));
         }
         Ok(Shard { bytes, spans, valid })
     };

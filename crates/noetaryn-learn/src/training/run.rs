@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use crate::evaluation::scoring::TokenDocs;
 use crate::model::Layout;
+use noetaryn_tokenizer::bpe::BOS;
 
 use super::*;
 
@@ -30,9 +31,18 @@ pub fn train(
 ) -> io::Result<TrainSummary> {
     let target = stop_at.min(cfg.steps);
     let span = cfg.model.ctx + 1;
-    if stream.len() <= span {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "token stream shorter than one window"));
-    }
+    let dialogue = if cfg.dialogue_base.is_some() {
+        let windows = stream.dialogue_windows(cfg.model.ctx)?;
+        if windows.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "no assistant answer windows"));
+        }
+        Some(windows)
+    } else {
+        if stream.len() <= span {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "token stream shorter than one window"));
+        }
+        None
+    };
     let total = layout.total;
     let tokens_per_step = (cfg.batch_sequences * cfg.model.ctx) as u64;
     let start_step = state.step;
@@ -43,16 +53,31 @@ pub fn train(
     let mut final_valid = None;
     let mut windows = Vec::with_capacity(cfg.batch_sequences * span);
     let mut window = Vec::with_capacity(span);
+    let mut targets = Vec::new();
+    let mut supervised = 0u64;
 
     while state.step < target {
         windows.clear();
+        targets.clear();
         for _ in 0..cfg.batch_sequences {
-            stream.window(state.sampler.index(stream.len() - span + 1), span, &mut window);
+            if let Some(choices) = &dialogue {
+                let w = choices[state.sampler.index(choices.len())];
+                stream.window(w.start, w.end - w.start, &mut window);
+                targets.extend(std::iter::repeat_n(IGNORE_TARGET, w.score_from - 1));
+                targets.extend_from_slice(&window[w.score_from..]);
+                targets.extend(std::iter::repeat_n(IGNORE_TARGET, span - window.len()));
+                window.resize(span, BOS);
+            } else {
+                stream.window(state.sampler.index(stream.len() - span + 1), span, &mut window);
+            }
             windows.extend_from_slice(&window);
         }
         let lr = cfg.lr_at(state.step);
-        let (nll, grad_norm) = stepper.step(&windows, state, lr)?;
-        let loss = nll / tokens_per_step as f64;
+        let mask = dialogue.as_ref().map(|_| targets.as_slice());
+        let (nll, grad_norm) = stepper.step_targets(&windows, mask, state, lr)?;
+        let scored = target_count(&windows, mask, cfg.model.ctx)? as u64;
+        supervised += scored;
+        let loss = nll / scored as f64;
 
         state.step += 1;
         last_loss = loss;
@@ -66,13 +91,14 @@ pub fn train(
                 lr,
                 grad_norm,
                 tokens_per_second: window_tokens as f64 / secs.max(1e-9),
+                supervised_tokens: dialogue.as_ref().map(|_| scored),
             }))?;
             window_started = Instant::now();
             window_tokens = 0;
         }
         if (cfg.eval_every > 0 && step.is_multiple_of(cfg.eval_every)) || step == target {
             stepper.sync(state)?;
-            let metrics = stepper.language(layout, state, valid_docs, threads)?;
+            let metrics = stepper.language(layout, state, valid_docs, threads, dialogue.is_some())?;
             on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
             final_valid = Some(metrics);
         }
@@ -92,6 +118,7 @@ pub fn train(
         final_step: state.step,
         parameters: total,
         tokens_trained,
+        supervised_tokens: dialogue.as_ref().map(|_| supervised),
         seconds,
         tokens_per_second: tokens_trained as f64 / seconds.max(1e-9),
         approx_train_flops: cfg.model.train_flops_per_token(layout) * tokens_trained as f64,

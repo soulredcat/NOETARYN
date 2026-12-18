@@ -174,7 +174,7 @@ impl Activations {
             norm_part: alloc.zeros(layout.total.div_ceil(NORM_CHUNK))?,
             norm: alloc.zeros(1)?,
             clip: alloc.zeros(1)?,
-            scalars: alloc.zeros(3)?,
+            scalars: alloc.zeros(4)?,
             ids: alloc.zeros(all)?,
             targets: alloc.zeros(all)?,
             tok_start: alloc.zeros(batch / micro * (c.vocab + 1))?,
@@ -260,7 +260,7 @@ impl HostBatch {
             pos_start: Pinned::new(ctx, batch / micro * (layout.config.ctx + 1))?,
             pos_order: Pinned::new(ctx, all)?,
             holes: Pinned::new(ctx, hole_len(layout, all))?,
-            scalars: Pinned::new(ctx, 3)?,
+            scalars: Pinned::new(ctx, 4)?,
             losses: Pinned::new(ctx, all)?,
             norm: Pinned::new(ctx, 1)?,
         })

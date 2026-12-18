@@ -17,7 +17,7 @@ Machine specifications and measurements stay private (ADR-020).
 - **Verified against an oracle.** `src/compute/cpu/reference.rs` holds the sequential CPU implementation of the gradient (the hand-derived backward pass, itself checked against finite differences) and of AdamW. It is used only by the tests and by `noetaryn-learn gpu-check`.
 
 ## `gpu-check`
-`noetaryn-learn gpu-check` checks the engine on the registered G1 model shape (842,624 parameters) and writes a report (format 4). Its reports stay private. It checks:
+`noetaryn-learn gpu-check` checks the engine on the registered G1 model shape (842,624 parameters) and writes a report (format 4). Its reports stay private. `--masked-targets` checks and measures generated assistant-target masks (report format 5), with a varying number of supervised positions across CUDA graph replays. It checks:
 - the batch gradient against the oracle (BF16 rounding gives a relative L2 error of about 5e-3), and a repeat of it, which must be bitwise identical;
 - a 20-step trajectory against the oracle;
 - GPU evaluation of the trained weights against the CPU scorer: per-document bits and greedy outputs;
@@ -74,7 +74,7 @@ No experiment runs until this engine is built, validated against the oracle and 
 4. **Whole step as one CUDA Graph: built** (`MixedStepper`).
    - A stepper runs its first step directly, which also prepares every product plan and loads every kernel. It then records the step, without running it, as one graph, and every later step replays that graph with a single launch.
    - The graph holds everything a step does: it copies the batch in, runs the micro-batches and the update, and copies the losses and gradient norm out.
-   - The host writes each batch, the learning rate and the bias corrections into page-locked memory at fixed addresses, which the graph's copies read.
+   - The host writes each batch, the learning rate, the bias corrections and the loss normalization factor into page-locked memory at fixed addresses, which the graph's copies read. For dialogue tuning, the normalization depends on the number of supervised positions across the whole batch. Ignored targets write zero loss and zero output-head gradient; their input representations remain available to later positions.
    - A replayed step equals a direct step bitwise: a resumed run, whose first step runs directly, ends bitwise identical to an uninterrupted run that replayed the same step.
    - **Measured privately:** host launch work leaves the step entirely. The GPU-bound sizes measured gain little, so the graph mainly frees the host while the GPU works.
 5. **GPU evaluation: built** (`compute/cuda/infer/`).

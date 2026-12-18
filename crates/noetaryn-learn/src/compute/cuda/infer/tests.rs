@@ -38,6 +38,8 @@ fn trained_on(model: ModelConfig, docs: Vec<Vec<u32>>) -> (Layout, Vec<f32>) {
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
+        corpus: None,
+        dialogue_base: None,
     };
     let layout = Layout::new(model);
     let mut state = TrainState::fresh(&layout, cfg.seed);

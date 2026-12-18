@@ -47,9 +47,9 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
             super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
         }
-        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, shape, vocab, out } => {
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, shape, vocab, masked_targets, out } => {
             let model = ModelConfig { vocab, ..shape.model() };
-            let report = gpu_check::run(model, seed, (batch, steps), &bench_batches, bench_steps, device)?;
+            let report = gpu_check::run(model, seed, (batch, steps), &bench_batches, bench_steps, device, masked_targets)?;
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }

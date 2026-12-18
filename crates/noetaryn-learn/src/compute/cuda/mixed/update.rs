@@ -9,6 +9,7 @@ use std::io;
 use cudarc::driver::{sys, CudaGraph};
 
 use crate::evaluation::scoring::{language_tokens, LanguageMetrics, TokenDocs};
+use crate::evaluation::windows::dialogue_tokens;
 use crate::model::Layout;
 use crate::training::{Stepper, TrainConfig, TrainState};
 
@@ -19,9 +20,15 @@ impl MixedEngine {
     /// tokens). Leaves the gradient of `loss_scale · Σ NLL` in the device
     /// gradient buffer; returns the summed NLL in nats.
     pub fn gradients(&mut self, windows: &[u32], loss_scale: f32) -> Result<f64, GpuError> {
-        self.stage(windows)?;
+        self.gradients_targets(windows, None, loss_scale)
+    }
+
+    /// Whole-batch gradient with an explicit target mask, for oracle checks.
+    pub fn gradients_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> Result<f64, GpuError> {
+        self.stage(windows, targets)?;
+        self.host.scalars.slice_mut()[3] = loss_scale;
         self.enqueue_inputs()?;
-        self.enqueue_gradients(loss_scale)?;
+        self.enqueue_gradients()?;
         self.enqueue_outputs()?;
         self.stream.synchronize().map_err(err)?;
         Ok(self.staged_nll())
@@ -34,18 +41,18 @@ impl MixedEngine {
 
     /// Writes the learning rate and the AdamW bias corrections of `step`
     /// (0-based) into the host batch.
-    fn stage_scalars(&mut self, cfg: &TrainConfig, step: u64, lr: f32) {
+    fn stage_scalars(&mut self, cfg: &TrainConfig, step: u64, lr: f32, loss_scale: f32) {
         let tt = (step + 1) as i32;
-        self.host.scalars.slice_mut().copy_from_slice(&[lr, 1.0 - cfg.beta1.powi(tt), 1.0 - cfg.beta2.powi(tt)]);
+        self.host.scalars.slice_mut().copy_from_slice(&[lr, 1.0 - cfg.beta1.powi(tt), 1.0 - cfg.beta2.powi(tt), loss_scale]);
     }
 
     /// Queues forward and backward over the staged batch, micro-batch by
     /// micro-batch, into the zeroed gradient buffer.
-    fn enqueue_gradients(&self, loss_scale: f32) -> Result<(), GpuError> {
+    fn enqueue_gradients(&self) -> Result<(), GpuError> {
         self.zero(self.w.g.ptr, 4 * self.layout.total)?;
         for i in 0..self.batch / self.micro {
             self.forward(i)?;
-            self.head(i, loss_scale)?;
+            self.head(i)?;
             self.backward(i)?;
         }
         Ok(())
@@ -82,17 +89,17 @@ impl MixedEngine {
 
     /// Queues one whole training step over the staged batch and scalars:
     /// input copies, gradients, update and output copies.
-    fn enqueue_step(&mut self, cfg: &TrainConfig, loss_scale: f32) -> Result<(), GpuError> {
+    fn enqueue_step(&mut self, cfg: &TrainConfig) -> Result<(), GpuError> {
         self.enqueue_inputs()?;
-        self.enqueue_gradients(loss_scale)?;
+        self.enqueue_gradients()?;
         self.enqueue_update(cfg)?;
         self.enqueue_outputs()
     }
 
     /// Records one whole training step into a graph without running it.
-    fn capture_step(&mut self, cfg: &TrainConfig, loss_scale: f32) -> Result<CudaGraph, GpuError> {
+    fn capture_step(&mut self, cfg: &TrainConfig) -> Result<CudaGraph, GpuError> {
         self.stream.begin_capture(sys::CUstreamCaptureMode::CU_STREAM_CAPTURE_MODE_THREAD_LOCAL).map_err(err)?;
-        let queued = self.enqueue_step(cfg, loss_scale);
+        let queued = self.enqueue_step(cfg);
         let graph = self.stream.end_capture(sys::CUgraphInstantiate_flags(0));
         queued?;
         let graph = graph.map_err(err)?.ok_or_else(|| GpuError("the captured step holds no work".into()))?;
@@ -148,18 +155,18 @@ impl<'a> MixedStepper<'a> {
 }
 
 impl Stepper for MixedStepper<'_> {
-    fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
         let (cfg, e) = (self.cfg, &mut self.engine);
-        let loss_scale = 1.0 / (cfg.batch_sequences * cfg.model.ctx) as f32;
-        e.stage(windows)?;
-        e.stage_scalars(cfg, state.step, lr);
+        let scored = e.stage(windows, targets)?;
+        let loss_scale = 1.0 / scored as f32;
+        e.stage_scalars(cfg, state.step, lr, loss_scale);
         match &self.graph {
             Some(graph) => graph.launch().map_err(err)?,
-            None => e.enqueue_step(cfg, loss_scale)?,
+            None => e.enqueue_step(cfg)?,
         }
         e.stream.synchronize().map_err(err)?;
         if self.graph.is_none() {
-            self.graph = Some(e.capture_step(cfg, loss_scale)?);
+            self.graph = Some(e.capture_step(cfg)?);
         }
         Ok((e.staged_nll(), e.host.norm.slice()[0]))
     }
@@ -173,11 +180,15 @@ impl Stepper for MixedStepper<'_> {
     }
 
     /// Scores on the device, in FP32, from the master weights in place.
-    fn language(&mut self, _: &Layout, _: &TrainState, docs: &TokenDocs, threads: usize) -> io::Result<LanguageMetrics> {
+    fn language(&mut self, layout: &Layout, _: &TrainState, docs: &TokenDocs, threads: usize, assistant_only: bool) -> io::Result<LanguageMetrics> {
         let scorer = match &mut self.scorer {
             Some(scorer) => scorer,
             None => self.scorer.insert(self.engine.scorer()?),
         };
-        language_tokens(scorer, docs, threads)
+        if assistant_only {
+            dialogue_tokens(scorer, layout.config.ctx, docs, threads)
+        } else {
+            language_tokens(scorer, docs, threads)
+        }
     }
 }

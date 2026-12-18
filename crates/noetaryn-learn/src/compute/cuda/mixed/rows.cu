@@ -125,12 +125,18 @@ extern "C" __global__ void add_into(float* dst, const float* src, int n) {
 // One block per row of a logits chunk [R, Vp] (V real columns): loss = lse -
 // logit[target]; dlogits = (softmax - onehot) * scale in BF16, zero in the
 // padding columns.
-extern "C" __global__ void xent(bf16* dl, float* loss, const float* logits, const unsigned* targets, int V, int Vp, float scale) {
+extern "C" __global__ void xent(bf16* dl, float* loss, const float* logits, const unsigned* targets, int V, int Vp, const float* scale_ptr) {
   __shared__ float sh[256];
   const size_t row = blockIdx.x;
   const float* l = logits + row * Vp;
   bf16* o = dl + row * Vp;
   const unsigned tgt = targets[row];
+  if (tgt == 0xffffffffu) {
+    if (threadIdx.x == 0) loss[row] = 0.f;
+    for (int j = 2 * threadIdx.x; j < Vp; j += 2 * blockDim.x) *(unsigned*)(o + j) = 0;
+    return;
+  }
+  const float scale = *scale_ptr;
   float m = NEG_INF; for (int j = threadIdx.x; j < V; j += blockDim.x) m = fmaxf(m, l[j]);
   m = block_max(m, sh);
   float s = 0.f; for (int j = threadIdx.x; j < V; j += blockDim.x) s += expf(l[j] - m);

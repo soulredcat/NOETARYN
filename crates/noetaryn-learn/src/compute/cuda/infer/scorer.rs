@@ -7,7 +7,8 @@ use std::io;
 
 use super::*;
 use crate::corpus::tokenizer::BOS;
-use crate::evaluation::scoring::{sliding_windows, Scorer, Window};
+use crate::evaluation::scoring::{Scorer, Window};
+use crate::evaluation::windows::{document_windows, validate_windows, WindowScorer};
 use crate::model::{slots, Slot, Tracer};
 
 /// Slots of a sequence's `len` padding rows from window index `from`.
@@ -26,43 +27,8 @@ impl InferEngine {
 }
 
 impl Scorer for InferEngine {
-    /// Every window of every document (as the CPU scorer windows them),
-    /// longest first, `seqs` windows per pass.
-    fn doc_bits(&mut self, docs: &[Vec<u32>], _threads: usize) -> io::Result<Vec<(f64, usize)>> {
-        self.check_tokens(docs)?;
-        let ctx = self.layout.config.ctx;
-        let windows: Vec<(usize, Window)> = docs.iter().enumerate().flat_map(|(i, doc)| sliding_windows(ctx, doc.len()).into_iter().map(move |w| (i, w))).collect();
-        let inputs = |w: &Window| w.end - w.start - 1;
-        let mut order: Vec<usize> = (0..windows.len()).collect();
-        order.sort_by_key(|&k| Reverse(inputs(&windows[k].1)));
-        let mut nats = vec![0f64; windows.len()];
-        for group in order.chunks(self.seqs) {
-            let nq = inputs(&windows[group[0]].1);
-            let (mut ids, mut targets) = (vec![0u32; group.len() * nq], vec![-1i32; group.len() * nq]);
-            let mut at = Vec::with_capacity(ids.len());
-            for (s, &k) in group.iter().enumerate() {
-                let (doc, w) = (&docs[windows[k].0], windows[k].1);
-                ids[s * nq..][..inputs(&w)].copy_from_slice(&doc[w.start..w.end - 1]);
-                at.extend(slots(self.layout.config.steps, &doc[w.start..w.end - 1]));
-                at.extend(padding(inputs(&w), nq - inputs(&w)));
-                for t in w.score_from - 1..inputs(&w) {
-                    targets[s * nq + t] = doc[w.start + t + 1] as i32;
-                }
-            }
-            let cache: Vec<u32> = (0..group.len() as u32).collect();
-            self.pass(&ids, &cache, &vec![0; group.len()], nq, &at)?;
-            let nll = self.nll(&targets)?;
-            for (s, &k) in group.iter().enumerate() {
-                let w = windows[k].1;
-                nats[k] = (w.score_from - 1..inputs(&w)).map(|t| nll[s * nq + t]).sum();
-            }
-        }
-        let mut out = vec![(0f64, 0usize); docs.len()];
-        for ((i, w), n) in windows.iter().zip(nats) {
-            out[*i].0 += n;
-            out[*i].1 += w.end - w.start - w.score_from;
-        }
-        Ok(out.into_iter().map(|(n, c)| (n / std::f64::consts::LN_2, c)).collect())
+    fn doc_bits(&mut self, docs: &[Vec<u32>], threads: usize) -> io::Result<Vec<(f64, usize)>> {
+        self.window_bits(docs, &document_windows(self.layout.config.ctx, docs), threads)
     }
 
     /// Prompts longest first, `seqs` per pass: one pass over the prompts,
@@ -120,5 +86,46 @@ impl Scorer for InferEngine {
             }
         }
         Ok(out)
+    }
+}
+
+impl WindowScorer for InferEngine {
+    /// Every window of every document (as the CPU scorer windows them),
+    /// longest first, `seqs` windows per pass.
+    fn window_bits(&mut self, docs: &[Vec<u32>], windows: &[Vec<Window>], _threads: usize) -> io::Result<Vec<(f64, usize)>> {
+        self.check_tokens(docs)?;
+        validate_windows(self.layout.config.ctx, docs, windows)?;
+        let windows: Vec<(usize, Window)> = windows.iter().enumerate().flat_map(|(i, ws)| ws.iter().map(move |&w| (i, w))).collect();
+        let inputs = |w: &Window| w.end - w.start - 1;
+        let mut order: Vec<usize> = (0..windows.len()).collect();
+        order.sort_by_key(|&k| Reverse(inputs(&windows[k].1)));
+        let mut nats = vec![0f64; windows.len()];
+        for group in order.chunks(self.seqs) {
+            let nq = inputs(&windows[group[0]].1);
+            let (mut ids, mut targets) = (vec![0u32; group.len() * nq], vec![-1i32; group.len() * nq]);
+            let mut at = Vec::with_capacity(ids.len());
+            for (s, &k) in group.iter().enumerate() {
+                let (doc, w) = (&docs[windows[k].0], windows[k].1);
+                ids[s * nq..][..inputs(&w)].copy_from_slice(&doc[w.start..w.end - 1]);
+                at.extend(slots(self.layout.config.steps, &doc[w.start..w.end - 1]));
+                at.extend(padding(inputs(&w), nq - inputs(&w)));
+                for t in w.score_from - 1..inputs(&w) {
+                    targets[s * nq + t] = doc[w.start + t + 1] as i32;
+                }
+            }
+            let cache: Vec<u32> = (0..group.len() as u32).collect();
+            self.pass(&ids, &cache, &vec![0; group.len()], nq, &at)?;
+            let nll = self.nll(&targets)?;
+            for (s, &k) in group.iter().enumerate() {
+                let w = windows[k].1;
+                nats[k] = (w.score_from - 1..inputs(&w)).map(|t| nll[s * nq + t]).sum();
+            }
+        }
+        let mut out = vec![(0f64, 0usize); docs.len()];
+        for ((i, w), n) in windows.iter().zip(nats) {
+            out[*i].0 += n;
+            out[*i].1 += w.end - w.start - w.score_from;
+        }
+        Ok(out.into_iter().map(|(n, c)| (n / std::f64::consts::LN_2, c)).collect())
     }
 }

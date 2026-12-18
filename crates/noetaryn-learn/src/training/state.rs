@@ -8,8 +8,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::corpus::tokenizer;
 use crate::evaluation::scoring::{language_tokens, LanguageMetrics, ModelScorer, TokenDocs};
+use crate::evaluation::windows::dialogue_tokens;
 use crate::model::{Layout, ModelConfig};
 use crate::support::rng::Rng;
+
+/// The immutable token-manifest input and validation split of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CorpusInput {
+    pub token_manifest: Digest,
+    pub valid_per_million: u32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TrainConfig {
@@ -39,6 +47,11 @@ pub struct TrainConfig {
     /// device's free memory decided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub micro_batch: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corpus: Option<CorpusInput>,
+    /// The base checkpoint of an assistant-answer fine-tuning run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialogue_base: Option<Digest>,
 }
 
 impl TrainConfig {
@@ -61,6 +74,15 @@ impl TrainConfig {
         }
         if !self.model.steps.is_shared() && self.tokenizer.is_some() {
             return Err("isolated trace steps read the bytes of tokenizer v1".into());
+        }
+        if self.corpus.is_some_and(|c| self.tokenizer.is_none() || c.valid_per_million > 1_000_000) {
+            return Err("a corpus input requires tokenizer v2 and a valid split rate".into());
+        }
+        if self.dialogue_base.is_some()
+            && (self.model.vocab <= noetaryn_tokenizer::bpe::END_OF_TURN as usize
+                || self.corpus.is_none_or(|c| !(1..1_000_000).contains(&c.valid_per_million)))
+        {
+            return Err("dialogue tuning requires tokenizer v2 and a nonempty validation split".into());
         }
         Ok(())
     }
@@ -97,11 +119,17 @@ pub struct TrainState {
 
 impl TrainState {
     pub fn fresh(layout: &Layout, seed: u64) -> Self {
+        Self::initialized(layout.init(seed), seed)
+    }
+
+    /// Starts a new optimizer and batch stream from a fixed parameter vector.
+    pub fn initialized(params: Vec<f32>, seed: u64) -> Self {
+        let total = params.len();
         Self {
             step: 0,
-            params: layout.init(seed),
-            m: vec![0.0; layout.total],
-            v: vec![0.0; layout.total],
+            params,
+            m: vec![0.0; total],
+            v: vec![0.0; total],
             sampler: Rng::stream(seed, "batches"),
         }
     }
@@ -114,6 +142,8 @@ pub struct StepRecord {
     pub lr: f32,
     pub grad_norm: f64,
     pub tokens_per_second: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervised_tokens: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,6 +166,8 @@ pub struct TrainSummary {
     pub final_step: u64,
     pub parameters: usize,
     pub tokens_trained: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supervised_tokens: Option<u64>,
     pub seconds: f64,
     pub tokens_per_second: f64,
     pub approx_train_flops: f64,
@@ -148,6 +180,35 @@ pub struct TrainSummary {
     pub final_valid: Option<LanguageMetrics>,
 }
 
+/// Target sentinel, outside every supported vocabulary, used for context
+/// and padding positions that contribute no loss or output-head gradient.
+pub const IGNORE_TARGET: u32 = u32::MAX;
+
+pub(crate) fn target_count(windows: &[u32], targets: Option<&[u32]>, ctx: usize) -> io::Result<usize> {
+    let bad = || io::Error::new(io::ErrorKind::InvalidInput, "invalid or empty batch targets");
+    let span = ctx + 1;
+    if ctx == 0 || windows.is_empty() || !windows.len().is_multiple_of(span) {
+        return Err(bad());
+    }
+    let count = windows.len() / span * ctx;
+    let Some(targets) = targets else { return Ok(count) };
+    if targets.len() != count {
+        return Err(bad());
+    }
+    let mut scored = 0;
+    for (actual, w) in targets.chunks(ctx).zip(windows.chunks(span)) {
+        for (&target, &next) in actual.iter().zip(&w[1..]) {
+            if target != IGNORE_TARGET {
+                if target != next {
+                    return Err(bad());
+                }
+                scored += 1;
+            }
+        }
+    }
+    if scored == 0 { Err(bad()) } else { Ok(scored) }
+}
+
 /// One optimizer step: the batch gradient of the mean next-token NLL,
 /// global-norm clipping and a decoupled-weight-decay AdamW update. A backend
 /// may keep parameters and moments elsewhere (device memory) between
@@ -157,7 +218,12 @@ pub trait Stepper {
     /// `state.step` for bias correction and `lr` as the step's learning rate;
     /// does not advance `state.step`. Returns the summed NLL (nats) and the
     /// pre-clip gradient norm.
-    fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)>;
+    fn step(&mut self, windows: &[u32], state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+        self.step_targets(windows, None, state, lr)
+    }
+    /// An update on the mean NLL of the active targets across the whole
+    /// batch. `None` scores every next token, as in base training.
+    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)>;
     /// Makes `state.params`, `state.m` and `state.v` current.
     fn sync(&mut self, state: &mut TrainState) -> io::Result<()>;
     /// Short backend description recorded in the run summary.
@@ -165,7 +231,12 @@ pub trait Stepper {
     /// English metrics on `docs` of the model in `state`, which [`Stepper::sync`]
     /// made current. Scores on `threads` CPU threads unless the backend
     /// scores where the weights are.
-    fn language(&mut self, layout: &Layout, state: &TrainState, docs: &TokenDocs, threads: usize) -> io::Result<LanguageMetrics> {
-        language_tokens(&mut ModelScorer { layout, params: &state.params }, docs, threads)
+    fn language(&mut self, layout: &Layout, state: &TrainState, docs: &TokenDocs, threads: usize, assistant_only: bool) -> io::Result<LanguageMetrics> {
+        let mut scorer = ModelScorer { layout, params: &state.params };
+        if assistant_only {
+            dialogue_tokens(&mut scorer, layout.config.ctx, docs, threads)
+        } else {
+            language_tokens(&mut scorer, docs, threads)
+        }
     }
 }

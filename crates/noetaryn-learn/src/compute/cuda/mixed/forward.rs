@@ -3,13 +3,14 @@
 
 use super::*;
 use crate::model::Tracer;
+use crate::training::target_count;
 
 impl MixedEngine {
     /// Writes the inputs and targets of `windows` (`batch` windows of
     /// `ctx + 1` tokens), their positions and attention holes
     /// (model/steps.rs) and, per micro-batch, the indices of the embedding
     /// gradients (rows grouped by token and by position) into the host batch.
-    pub(super) fn stage(&mut self, windows: &[u32]) -> Result<(), GpuError> {
+    pub(super) fn stage(&mut self, windows: &[u32], masked: Option<&[u32]>) -> Result<usize, GpuError> {
         let c = self.layout.config;
         let (t, vocab, n) = (c.ctx, c.vocab, self.rows());
         if windows.len() != self.batch * (t + 1) {
@@ -18,11 +19,15 @@ impl MixedEngine {
         if let Some(bad) = windows.iter().find(|&&id| id as usize >= vocab) {
             return Err(GpuError(format!("token {bad} outside the vocabulary")));
         }
+        let scored = target_count(windows, masked, t).map_err(err)?;
         let h = &mut self.host;
         let (ids, targets) = (h.ids.slice_mut(), h.targets.slice_mut());
         for ((w, ids), targets) in windows.chunks(t + 1).zip(ids.chunks_mut(t)).zip(targets.chunks_mut(t)) {
             ids.copy_from_slice(&w[..t]);
             targets.copy_from_slice(&w[1..]);
+        }
+        if let Some(masked) = masked {
+            targets.copy_from_slice(masked);
         }
         let isolated = !c.steps.is_shared();
         for (k, w) in windows.chunks(t + 1).enumerate() {
@@ -41,7 +46,7 @@ impl MixedEngine {
             let pos = &h.pos_ids.slice()[i * n..][..n];
             group_rows(pos, &mut h.pos_start.slice_mut()[i * (t + 1)..][..t + 1], &mut h.pos_order.slice_mut()[i * n..][..n], &mut fill);
         }
-        Ok(())
+        Ok(scored)
     }
 
     /// Device address of micro-batch `i`'s attention holes; 0 without holes.
