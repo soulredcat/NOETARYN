@@ -74,6 +74,8 @@ fn a_token_manifest_becomes_a_training_stream_and_a_validation_split() {
         }
     }
     assert!(!valid.is_empty() && !train.is_empty(), "the split holds both sides");
+    assert_eq!(tokenizer_of(&cas, &bpe.digest()).unwrap().digest(), bpe.digest(), "the identity names the specification object");
+    assert!(tokenizer_of(&cas, &Digest::of(b"absent")).is_err());
     assert_eq!(got.valid, TokenDocs { docs: valid, bytes });
     assert_eq!(got.train_documents, train.len());
     let want = TokenStream::pack(train, 11);

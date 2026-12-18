@@ -8,6 +8,7 @@ members = [
     "crates/noetaryn-cli",
     "crates/noetaryn-learn",
     "crates/noetaryn-eval",
+    "crates/noetaryn",
 ]
 
 [workspace.package]

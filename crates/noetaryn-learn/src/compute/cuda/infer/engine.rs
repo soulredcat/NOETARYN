@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The inference engine: weights, buffers sized by a memory plan, the
 //! forward pass of a batch of sequences through the key-value cache, and
-//! the per-row likelihoods and greedy tokens it yields.
+//! the per-row likelihoods it yields.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -27,24 +27,24 @@ const QUERY_TILE: usize = 16;
 const ATTEND_THREADS: u32 = 128;
 
 /// Device buffers of one pass of `seqs` sequences of up to `ctx` rows.
-struct Buffers {
-    x: Buf<f32>,
+pub(super) struct Buffers {
+    pub(super) x: Buf<f32>,
     xmid: Buf<f32>,
-    ln: Buf<f32>,
+    pub(super) ln: Buf<f32>,
     qkv: Buf<f32>,
-    y: Buf<f32>,
+    pub(super) y: Buf<f32>,
     h: Buf<f32>,
     /// Keys and values: [layer][slot][head][ctx][head_dim].
     kc: Buf<f32>,
     vc: Buf<f32>,
-    logits: Buf<f32>,
+    pub(super) logits: Buf<f32>,
     nll: Buf<f64>,
     ids: Buf<u32>,
     targets: Buf<i32>,
     slot: Buf<u32>,
     pos0: Buf<u32>,
-    rows: Buf<u32>,
-    next: Buf<u32>,
+    pub(super) rows: Buf<u32>,
+    pub(super) next: Buf<u32>,
 }
 
 /// The model's FP32 weights and the buffers of batched inference, resident
@@ -61,9 +61,9 @@ pub struct InferEngine {
     /// Sequences per pass.
     pub(super) seqs: usize,
     /// Row stride of logits (the vocabulary, rounded up to 16 bytes) and rows per logits chunk.
-    ldv: usize,
+    pub(super) ldv: usize,
     chunk: usize,
-    b: Buffers,
+    pub(super) b: Buffers,
 }
 
 impl fmt::Debug for InferEngine {
@@ -180,7 +180,7 @@ impl InferEngine {
         Ok(Self { stream, lt, kernels, layout: layout.clone(), params, _owned: owned, seqs, ldv, chunk, b })
     }
 
-    fn launch(&self, name: &str, cfg: LaunchConfig, args: &[A]) -> Result<(), GpuError> {
+    pub(super) fn launch(&self, name: &str, cfg: LaunchConfig, args: &[A]) -> Result<(), GpuError> {
         launch(&self.stream, &self.kernels[name], cfg, args)
     }
 
@@ -196,7 +196,7 @@ impl InferEngine {
         self.params + 4 * off as u64
     }
 
-    fn layernorm(&self, y: u64, x: u64, gain: usize, rows: usize) -> Result<(), GpuError> {
+    pub(super) fn layernorm(&self, y: u64, x: u64, gain: usize, rows: usize) -> Result<(), GpuError> {
         let cfg = LaunchConfig { grid_dim: (rows.div_ceil(WARP_ROWS) as u32, 1, 1), block_dim: (32 * WARP_ROWS as u32, 1, 1), shared_mem_bytes: 0 };
         let d = self.layout.config.d_model;
         self.launch("layernorm", cfg, &[A::P(y), A::P(x), A::P(self.w(gain)), A::P(self.w(gain + d)), int(d), int(rows)])
@@ -238,7 +238,7 @@ impl InferEngine {
 
     /// Logits of the `rows` final-LayerNorm rows at `ln`, a chunk at a time,
     /// each chunk handed to `per_chunk(first row, rows)`.
-    fn logits(&self, ln: u64, rows: usize, mut per_chunk: impl FnMut(usize, usize) -> Result<(), GpuError>) -> Result<(), GpuError> {
+    pub(super) fn logits(&self, ln: u64, rows: usize, mut per_chunk: impl FnMut(usize, usize) -> Result<(), GpuError>) -> Result<(), GpuError> {
         let c = self.layout.config;
         for r0 in (0..rows).step_by(self.chunk) {
             let r = self.chunk.min(rows - r0);
@@ -262,23 +262,13 @@ impl InferEngine {
         self.download(&b.nll, rows)
     }
 
-    /// After [`InferEngine::pass`]: the greedy next token read at row `rows[s]`, per s.
-    pub(super) fn next_tokens(&self, rows: &[u32]) -> Result<Vec<u32>, GpuError> {
-        let (b, n, c) = (&self.b, rows.len(), self.layout.config);
-        self.upload(&b.rows, rows)?;
-        self.launch("gather", per_row(n), &[A::P(b.y.ptr), A::P(b.x.ptr), A::P(b.rows.ptr), int(c.d_model)])?;
-        self.layernorm(b.ln.ptr, b.y.ptr, self.layout.lnf_g(), n)?;
-        self.logits(b.ln.ptr, n, |r0, r| self.launch("argmax", per_row(r), &[A::P(b.next.ptr + 4 * r0 as u64), A::P(b.logits.ptr), int(c.vocab), int(self.ldv)]))?;
-        self.download(&b.next, n)
-    }
-
-    fn upload<T: DeviceRepr>(&self, buf: &Buf<T>, host: &[T]) -> Result<(), GpuError> {
+    pub(super) fn upload<T: DeviceRepr>(&self, buf: &Buf<T>, host: &[T]) -> Result<(), GpuError> {
         // SAFETY: every buffer holds a full pass; `host` is pageable memory,
         // copied out before the call returns.
         unsafe { drv::memcpy_htod_async(buf.ptr, host, self.stream.cu_stream()) }.map_err(err)
     }
 
-    fn download<T: DeviceRepr + Default + Copy>(&self, buf: &Buf<T>, len: usize) -> Result<Vec<T>, GpuError> {
+    pub(super) fn download<T: DeviceRepr + Default + Copy>(&self, buf: &Buf<T>, len: usize) -> Result<Vec<T>, GpuError> {
         let mut out = vec![T::default(); len];
         // SAFETY: `buf` holds at least `len` elements; the stream is
         // synchronized before `out` is read.

@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The commands of `noetaryn`, one module each.
+
+pub mod chat;

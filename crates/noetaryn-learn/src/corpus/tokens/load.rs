@@ -34,13 +34,20 @@ fn manifest(cas: &LocalCas, digest: &Digest) -> io::Result<Manifest> {
     Manifest::decode_verified(&cas.read_small(digest, MAX_MANIFEST_BYTES as u64).map_err(io::Error::other)?, digest).map_err(|e| bad(e.to_string()))
 }
 
+/// The tokenizer v2 of identity `identity` from `cas`: its specification is
+/// the object of that digest, and names the digest of its merge table.
+pub fn tokenizer_of(cas: &LocalCas, identity: &Digest) -> io::Result<Bpe> {
+    let spec = cas.read_small(identity, MAX_TOKENIZER_PART).map_err(io::Error::other)?;
+    let named: serde_json::Value = serde_json::from_slice(&spec).map_err(|e| bad(e.to_string()))?;
+    let merges: Digest = named["merges_sha256"].as_str().and_then(|h| h.parse().ok()).ok_or_else(|| bad("specification without merges_sha256"))?;
+    let merges = cas.read_small(&merges, MAX_TOKENIZER_PART).map_err(io::Error::other)?;
+    Bpe::load(&spec, &merges).map_err(|e| bad(e.to_string()))
+}
+
 /// The tokenizer v2 of a tokenizer manifest.
 fn tokenizer(cas: &LocalCas, m: &Manifest) -> io::Result<Bpe> {
-    let part = |role: &str| -> io::Result<Vec<u8>> {
-        let r = m.object_references.iter().find(|r| r.role == role).ok_or_else(|| bad(format!("tokenizer manifest without {role}")))?;
-        cas.read_small(&r.sha256, MAX_TOKENIZER_PART).map_err(io::Error::other)
-    };
-    let bpe = Bpe::load(&part("spec")?, &part("merges")?).map_err(|e| bad(e.to_string()))?;
+    let spec = m.object_references.iter().find(|r| r.role == "spec").ok_or_else(|| bad("tokenizer manifest without spec"))?;
+    let bpe = tokenizer_of(cas, &spec.sha256)?;
     if m.attributes.get("tokenizer") != Some(&bpe.digest().to_hex()) {
         return Err(bad("tokenizer manifest and its tokenizer disagree"));
     }

@@ -14,4 +14,4 @@ mod tests;
 
 pub use encode::{Encoder, Role};
 pub use fit::{fit, ChunkCounts};
-pub use model::{Bpe, TokenizerError, ASSISTANT, BOS, END_OF_TURN, USER, VOCAB_SIZE};
+pub use model::{Bpe, TokenizerError, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER, VOCAB_SIZE};

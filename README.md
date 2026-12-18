@@ -23,8 +23,11 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `crates/noetaryn-store` | Rust content-addressed object store (SHA-256), canonical and segmented manifests, safetensors and token-shard formats |
 | `crates/noetaryn-catalog` | PostgreSQL catalog: pinned forward-only migrations, transactional publication, rights admission, integrity checks, backup/restore |
 | `crates/noetaryn-cli` | `noetaryn-store` operator CLI and the E001 storage benchmark |
+| `crates/noetaryn-tokenizer` | Versioned lossless tokenizers: v1 (bytes) and v2 (byte-level BPE with document and role tokens) |
+| `crates/noetaryn-data` | Offline corpus intake: rights review, normalization, deduplication, training pools, tokenizer fitting and token shards |
 | `crates/noetaryn-learn` | From-scratch training (native CUDA and cuBLAS, validated against a CPU reference), synthetic data generators, evaluation |
 | `crates/noetaryn-eval` | Independent evaluator: hidden exams, exposure exclusion, OpenSSH-signed scores and decisions |
+| `crates/noetaryn` | `noetaryn chat`: local conversation with a frozen checkpoint |
 | `db/migrations`, `contracts` | SQL schema and storage contract |
 | `noetaryn`, `tests`, `tools` | G0 Python reference harness and contract tests |
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |

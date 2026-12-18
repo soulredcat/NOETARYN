@@ -35,6 +35,10 @@
   - A fixed share of documents, selected by SHA-256, is held out for validation. Validation is scored in bits per byte of text, for any tokenizer.
   - The tokenizer's identity and a pinned micro-batch are recorded in the training configuration. Configurations of earlier runs keep their bytes: training on the synthetic data reproduces a short R2 run's checkpoint bit for bit with the previous revision.
   - The training and evaluation engines are tested against the CPU oracle at vocabulary 32,768 and context 1,024. The weight-decay mask takes one byte per parameter.
+- `noetaryn chat` (`crates/noetaryn`, docs/phases/B1.md step 8): a local conversation with a frozen tokenizer v2 checkpoint, loaded with its tokenizer from the CAS by identity.
+  - Each turn is encoded with role tokens and extends one key-value cache on the GPU; the engine returns the full FP32 logits of the next token.
+  - Replies are greedy or drawn by a seeded top-p sampler, and bounded by the context, a number of new tokens and a time. Conversations are recorded only on request.
+  - Tested end to end against the CPU model; no dialogue checkpoint exists yet.
   - `stage` stores the exact local inputs in the CAS and requests review under quarantine. `ingest` normalizes only objects whose current rights review approves them, and publishes an unsplit document pool with lineage to its raw parents.
   - Wikipedia: indexed multistream ranges are decoded in parallel by the system `bzip2` and committed in source order; pages are parsed from XML and wikitext is normalized without expanding templates.
   - Human dialogue: invalid turns prune their descendants, and each branch becomes its own conversation.
@@ -51,7 +55,7 @@ Charter adoption (GOAL.md, ADR-023) started with an audit of what exists. No com
 | Running experiments | R1 training was stopped externally at step 4,450 of seed 1. It resumed from its step-4,000 checkpoint, and the losses at the five steps logged before and after the stop are bitwise identical (deterministic recovery on a real interruption). R1 evaluation: exam sealed (sha256 53b7b1ec…); 5 of the 6 frozen G1/G1b candidates scored before the stop. The interrupted sixth score signed nothing and used no slot. |
 | Model artifacts | All eight G1 and G1b checkpoints (3 seeds + control each) match the SHA-256 recorded by their training runs |
 | Evaluator | Installed binary c23a6022… built from 6b29752. The researcher account cannot list the state directory; the binary is root-owned; sudo permits only that binary as the evaluator account; a state-path override is ignored |
-| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 51, eval 9, data 7, tokenizer 7, catalog 3; workspace clippy clean |
+| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 52, eval 9, data 7, tokenizer 7, catalog 3, noetaryn 2; workspace clippy clean |
 | Compatibility with the charter | Rust, native CUDA and cuBLAS, Safetensors, token shards, SHA-256 and the CAS/PostgreSQL catalog are in place. The gaps are listed in ISSUES.md under "Open after B0". |
 
 ## G0-D evidence (2026-12-17)

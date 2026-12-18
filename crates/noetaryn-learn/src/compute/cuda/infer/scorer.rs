@@ -10,7 +10,7 @@ use crate::corpus::tokenizer::BOS;
 use crate::evaluation::scoring::{sliding_windows, Scorer, Window};
 
 impl InferEngine {
-    fn check_tokens<'a>(&self, seqs: impl IntoIterator<Item = &'a Vec<u32>>) -> io::Result<()> {
+    pub(super) fn check_tokens<'a>(&self, seqs: impl IntoIterator<Item = &'a Vec<u32>>) -> io::Result<()> {
         let vocab = self.layout.config.vocab;
         match seqs.into_iter().flatten().find(|&&t| t as usize >= vocab) {
             Some(t) => Err(io::Error::new(io::ErrorKind::InvalidInput, format!("token {t} outside the vocabulary of {vocab}"))),

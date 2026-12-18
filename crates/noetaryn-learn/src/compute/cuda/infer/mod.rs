@@ -15,10 +15,12 @@
 //!
 //! Sequences of a batch run together, longest first; each keeps its own
 //! positions and cache slot, so a batch decodes as if each sequence ran
-//! alone.
+//! alone. One sequence can also be extended a piece at a time, reading the
+//! full logits of its next token (`InferEngine::extend`, for conversation).
 //!
 //! [`Scorer`]: crate::evaluation::scoring::Scorer
 
+mod decode;
 mod engine;
 mod scorer;
 #[cfg(test)]

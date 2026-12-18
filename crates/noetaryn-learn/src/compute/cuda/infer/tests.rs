@@ -129,6 +129,34 @@ fn b1_shape_scores_like_the_cpu_scorer() {
     }
 }
 
+/// One sequence extended a piece at a time reads the logits the CPU model
+/// computes for the whole prefix.
+#[test]
+fn extending_one_sequence_matches_the_cpu_logits() {
+    use crate::model::{forward, logits_at, Workspace};
+    let _device = device_lock();
+    let (layout, params) = trained();
+    let seq = encode_document(&"the dogs sleep. the cat 2 sleeps. ".repeat(2))[..MODEL.ctx].to_vec();
+    let Ok(mut gpu) = InferEngine::for_prompts(&layout, &params, 0, 1) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let mut ws = Workspace::new(&MODEL);
+    let mut want = vec![0f32; MODEL.vocab];
+    let mut pos = 0;
+    for end in [1, 9, 10, 23, MODEL.ctx] {
+        let got = gpu.extend(&seq[pos..end], pos).unwrap();
+        forward(&layout, &params, &mut ws, &seq[..end]);
+        logits_at(&layout, &params, &ws, end - 1, &mut want);
+        let diff: f64 = got.iter().zip(&want).map(|(&g, &w)| f64::from(g - w).powi(2)).sum::<f64>().sqrt();
+        let norm: f64 = want.iter().map(|&w| f64::from(w).powi(2)).sum::<f64>().sqrt();
+        assert!(diff / norm < 1e-5, "prefix of {end}: relative logits gap {}", diff / norm);
+        pos = end;
+    }
+    assert!(gpu.extend(&[BOS], MODEL.ctx).is_err(), "past the context");
+    assert!(gpu.extend(&[], 3).is_err() && gpu.extend(&[300], 0).is_err());
+}
+
 #[test]
 fn invalid_inputs_are_refused() {
     let _device = device_lock();
