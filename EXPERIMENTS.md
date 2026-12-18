@@ -396,3 +396,8 @@ Findings:
 - **Several queries did not make the lookup step repeatable.** The model again learned a step for each position within a trace that training showed, plus at most one more.
 - Distractors stay harmless: with four distractor chains R3 scores 96–100%.
 - Process: one pilot seed gave a false positive. ADR-028 now requires three seeds for any pilot that motivates a pre-registration.
+
+## E008 — R4 isolated trace steps for chain length generalization (protocol r4)
+Purpose: test once whether isolated trace steps, a step mechanism that cannot count its steps, let a model trained on chains of 1–3 hops answer chains of 5–8 hops. Every step of a lookup trace attends only to the prompt and to its own tokens, at the positions of the trace's first step. The question, candidates, exam and rules were pre-registered in docs/experiments/R4.md before any R4 data existed, with the three-seed pilot disclosed (ADR-028). The decision will be the independent evaluator's.
+
+Status: **pre-registered.** The data, training and candidate-side cross-check follow `tools/experiments/r4/protocol.sh`. The evaluation waits for the evaluator to be rebuilt from a revision with isolated trace steps and reinstalled by the owner: the installed binary accepts only checkpoint format version 1.
