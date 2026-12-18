@@ -7,11 +7,11 @@ The charter is GOAL.md (ADR-023). The long-term research objective is artificial
 | Phase | Objective | Status (verified) |
 |---|---|---|
 | B0 | Current-state audit: repository, running experiments, model artifacts, evaluator installation, architectural compatibility | Done 2026-12-18 (PROGRESS.md, B0 audit) |
-| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/phases/B1.md. The maximal engine is in place (ADR-026: BF16 tensor cores, fused attention, graph-captured steps, GPU evaluation). The ingestion crate (`noetaryn-data`) is built and tested on generated fixtures, and the corpus waits for owner authorization of its download |
+| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/phases/B1.md. The maximal engine is in place (ADR-026: BF16 tensor cores, fused attention, graph-captured steps, GPU evaluation). Built and tested on generated fixtures: the ingestion crate (`noetaryn-data`), tokenizer v2, training on published token shards, and `noetaryn chat`. The corpus waits for owner authorization of its download |
 | B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication | Not started |
 | B3 | Memory research: working, semantic, episodic and associative memory, with retention and retrieval tests | Not started |
 | B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline | Not started |
-| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning | Synthetic reasoning experiments only (G1, G1b, R1, R2, R3) |
+| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning | Synthetic reasoning experiments only (G1, G1b, R1, R2, R3). Isolated trace steps, a step mechanism for length generalization, are built for R4 |
 | B6 | Integrated evaluation of one candidate across independently authored tasks | Not started |
 | B7 | Research-assistant qualification under independent human review | Not started |
 
