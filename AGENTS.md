@@ -108,6 +108,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `tools/experiments/g1/` | G1 protocol and lineage publication |
 | `tools/experiments/g1b/` | G1b protocol |
 | `tools/experiments/r1/` | R1 protocol, evaluation contract and independent evaluation |
+| `tools/experiments/r2/` | R2 protocol (data, training on the maximal engine), evaluation contract and independent evaluation |
 | `tools/machine/` | Machine inventory (its output stays private) |
 
 ## 2. File length limits

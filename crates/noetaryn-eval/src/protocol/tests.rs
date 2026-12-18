@@ -118,3 +118,21 @@ fn decisions_follow_the_rules() {
     by_role.get_mut("new").unwrap().pop();
     assert!(decide(&p, &by_role).is_err(), "every slot must be scored");
 }
+
+/// Every protocol committed under contracts/evaluation parses, passes
+/// validation and is named after its file, before it is declared.
+#[test]
+fn committed_protocols_are_valid() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/evaluation");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "json") {
+            let protocol: Protocol = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            protocol.validate().unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(Some(protocol.name.as_str()), path.file_stem().and_then(|s| s.to_str()), "{}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no protocol under {}", dir.display());
+}

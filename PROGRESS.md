@@ -8,7 +8,10 @@
 - R1 (chain answers as lookup traces; reasoning and hop generalization decided by the independent evaluator against the frozen G1 and G1b candidates): pre-registered in docs/experiments/R1.md (commit 6b29752); data generated from new private seeds (0 split collisions); binding evaluation contract `contracts/evaluation/r1.json`; exam sealed by the installed evaluator. The owner stopped R1 and recorded it as failed (docs/experiments/R1.md amendment A2):
   - **Training.** Seeds 1 and 2 were trained; no R1 candidate was scored, and its hypotheses are undecided.
   - **Evaluator.** It scored the six frozen G1 and G1b candidates. These are the project's first results scored by the independent evaluator, with 12 signed statements that verify against its key (EXPERIMENTS.md E004).
-  - **Next.** Experiments wait for the maximal training engine (ADR-026).
+  - **Next.** R2 asks the same questions once, on the maximal engine.
+- R2 (lookup traces for chain reasoning on the maximal engine): pre-registered in docs/experiments/R2.md (2026-12-18), before its data exist.
+  - A disclosed pilot scored the two finished R1 candidates candidate-side on the GPU. Chain accuracy was 99.9–100% at 1–3 hops and 98.4–99.0% at 4 hops (G1b: 53–58%). Reversal and addition still fail beyond the trained lengths.
+  - The evaluator scores R2 on the GPU (`scoring: cuda`), which needs the evaluator reinstalled from a revision with GPU scoring.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/architecture/ACCELERATION.md); the CPU trainer was removed under ADR-022.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
