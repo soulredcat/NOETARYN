@@ -22,7 +22,10 @@ Open after G1 (EXPERIMENTS.md E002):
 
 Open after B0 (GOAL.md, ADR-023):
 - Generalization beyond the trained lengths is the open reasoning problem (E005):
-  - Lookup traces generalize chains one hop beyond training (4 hops: 91.6–100%) but not to 5–6 hops (27.0–45.0%, below G1b's 53.6–56.8%). The cause is untested.
+  - Lookup traces generalize chains one hop beyond training (4 hops: 91.6–100%) but not to 5–6 hops (27.0–45.0%, below G1b's 53.6–56.8%).
+  - E006 (exploratory) locates the break. R2 performs the lookup at the four answer positions it was trained on, plus one more. From the fifth step it writes an early digit, at any prompt length. Restating each step as its own query does not move the boundary.
+  - G1b's chain accuracy comes from picking one of the values in the prompt: 100% with one value, about 1/k with k values.
+  - The next experiment must train lookup steps at every tested position without training longer chains, or use a step mechanism that cannot count steps.
   - Reversal collapses at 11–12 letters, and addition does not reach 4 or more digits, for every candidate (E004, E005).
   - Each change aimed at these goes through a registered, bounded experiment against the Transformer baseline (ADR-027).
 - Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.

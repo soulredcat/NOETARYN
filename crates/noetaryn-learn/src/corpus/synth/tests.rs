@@ -13,6 +13,7 @@ fn small() -> SynthConfig {
         agreement_pairs_per_condition: 100,
         add_answer_lsd_first: false,
         chain_answer_trace: false,
+        chain_answer_queries: false,
     }
 }
 
@@ -126,6 +127,35 @@ fn chain_traces_follow_the_lookup_path() {
 }
 
 #[test]
+fn chain_queries_restate_every_step() {
+    assert_eq!(chain_queries("chain:c=a;a=7;x=4;b=c;y=x;?b=").as_deref(), Some("c;?c:a;?a:7"));
+    assert_eq!(chain_queries("chain:a=3;?a=").as_deref(), Some("3"));
+    assert_eq!(chain_queries("chain:a=b;b=a;?a="), None, "cycle");
+    let mut rng = Rng::new(6);
+    for hops in 1..=MAX_CHAIN_HOPS {
+        let d = Difficulty { reverse_length: [3, 3], add_digits: [1, 1], chain_hops: [hops, hops] };
+        let e = example_at(&mut rng, Family::Chain, &d);
+        let queries = chain_queries(&e.prompt).unwrap();
+        assert_eq!(queries.rsplit(':').next(), Some(e.answer.as_str()));
+        assert_eq!(queries.matches(";?").count() as u64, hops);
+        assert_eq!(queries.len() as u64, 1 + 5 * hops);
+    }
+}
+
+#[test]
+fn configured_chain_answers_use_one_format() {
+    let queries = SynthConfig { chain_answer_queries: true, ..small() };
+    assert!(queries.validate().is_ok());
+    assert!(SynthConfig { chain_answer_trace: true, ..queries }.validate().is_err());
+    let corpus = Corpus::generate(&queries, &SEEDS);
+    for e in corpus.reasoning_train.iter().chain(&corpus.reasoning_ood).filter(|e| e.family == Family::Chain) {
+        assert_eq!(chain_queries(&e.prompt).as_deref(), Some(e.answer.as_str()));
+    }
+    let record = serde_json::to_value(small()).unwrap();
+    assert!(record.get("chain_answer_queries").is_none(), "earlier records regenerate byte for byte");
+}
+
+#[test]
 fn difficulty_ranges_are_checked_and_respected() {
     assert!(Band::InDistribution.difficulty().validate().is_ok());
     assert!(Band::OutOfDistribution.difficulty().validate().is_ok());
@@ -142,5 +172,21 @@ fn difficulty_ranges_are_checked_and_respected() {
         let (x, y) = a.prompt[4..a.prompt.len() - 1].split_once('+').unwrap();
         assert!((5..=6).contains(&x.len()) && (5..=6).contains(&y.len()));
         assert_eq!(a.answer, (x.parse::<u64>().unwrap() + y.parse::<u64>().unwrap()).to_string());
+    }
+}
+
+#[test]
+fn chain_letter_budget_and_invalid_bindings() {
+    let mut rng = Rng::new(37);
+    for (hops, others) in [(0, &[1][..]), (1, &[0]), (24, &[2]), (usize::MAX, &[]), (1, &[usize::MAX])] {
+        assert!(chain_with(&mut rng, hops, others).is_none());
+    }
+    for (hops, others) in [(25, &[][..]), (2, &[3, 1, 19]), (1, &[24])] {
+        let e = chain_with(&mut rng, hops, others).unwrap();
+        assert_eq!(resolve_chain(&e.prompt), e.answer);
+        assert_eq!(chain_trace(&e.prompt).unwrap().matches(',').count(), hops);
+    }
+    for bad in ["chain:a=;?a=", "chain:a=3;a=4;?a=", "chain:a==;?a="] {
+        assert_eq!(chain_queries(bad), None);
     }
 }

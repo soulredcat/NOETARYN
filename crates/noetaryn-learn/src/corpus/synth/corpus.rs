@@ -34,6 +34,19 @@ pub struct SynthConfig {
     /// of the value alone (absent in G1 and G1b records: false).
     #[serde(default, skip_serializing_if = "is_false")]
     pub chain_answer_trace: bool,
+    /// Write chain answers as restated queries ([`chain_queries`]) instead
+    /// of the value alone (absent in G1, G1b, R1 and R2 records: false).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub chain_answer_queries: bool,
+}
+
+impl SynthConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.chain_answer_trace && self.chain_answer_queries {
+            return Err("choose one chain answer format: chain_answer_trace or chain_answer_queries".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -30,6 +30,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 Some(p) => read_json(&p)?,
                 None => DEFAULT_SYNTH,
             };
+            config.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
             let started = Instant::now();
             let corpus = Corpus::generate(&config, &SplitSeeds { train: seeds.train, valid: seeds.valid, test: seeds.test });
             if corpus.audit.collisions != 0 {
@@ -46,6 +47,9 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(io::Error::other)?);
         }
         Cmd::Train(a) => run_train(a)?,
+        Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
+            super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
+        }
         Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, out } => {
             let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, device)?;
             write_json(&out, &report)?;

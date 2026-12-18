@@ -52,6 +52,24 @@ pub(super) enum Cmd {
         #[arg(long, default_value_t = 0)]
         device: usize,
     },
+    /// Length probe of chain lookup on fresh seeded chains (a development
+    /// diagnostic; experiments are decided by the independent evaluator).
+    ProbeChains {
+        #[arg(long)]
+        checkpoint: PathBuf,
+        /// How the checkpoint writes chain answers.
+        #[arg(long, value_enum)]
+        answer: super::probe::ChainAnswer,
+        #[arg(long, default_value = "400")]
+        items: std::num::NonZeroUsize,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// CUDA device ordinal that decodes.
+        #[arg(long, default_value_t = 0)]
+        device: usize,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Majority-answer and n-gram baselines on the exam.
     Baselines {
         #[arg(long)]

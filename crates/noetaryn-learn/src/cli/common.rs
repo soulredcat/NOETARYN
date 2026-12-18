@@ -31,6 +31,7 @@ pub const DEFAULT_SYNTH: SynthConfig = SynthConfig {
     agreement_pairs_per_condition: 1_000,
     add_answer_lsd_first: false,
     chain_answer_trace: false,
+    chain_answer_queries: false,
 };
 
 /// Pre-registered model shape (docs/experiments/G1.md).

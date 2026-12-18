@@ -90,7 +90,20 @@ fn sequences(layout: &Layout, device_bytes: usize, share: f64, weights: usize) -
 impl InferEngine {
     /// Copies `params` to device `ordinal` and sizes passes to `share` of the device's memory.
     pub fn new(layout: &Layout, params: &[f32], ordinal: usize, share: f64) -> Result<Self, GpuError> {
-        Self::planned(layout, params, ordinal, |device_bytes| sequences(layout, device_bytes, share, 4 * layout.total))
+        Self::planned(layout, params, ordinal, |(_, total)| sequences(layout, total, share, 4 * layout.total))
+    }
+
+    /// Development diagnostics share the device with unrelated jobs. After
+    /// uploading weights, leave one fifth of the remaining memory free and
+    /// allocate no more cache slots than the caller can fill. Registered
+    /// evaluations retain their fixed batch plan.
+    pub fn for_prompts(layout: &Layout, params: &[f32], ordinal: usize, count: usize) -> Result<Self, GpuError> {
+        Self::planned(layout, params, ordinal, |(free, _)| {
+            let budget = free - free / 5;
+            let fixed = LOGIT_BYTES + (64 << 20);
+            let slots = budget.saturating_sub(fixed) / (bytes_per_sequence(layout) + 16);
+            slots.min(MAX_SEQS).min(count)
+        })
     }
 
     /// An engine over FP32 weights already on the device (a training
@@ -107,8 +120,8 @@ impl InferEngine {
         Self::build(ctx, stream, layout, (params, None), seqs)
     }
 
-    /// As [`InferEngine::new`], with `seqs(device bytes)` sequences per pass.
-    pub(super) fn planned(layout: &Layout, params: &[f32], ordinal: usize, seqs: impl FnOnce(usize) -> usize) -> Result<Self, GpuError> {
+    /// As [`InferEngine::new`], with `seqs((free, total))` sequences per pass.
+    pub(super) fn planned(layout: &Layout, params: &[f32], ordinal: usize, seqs: impl FnOnce((usize, usize)) -> usize) -> Result<Self, GpuError> {
         libraries_present()?;
         if params.len() != layout.total {
             return Err(GpuError(format!("{} weights for a layout of {}", params.len(), layout.total)));
@@ -118,7 +131,10 @@ impl InferEngine {
         unsafe { ctx.disable_event_tracking() };
         let stream = ctx.new_stream().map_err(err)?;
         let owned = Buf::new(stream.clone_htod(params).map_err(err)?, &stream);
-        let seqs = seqs(ctx.mem_get_info().map_err(err)?.1);
+        let seqs = seqs(ctx.mem_get_info().map_err(err)?);
+        if seqs == 0 {
+            return Err(GpuError("no prompt fits the available device memory".into()));
+        }
         Self::build(ctx, stream, layout, (owned.ptr, Some(owned)), seqs)
     }
 

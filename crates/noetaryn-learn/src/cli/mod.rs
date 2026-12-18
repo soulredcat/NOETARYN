@@ -6,6 +6,9 @@ mod args;
 mod common;
 mod dispatch;
 mod gpu_check;
+mod probe;
+#[cfg(test)]
+mod tests;
 mod train;
 mod verdict;
 

@@ -16,8 +16,6 @@ use crate::evaluation::stats::Proportion;
 use crate::corpus::synth::{AgreementCondition, AgreementPair, Example, Family};
 use crate::corpus::tokenizer::{decode, encode, encode_document, BOS};
 
-pub const MAX_ANSWER_TOKENS: usize = 16;
-
 /// A language model that scores documents and decodes greedily, a batch at
 /// a time. `threads` is what a CPU scorer may use.
 pub trait Scorer {
@@ -133,8 +131,11 @@ fn answers<S: Scorer>(scorer: &mut S, examples: &[Example], max_new: usize, thre
 }
 
 /// Exact-match accuracy of greedy answers, per family and overall.
+/// Decoding stops one token past the longest answer, so an answer that does
+/// not end where it should is wrong at any answer length.
 pub fn reasoning<S: Scorer>(scorer: &mut S, examples: &[Example], threads: usize) -> io::Result<BTreeMap<String, Proportion>> {
-    let outputs = answers(scorer, examples, MAX_ANSWER_TOKENS, threads)?;
+    let max_new = examples.iter().map(|e| e.answer.len()).max().unwrap_or(0) + 1;
+    let outputs = answers(scorer, examples, max_new, threads)?;
     let correct: Vec<bool> = examples.iter().zip(&outputs).map(|(e, out)| *out == e.answer).collect();
     Ok(tally_examples(examples, &correct))
 }

@@ -99,6 +99,7 @@ fn record(part: &str, config: &SynthConfig, audit: &SplitAudit, files: BTreeMap<
 
 /// Writes both directories; returns their records.
 pub fn write(corpus: &Corpus, config: &SynthConfig, control_seed: u64, train_dir: &Path, exam_dir: &Path) -> io::Result<(DatasetRecord, DatasetRecord)> {
+    config.validate().map_err(bad)?;
     fs::create_dir_all(train_dir)?;
     fs::create_dir_all(exam_dir)?;
     let mut files = BTreeMap::new();
@@ -130,6 +131,7 @@ pub fn open(dir: &Path, record_name: &str) -> io::Result<DatasetRecord> {
     if rec.format != DATASET_FORMAT || rec.format_version != 1 {
         return Err(bad(format!("{record_name}: unsupported dataset format")));
     }
+    rec.config.validate().map_err(bad)?;
     if rec.tokenizer_sha256 != tokenizer::digest().to_hex() {
         return Err(bad("dataset was tokenized with a different tokenizer"));
     }
@@ -209,6 +211,7 @@ mod tests {
             agreement_pairs_per_condition: 10,
             add_answer_lsd_first: false,
             chain_answer_trace: false,
+            chain_answer_queries: false,
         };
         let corpus = Corpus::generate(&config, &SplitSeeds { train: 1, valid: 2, test: 3 });
         let dir = tempfile::tempdir().unwrap();

@@ -286,4 +286,56 @@ Resources:
 Failures, deviations and limitations:
 - None during training or evaluation. The evaluator reinstallation was pre-registered.
 - A first installation command was run from the wrong directory and changed nothing.
-- Limitations: the training shards of each role are the researcher's declaration, and the exam is synthetic. The cause of the break between 4 and 5–6 hops is untested.
+- Limitations: the training shards of each role are the researcher's declaration, and the exam is synthetic. The cause of the break between 4 and 5–6 hops is not tested here; E006 analyzes it.
+
+## E006 — Exploratory: how far chain lookup reaches (G1b, R2, and a restated-query pilot)
+Purpose: explain E005's rejected H3 (R2 at 5–6 hops). This is a development analysis, not pre-registered and not an evaluation: no hypothesis is decided, and the independent evaluator was not involved.
+
+Method:
+- `noetaryn-learn probe-chains` decodes 400 fresh seeded chains per condition, greedily, on the GPU.
+  - Conditions: 1–10 hops with the generator's single distractor chain of two statements; 3 hops among more or longer distractor chains; 5, 6 and 8 hops with no distractor.
+  - For each wrong answer it records where the answer first leaves the lookup path, and how.
+- Checkpoints: the frozen G1b seeds 1–3, the R2 seeds 1–3, and one pilot.
+- **The pilot** tests one idea and trains one model. Every step of the answer is written as a query of its own (`c;?c:a;?a:7`, generator option `chain_answer_queries`), so each step is anchored at its own `?` however long the chain.
+  - It trained once on fresh private data seeds, with R2's model, schedule and engine.
+  - It is not an experiment candidate.
+- Outputs and the pilot's data stay private (ADR-017).
+
+Accuracy in percent; 400 items per cell, so a 95% interval is at most about ±5 points:
+
+| Chain | G1b seed 1 | G1b seed 2 | G1b seed 3 | R2 seed 1 | R2 seed 2 | R2 seed 3 | Pilot |
+|---|---|---|---|---|---|---|---|
+| 1 hop | 52.2 | 54.0 | 56.2 | 100.0 | 100.0 | 100.0 | 100.0 |
+| 2 hops | 54.8 | 60.2 | 57.0 | 100.0 | 100.0 | 100.0 | 100.0 |
+| 3 hops | 50.5 | 55.8 | 51.5 | 100.0 | 100.0 | 100.0 | 100.0 |
+| 4 hops | 56.2 | 55.0 | 59.0 | 99.8 | 99.2 | 81.5 | 99.8 |
+| 5 hops | 55.5 | 51.7 | 53.0 | 54.8 | 12.8 | 4.8 | 44.0 |
+| 6 hops | 54.0 | 51.5 | 51.7 | 1.5 | 0.0 | 0.0 | 0.5 |
+| 7–10 hops | 51.5–58.0 | 54.8–58.0 | 52.5–57.5 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 3 hops, 2 distractor chains | 45.0 | 46.2 | 42.5 | 99.8 | 100.0 | 98.0 | 100.0 |
+| 3 hops, 3 distractor chains | 36.0 | 38.8 | 30.5 | 99.5 | 99.0 | 80.8 | 95.0 |
+| 3 hops, 4 distractor chains | 30.5 | 35.2 | 30.0 | 99.2 | 94.0 | 62.0 | 74.5 |
+| 3 hops, distractor chain of 4 | 55.2 | 54.2 | 58.0 | 99.2 | 99.8 | 96.2 | 99.5 |
+| 3 hops, distractor chain of 6 | 54.5 | 50.7 | 56.2 | 92.2 | 91.8 | 47.8 | 90.5 |
+| 5 hops, no distractor | 100.0 | 100.0 | 100.0 | 0.2 | 0.0 | 0.8 | 17.0 |
+| 6 hops, no distractor | 100.0 | 100.0 | 100.0 | 0.0 | 0.0 | 0.0 | 1.2 |
+| 8 hops, no distractor | 100.0 | 100.0 | 100.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+
+Findings:
+- **G1b does not look values up; it picks one of the values in the prompt.**
+  - With a single value in the prompt it is always right, at any length.
+  - With two values it scores 50–60%, and with three, four and five values about 45%, 36% and 30%.
+  - This is why its accuracy in E004 and E005 does not depend on chain length.
+- **R2 does look values up, but only for four steps.**
+  - At 1–3 hops, seeds 1 and 2 stay at 94–100% among four times as many distractor statements, where G1b falls to 30–35%.
+  - From the fifth step the lookup stops. Most errors at 5–10 hops are a digit written before the path ends: 43–84% of errors, mostly at path index 4, the fifth element.
+  - The early digit is usually not the chain's value. Without distractors, 50–82% of early digits do not occur in the prompt at all.
+  - Prompt length is not the cause. Three hops in prompts of up to 57 characters still succeed, while six hops without distractors (37 characters) fail.
+  - The model has learned the lookup step once for each answer position it was trained on (four positions, generalized to five), not as one step it can repeat.
+- **The pilot keeps the same boundary.** Writing each step as its own query changes nothing about where it fails: 99.8% at 4 hops, 44.0% at 5, 0.5% at 6, 0% beyond. The limit is the number of steps written in training, not the shape of a step.
+
+Implications for the next experiment (ISSUES.md):
+- Lifting the boundary needs one of two things:
+  - training answers whose lookup steps reach every position to be tested, without training longer chains (for example, several queries answered in one item);
+  - a mechanism whose step computation cannot depend on how many steps came before.
+- Either one is a pre-registered, bounded experiment against the Transformer baseline (ADR-027). The independent evaluator would need to exclude the new item shapes before it seals its exam.
