@@ -29,6 +29,22 @@ pub struct ExamSpec {
     /// Greedy decoding stops after this many answer tokens.
     pub max_answer_tokens: usize,
     pub reasoning: Vec<SplitSpec>,
+    /// Where every candidate is scored. Absent from protocols declared
+    /// before GPU scoring existed, which score on the CPU.
+    #[serde(default)]
+    pub scoring: Scoring,
+}
+
+/// Where the evaluator scores a protocol's candidates. Both compute the
+/// candidate's FP32 model and agree to FP32 rounding; a protocol fixes one
+/// so that all its candidates are scored alike.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scoring {
+    #[default]
+    Cpu,
+    /// The first CUDA device.
+    Cuda,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

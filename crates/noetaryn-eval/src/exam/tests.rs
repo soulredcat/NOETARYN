@@ -6,7 +6,7 @@ use noetaryn_learn::corpus::synth::{semantic_key, Family};
 use noetaryn_learn::corpus::tokenizer;
 
 use crate::protocol::ExamSpec;
-use crate::protocol::SplitSpec;
+use crate::protocol::{Scoring, SplitSpec};
 use noetaryn_learn::corpus::synth::Difficulty;
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
 
@@ -43,6 +43,7 @@ fn exam_excludes_exposure_and_is_deterministic() {
             SplitSpec { split: "iid".into(), per_family: 300, difficulty: Difficulty { reverse_length: [3, 3], add_digits: [1, 2], chain_hops: [1, 2] } },
             SplitSpec { split: "ood".into(), per_family: 50, difficulty: Difficulty { reverse_length: [4, 4], add_digits: [3, 3], chain_hops: [3, 3] } },
         ],
+        scoring: Scoring::Cpu,
     };
     // Expose every 1- and 2-digit addition with a first operand below 50.
     let mut docs = Vec::new();

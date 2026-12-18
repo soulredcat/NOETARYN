@@ -5,7 +5,7 @@ use std::io::{self};
 
 use serde::{Deserialize, Serialize};
 
-use crate::evaluation::scoring::LanguageMetrics;
+use crate::evaluation::scoring::{language, LanguageMetrics, ModelScorer};
 use crate::model::{Layout, ModelConfig};
 use crate::support::rng::Rng;
 
@@ -159,4 +159,10 @@ pub trait Stepper {
     fn sync(&mut self, state: &mut TrainState) -> io::Result<()>;
     /// Short backend description recorded in the run summary.
     fn backend(&self) -> String;
+    /// English metrics on `docs` of the model in `state`, which [`Stepper::sync`]
+    /// made current. Scores on `threads` CPU threads unless the backend
+    /// scores where the weights are.
+    fn language(&mut self, layout: &Layout, state: &TrainState, docs: &[String], threads: usize) -> io::Result<LanguageMetrics> {
+        language(&mut ModelScorer { layout, params: &state.params }, docs, threads)
+    }
 }

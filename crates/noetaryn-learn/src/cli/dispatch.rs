@@ -54,8 +54,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
                 let ck = load_checkpoint(&bytes)?;
-                let scorer = ModelScorer { layout: &ck.layout, params: &ck.state.params };
-                let metrics = evaluate(&scorer, &splits(&loaded), threads);
+                let metrics = evaluate(&mut ModelScorer { layout: &ck.layout, params: &ck.state.params }, &splits(&loaded), threads)?;
                 let candidate = json!({
                     "kind": "transformer",
                     "checkpoint_sha256": Digest::of(&bytes).to_hex(),
@@ -70,7 +69,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 model.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
                 let layout = Layout::new(model);
                 let params = layout.init(seed);
-                let metrics = evaluate(&ModelScorer { layout: &layout, params: &params }, &splits(&loaded), threads);
+                let metrics = evaluate(&mut ModelScorer { layout: &layout, params: &params }, &splits(&loaded), threads)?;
                 (json!({"kind": "random_init", "init_seed": seed, "parameters": layout.total, "model": model}), metrics)
             };
             let report = exam_report(&exam, candidate, metrics, threads, started, loaded)?;
@@ -90,7 +89,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 for d in &docs {
                     model.observe(d);
                 }
-                let metrics = evaluate(&model, &splits(&loaded), threads);
+                let metrics = evaluate(&mut model, &splits(&loaded), threads)?;
                 let candidate = json!({"kind": "ngram_witten_bell", "order": order, "contexts": model.contexts()});
                 reports.push(exam_report(&exam, candidate, metrics, threads, started, loaded.clone())?);
             }

@@ -8,6 +8,7 @@ use std::io;
 
 use cudarc::driver::{sys, CudaGraph};
 
+use crate::evaluation::scoring::{language, LanguageMetrics};
 use crate::model::Layout;
 use crate::training::{Stepper, TrainConfig, TrainState};
 
@@ -116,11 +117,15 @@ impl MixedEngine {
 /// [`Stepper`] over a [`MixedEngine`] sized for the configured batch. The
 /// first step runs directly, which also prepares every product plan and
 /// kernel; it is then recorded as one graph that every later step replays
-/// with a single launch.
+/// with a single launch. While the second step records, other threads of
+/// the process must not load modules, allocate or synchronize on the same
+/// device: CUDA would invalidate the recording, and the step would fail.
 pub struct MixedStepper<'a> {
     cfg: &'a TrainConfig,
     /// Declared before the engine: dropped before the memory it addresses.
     graph: Option<CudaGraph>,
+    /// Validation in FP32 over the master weights, made at the first use; dropped before the engine.
+    scorer: Option<InferEngine>,
     engine: MixedEngine,
     ordinal: usize,
 }
@@ -133,7 +138,7 @@ impl fmt::Debug for MixedStepper<'_> {
 
 impl<'a> MixedStepper<'a> {
     pub fn new(cfg: &'a TrainConfig, layout: &Layout, state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
-        Ok(Self { cfg, graph: None, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
+        Ok(Self { cfg, graph: None, scorer: None, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
     }
 }
 
@@ -160,5 +165,14 @@ impl Stepper for MixedStepper<'_> {
 
     fn backend(&self) -> String {
         format!("cuda-mixed:{} micro-batch {}", self.ordinal, self.engine.micro_batch())
+    }
+
+    /// Scores on the device, in FP32, from the master weights in place.
+    fn language(&mut self, _: &Layout, _: &TrainState, docs: &[String], threads: usize) -> io::Result<LanguageMetrics> {
+        let scorer = match &mut self.scorer {
+            Some(scorer) => scorer,
+            None => self.scorer.insert(self.engine.scorer()?),
+        };
+        language(scorer, docs, threads)
     }
 }

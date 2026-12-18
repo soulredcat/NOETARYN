@@ -47,7 +47,7 @@ impl MixedEngine {
         for (l, o) in lay.layers().iter().enumerate().rev() {
             // MLP: dx holds ∂L/∂(block output); the weight products also yield the bias gradients.
             self.weight_gradient((ff, d), a.fcact.at(l * nff), a.dx16.ptr, (o.w_proj, o.b_proj))?;
-            let gd = Gemm { out: Out::Bf16, epilogue: Epilogue::DGelu, ..Gemm::new(n, ff, d, false, true) };
+            let gd = Gemm { out: Elem::Bf16, epilogue: Epilogue::DGelu, ..Gemm::new(n, ff, d, false, true) };
             self.mm(gd, Operands { a: a.dx16.ptr, b: self.w16(o.w_proj), d: a.dfc.ptr, aux: a.fcpre.at(l * nff), ..Default::default() })?;
             self.weight_gradient((d, ff), a.ln2.at(l * nd), a.dfc.ptr, (o.w_fc, o.b_fc))?;
             self.mm(Gemm::new(n, d, ff, false, true), Operands { a: a.dfc.ptr, b: self.w16(o.w_fc), d: dln, ..Default::default() })?;
@@ -55,7 +55,7 @@ impl MixedEngine {
 
             // Attention: dxmid holds ∂L/∂xmid; dx becomes ∂L/∂(block input).
             self.weight_gradient((d, d), a.y.at(l * nd), a.dxmid16.ptr, (o.w_o, o.b_o))?;
-            let gy = Gemm { out: Out::Bf16, ..Gemm::new(n, d, d, false, true) };
+            let gy = Gemm { out: Elem::Bf16, ..Gemm::new(n, d, d, false, true) };
             self.mm(gy, Operands { a: a.dxmid16.ptr, b: self.w16(o.w_o), d: a.dy.ptr, ..Default::default() })?;
             let t = Tensors { qkv: a.qkv.at(3 * l * nd), y: a.y.at(l * nd), lse: a.lse.at(l * heads), dy: a.dy.ptr, delta: a.delta.ptr, dqkv: a.dqkv.ptr };
             // SAFETY: this layer's saved forward buffers and the step's scratch, sized for the step.

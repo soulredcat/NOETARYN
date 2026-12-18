@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Row-major description of one matrix product and its operands.
 
-/// Element type of a product's result.
+/// Element type of a product's operands or result. FP32 operands multiply
+/// at full FP32 precision (never TF32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Out {
+pub enum Elem {
     Bf16,
     F32,
 }
@@ -16,6 +17,8 @@ pub enum Epilogue {
     /// `D = A·B (+ D) + bias`; the bias (one value per output column) has
     /// the result's element type.
     Bias,
+    /// `D = gelu(A·B + bias)`; the bias has the result's element type.
+    GeluBias,
     /// `D = gelu(A·B + bias)` with the pre-activation `A·B + bias` stored in
     /// `aux`; bias and aux are BF16.
     GeluAuxBias,
@@ -42,17 +45,19 @@ pub struct Gemm {
     pub lda: usize,
     pub ldb: usize,
     pub ldd: usize,
-    pub out: Out,
+    /// Element type of A and B.
+    pub input: Elem,
+    pub out: Elem,
     /// Adds the summand C (D itself unless [`Operands::c`] is given) to the product.
     pub accumulate: bool,
     pub epilogue: Epilogue,
 }
 
 impl Gemm {
-    /// `D = op(A)·op(B)` of densely packed operands, overwriting an FP32 D.
+    /// `D = op(A)·op(B)` of densely packed BF16 operands, overwriting an FP32 D.
     pub fn new(m: usize, n: usize, k: usize, ta: bool, tb: bool) -> Self {
         let (lda, ldb) = (if ta { m } else { k }, if tb { k } else { n });
-        Self { m, n, k, ta, tb, lda, ldb, ldd: n, out: Out::F32, accumulate: false, epilogue: Epilogue::Plain }
+        Self { m, n, k, ta, tb, lda, ldb, ldd: n, input: Elem::Bf16, out: Elem::F32, accumulate: false, epilogue: Epilogue::Plain }
     }
 }
 

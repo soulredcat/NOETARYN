@@ -6,7 +6,7 @@ use std::sync::Arc;
 use cudarc::driver::{CudaContext, CudaSlice, CudaStream, DevicePtr};
 
 use super::*;
-use crate::compute::cuda::libraries_present;
+use crate::compute::cuda::{device_lock, libraries_present};
 use crate::support::rng::Rng;
 
 /// FP32 → BF16 bits, round to nearest even (finite inputs).
@@ -134,6 +134,7 @@ fn check(stream: &Arc<CudaStream>, hd: usize, s: Shape, sharp: f64, seed: u64) {
 
 #[test]
 fn every_head_dimension_matches_fp64_attention() {
+    let _device = device_lock();
     let Some(stream) = stream() else { return };
     for (i, hd) in [16, 32, 64, 128].into_iter().enumerate() {
         check(&stream, hd, Shape { batch: 2, ctx: 150, heads: 3 }, 1.0, 7 + i as u64);
@@ -142,6 +143,7 @@ fn every_head_dimension_matches_fp64_attention() {
 
 #[test]
 fn whole_tiles_sharp_scores_and_one_position_match_fp64_attention() {
+    let _device = device_lock();
     let Some(stream) = stream() else { return };
     check(&stream, 64, Shape { batch: 1, ctx: 256, heads: 2 }, 6.0, 11);
     check(&stream, 64, Shape { batch: 3, ctx: 1, heads: 4 }, 1.0, 13);
@@ -150,6 +152,7 @@ fn whole_tiles_sharp_scores_and_one_position_match_fp64_attention() {
 
 #[test]
 fn forward_and_backward_are_bitwise_reproducible() {
+    let _device = device_lock();
     let Some(stream) = stream() else { return };
     let (hd, s) = (64, Shape { batch: 4, ctx: 512, heads: 12 });
     let d = s.heads * hd;

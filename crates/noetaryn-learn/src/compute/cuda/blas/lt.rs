@@ -80,7 +80,7 @@ impl Lt {
                 WORKSPACE_BYTES,
                 self.stream.cu_stream().cast(),
             )
-            .map_err(err)
+            .map_err(|e| GpuError(format!("cuBLASLt product {g:?}: {e:?}")))
         }
     }
 }

@@ -7,7 +7,7 @@ use cudarc::driver::{CudaContext, CudaSlice, CudaStream, DevicePtr};
 
 use super::*;
 use crate::compute::cpu::kernels::{gelu, gelu_grad};
-use crate::compute::cuda::libraries_present;
+use crate::compute::cuda::{device_lock, libraries_present};
 use crate::support::rng::Rng;
 
 /// FP32 → BF16 bits, round to nearest even (finite inputs).
@@ -69,6 +69,7 @@ fn max_rel(got: &[f32], want: &[f64]) -> f64 {
 
 #[test]
 fn products_of_every_orientation_match_f64() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(1, "lt-orientation");
     for (ta, tb) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -85,9 +86,10 @@ fn products_of_every_orientation_match_f64() {
 
 #[test]
 fn bias_epilogues_add_the_bias_in_both_output_types() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(2, "lt-bias");
-    let g16 = Gemm { out: Out::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(64, 96, 128, false, false) };
+    let g16 = Gemm { out: Elem::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(64, 96, 128, false, false) };
     let (a, ah) = dev.bf16(&random(&mut rng, 64 * 128));
     let (b, bh) = dev.bf16(&random(&mut rng, 128 * 96));
     let (bias16, biash) = dev.bf16(&random(&mut rng, 96));
@@ -98,7 +100,7 @@ fn bias_epilogues_add_the_bias_in_both_output_types() {
     assert!(max_rel(&dev.bf16s(&d16), &want) < 8e-3);
 
     // FP32 result accumulated onto D, with an FP32 bias: D = D0 + A·B + bias.
-    let g32 = Gemm { out: Out::F32, accumulate: true, ..g16 };
+    let g32 = Gemm { out: Elem::F32, accumulate: true, ..g16 };
     let d0 = random(&mut rng, 64 * 96);
     let bias32h = random(&mut rng, 96);
     let d32 = dev.stream.clone_htod(&d0).unwrap();
@@ -111,10 +113,11 @@ fn bias_epilogues_add_the_bias_in_both_output_types() {
 
 #[test]
 fn gelu_epilogues_match_the_reference_activation_and_derivative() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(3, "lt-gelu");
     let (m, n, k) = (64, 128, 96);
-    let fwd = Gemm { out: Out::Bf16, epilogue: Epilogue::GeluAuxBias, ..Gemm::new(m, n, k, false, false) };
+    let fwd = Gemm { out: Elem::Bf16, epilogue: Epilogue::GeluAuxBias, ..Gemm::new(m, n, k, false, false) };
     let (a, ah) = dev.bf16(&random(&mut rng, m * k));
     let (b, bh) = dev.bf16(&random(&mut rng, k * n));
     let (bias, biash) = dev.bf16(&random(&mut rng, n));
@@ -128,7 +131,7 @@ fn gelu_epilogues_match_the_reference_activation_and_derivative() {
     assert!(max_rel(&dev.bf16s(&d), &act) < 1e-2, "activation");
 
     // Backward through the activation: D = (A·B) ∘ gelu'(aux).
-    let bwd = Gemm { out: Out::Bf16, epilogue: Epilogue::DGelu, ..Gemm::new(m, n, k, false, false) };
+    let bwd = Gemm { out: Elem::Bf16, epilogue: Epilogue::DGelu, ..Gemm::new(m, n, k, false, false) };
     // SAFETY: operands match `bwd`; aux is the pre-activation stored above.
     unsafe { dev.lt.run(bwd, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), aux: dev.ptr(&aux), ..Default::default() }) }.unwrap();
     let auxh = dev.bf16s(&aux);
@@ -138,6 +141,7 @@ fn gelu_epilogues_match_the_reference_activation_and_derivative() {
 
 #[test]
 fn weight_gradients_fuse_the_bias_gradient() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(4, "lt-bgrad");
     // gW[in×out] = Xᵀ·dY with X rows×in and dY rows×out; gb = Σ_rows dY.
@@ -156,6 +160,7 @@ fn weight_gradients_fuse_the_bias_gradient() {
 
 #[test]
 fn products_are_bitwise_reproducible() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(5, "lt-determinism");
     let (rows, inp, out) = (4096, 768, 2304);
@@ -175,6 +180,7 @@ fn products_are_bitwise_reproducible() {
 
 #[test]
 fn strided_operands_and_a_separate_summand() {
+    let _device = device_lock();
     let Some(dev) = device() else { return };
     let mut rng = Rng::stream(6, "lt-strided");
     // D = C + op(A)·B + bias with A stored k×lda (lda > m, as for a padded
@@ -191,4 +197,27 @@ fn strided_operands_and_a_separate_summand() {
     let want: Vec<f64> = product(&g, &ah, &bh).iter().enumerate().map(|(e, v)| v + f64::from(ch[e]) + f64::from(biash[e % n])).collect();
     assert!(max_rel(&dev.f32s(&d), &want) < 1e-5);
     assert_eq!(dev.f32s(&c), ch, "the summand is read, not written");
+}
+
+#[test]
+fn fp32_operands_multiply_at_full_precision_with_fused_bias_and_gelu() {
+    let _device = device_lock();
+    let Some(dev) = device() else { return };
+    let mut rng = Rng::stream(7, "lt-fp32");
+    // Logits-like shape: B used transposed, an odd n written at a padded row stride.
+    let (m, n, k, ldd) = (40, 257, 96, 260);
+    let (ah, bh, biash) = (random(&mut rng, m * k), random(&mut rng, n * k), random(&mut rng, n));
+    let (a, b, bias) = (dev.stream.clone_htod(&ah).unwrap(), dev.stream.clone_htod(&bh).unwrap(), dev.stream.clone_htod(&biash).unwrap());
+    let d = dev.stream.alloc_zeros::<f32>(m * ldd).unwrap();
+    for epilogue in [Epilogue::Bias, Epilogue::GeluBias] {
+        let g = Gemm { ldd, input: Elem::F32, epilogue, ..Gemm::new(m, n, k, false, true) };
+        // SAFETY: operands match `g`; d holds m rows of ldd elements.
+        unsafe { dev.lt.run(g, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: dev.ptr(&bias), ..Default::default() }) }.unwrap();
+        let got: Vec<f32> = dev.f32s(&d).chunks(ldd).flat_map(|r| r[..n].to_vec()).collect();
+        let pre = product(&g, &ah, &bh).into_iter().enumerate().map(|(e, v)| v + f64::from(biash[e % n]));
+        let want: Vec<f64> = pre.map(|u| if epilogue == Epilogue::Bias { u } else { f64::from(gelu(u as f32)) }).collect();
+        // TF32 would err by about 1e-3.
+        let e = max_rel(&got, &want);
+        assert!(e < 2e-6, "{epilogue:?}: error {e}");
+    }
 }

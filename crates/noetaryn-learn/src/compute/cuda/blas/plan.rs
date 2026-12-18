@@ -49,16 +49,19 @@ impl Plan {
         let algo = unsafe { std::mem::zeroed() };
         let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo };
         let (lda, ldb) = (g.lda as i64, g.ldb as i64);
-        plan.lt_a = if g.tb { lt::create_matrix_layout(CUDA_R_16BF, k, n, ldb) } else { lt::create_matrix_layout(CUDA_R_16BF, n, k, ldb) }.map_err(err)?;
-        plan.lt_b = if g.ta { lt::create_matrix_layout(CUDA_R_16BF, m, k, lda) } else { lt::create_matrix_layout(CUDA_R_16BF, k, m, lda) }.map_err(err)?;
-        let out = match g.out {
-            Out::Bf16 => CUDA_R_16BF,
-            Out::F32 => CUDA_R_32F,
+        let elem = |e: Elem| match e {
+            Elem::Bf16 => CUDA_R_16BF,
+            Elem::F32 => CUDA_R_32F,
         };
+        let input = elem(g.input);
+        plan.lt_a = if g.tb { lt::create_matrix_layout(input, k, n, ldb) } else { lt::create_matrix_layout(input, n, k, ldb) }.map_err(err)?;
+        plan.lt_b = if g.ta { lt::create_matrix_layout(input, m, k, lda) } else { lt::create_matrix_layout(input, k, m, lda) }.map_err(err)?;
+        let out = elem(g.out);
         plan.d = lt::create_matrix_layout(out, n, m, g.ldd as i64).map_err(err)?;
         let (epilogue, bias_type) = match g.epilogue {
             Epilogue::Plain => (E::CUBLASLT_EPILOGUE_DEFAULT, None),
             Epilogue::Bias => (E::CUBLASLT_EPILOGUE_BIAS, Some(out)),
+            Epilogue::GeluBias => (E::CUBLASLT_EPILOGUE_GELU_BIAS, Some(out)),
             Epilogue::GeluAuxBias => (E::CUBLASLT_EPILOGUE_GELU_AUX_BIAS, Some(CUDA_R_16BF)),
             Epilogue::DGelu => (E::CUBLASLT_EPILOGUE_DGELU, None),
             Epilogue::BiasGradOfB => (E::CUBLASLT_EPILOGUE_BGRADA, Some(CUDA_R_32F)),
@@ -105,7 +108,7 @@ impl Plan {
         let (bias, aux) = (ops.bias as *const c_void, ops.aux as *const c_void);
         // SAFETY: guaranteed by the caller; pointer attributes are `void*`.
         unsafe {
-            if matches!(g.epilogue, Epilogue::Bias | Epilogue::GeluAuxBias | Epilogue::BiasGradOfB) {
+            if matches!(g.epilogue, Epilogue::Bias | Epilogue::GeluBias | Epilogue::GeluAuxBias | Epilogue::BiasGradOfB) {
                 set(self.desc, A::CUBLASLT_MATMUL_DESC_BIAS_POINTER, &bias)?;
             }
             if matches!(g.epilogue, Epilogue::GeluAuxBias | Epilogue::DGelu) {

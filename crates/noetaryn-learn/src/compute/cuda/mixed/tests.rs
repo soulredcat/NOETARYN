@@ -6,6 +6,7 @@ use std::fs;
 
 use super::*;
 use crate::compute::cpu::reference::{self, ReferenceStepper};
+use crate::evaluation::scoring::{language, ModelScorer};
 use crate::corpus::tokenizer::encode_document;
 use crate::model::{Layout, ModelConfig};
 use crate::support::rng::Rng;
@@ -34,6 +35,7 @@ const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 80, d_model: 64, n_lay
 
 #[test]
 fn gradients_match_the_oracle_within_bf16_rounding() {
+    let _device = device_lock();
     let layout = Layout::new(MODEL);
     let state = TrainState::fresh(&layout, 7);
     let batch = 3;
@@ -64,6 +66,7 @@ fn gradients_match_the_oracle_within_bf16_rounding() {
 
 #[test]
 fn micro_batches_accumulate_the_whole_batch_gradient() {
+    let _device = device_lock();
     let layout = Layout::new(MODEL);
     let state = TrainState::fresh(&layout, 3);
     let batch = 4;
@@ -129,6 +132,7 @@ fn run(cfg: &TrainConfig, state: &mut TrainState, stepper: &mut dyn Stepper, sto
 
 #[test]
 fn training_follows_the_oracle_trajectory() {
+    let _device = device_lock();
     let cfg = config(40);
     let layout = Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, cfg.seed);
@@ -139,6 +143,11 @@ fn training_follows_the_oracle_trajectory() {
     let (mut a, mut b) = (fresh.clone(), fresh);
     let got = run(&cfg, &mut a, &mut mixed, u64::MAX, None);
     let want = run(&cfg, &mut b, &mut ReferenceStepper::new(&cfg, &layout), u64::MAX, None);
+    // Validation on the device reads the trained master weights in place.
+    let docs: Vec<String> = (0..9).map(|i| format!("the dogs {i} sleep. the cat sleeps.")).collect();
+    let on_device = mixed.language(&layout, &a, &docs, 1).unwrap().bits_per_byte;
+    let on_cpu = language(&mut ModelScorer { layout: &layout, params: &a.params }, &docs, 2).unwrap().bits_per_byte;
+    assert!((on_device - on_cpu).abs() < 1e-6 * on_cpu, "validation {on_device} vs {on_cpu}");
     let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w).fold(0.0, f64::max);
     eprintln!("losses {:.4} -> {:.4} (oracle {:.4} -> {:.4}); worst relative step-loss gap {worst:.3e}", got[0], got[got.len() - 1], want[0], want[want.len() - 1]);
     assert_eq!(got.len(), want.len());
@@ -152,6 +161,7 @@ fn training_follows_the_oracle_trajectory() {
 /// graph replays the step exactly.
 #[test]
 fn training_is_bitwise_reproducible_and_resumes_bitwise() {
+    let _device = device_lock();
     let cfg = config(30);
     let layout = Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, cfg.seed);

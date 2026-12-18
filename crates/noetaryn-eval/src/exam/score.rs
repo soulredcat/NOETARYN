@@ -2,6 +2,7 @@
 //! Scoring one candidate on an exam.
 
 use std::collections::BTreeMap;
+use std::io;
 
 use noetaryn_learn::evaluation::scoring::{agreement, language, reasoning_canonical, AnswerInterface, LanguageMetrics, Scorer};
 use noetaryn_learn::evaluation::stats::Proportion;
@@ -18,14 +19,10 @@ pub struct ExamMetrics {
 }
 
 /// Scores `scorer` on every part of the exam.
-pub fn score<S: Scorer>(scorer: &S, exam: &Exam, interface: &AnswerInterface, max_answer_tokens: usize, threads: usize) -> ExamMetrics {
-    ExamMetrics {
-        english_test: language(scorer, &exam.english_test, threads),
-        agreement: agreement(scorer, &exam.agreement, threads),
-        reasoning: exam
-            .reasoning
-            .iter()
-            .map(|(split, items)| (split.clone(), reasoning_canonical(scorer, items, interface, max_answer_tokens, threads)))
-            .collect(),
+pub fn score<S: Scorer>(scorer: &mut S, exam: &Exam, interface: &AnswerInterface, max_answer_tokens: usize, threads: usize) -> io::Result<ExamMetrics> {
+    let mut reasoning = BTreeMap::new();
+    for (split, items) in &exam.reasoning {
+        reasoning.insert(split.clone(), reasoning_canonical(scorer, items, interface, max_answer_tokens, threads)?);
     }
+    Ok(ExamMetrics { english_test: language(scorer, &exam.english_test, threads)?, agreement: agreement(scorer, &exam.agreement, threads)?, reasoning })
 }

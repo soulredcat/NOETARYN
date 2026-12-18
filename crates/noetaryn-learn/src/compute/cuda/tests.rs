@@ -29,6 +29,7 @@ fn engine_or_skip(layout: &Layout, batch: usize, state: &TrainState) -> Option<G
 
 #[test]
 fn gradients_match_reference_and_are_deterministic() {
+    let _device = device_lock();
     let cfg = ModelConfig { vocab: 257, ctx: 16, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64 };
     let layout = Layout::new(cfg);
     let state = TrainState::fresh(&layout, 7);
@@ -53,6 +54,7 @@ fn gradients_match_reference_and_are_deterministic() {
 
 #[test]
 fn training_learns_and_resumes_bitwise() {
+    let _device = device_lock();
     let model = ModelConfig { vocab: 257, ctx: 16, d_model: 16, n_layer: 2, n_head: 2, d_ff: 32 };
     let cfg = TrainConfig {
         model,
@@ -123,6 +125,7 @@ fn host_rounding_is_round_to_nearest_even() {
 
 #[test]
 fn gpu_bf16_products_track_fp64_within_bf16_rounding() {
+    let _device = device_lock();
     let shapes = [Shape { name: "test", m: 96, n: 80, k: 256, batch: 3 }];
     let Ok(results) = measure(0, &shapes, 1, 256, 7) else {
         eprintln!("skipping: no usable CUDA device");

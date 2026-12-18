@@ -19,7 +19,19 @@ fn spec() -> ExamSpec {
             per_family: 10,
             difficulty: Difficulty { reverse_length: [3, 8], add_digits: [1, 3], chain_hops: [1, 3] },
         }],
+        scoring: Scoring::Cpu,
     }
+}
+
+#[test]
+fn protocols_without_a_scoring_device_score_on_the_cpu() {
+    let mut value = serde_json::to_value(spec()).unwrap();
+    value.as_object_mut().unwrap().remove("scoring");
+    assert_eq!(serde_json::from_value::<ExamSpec>(value.clone()).unwrap().scoring, Scoring::Cpu);
+    value["scoring"] = "cuda".into();
+    assert_eq!(serde_json::from_value::<ExamSpec>(value.clone()).unwrap().scoring, Scoring::Cuda);
+    value["scoring"] = "tpu".into();
+    assert!(serde_json::from_value::<ExamSpec>(value).is_err());
 }
 
 fn role(slots: u32) -> Role {

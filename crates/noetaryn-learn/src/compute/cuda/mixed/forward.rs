@@ -79,7 +79,7 @@ impl MixedEngine {
             let (x, xmid, xout) = (a.x.at(l * nd), a.xmid.at(l * nd), a.x.at((l + 1) * nd));
             let (ln1, ln2, qkv, y) = (a.ln1.at(l * nd), a.ln2.at(l * nd), a.qkv.at(3 * l * nd), a.y.at(l * nd));
             self.layernorm(ln1, a.mean1.at(l * n), a.rstd1.at(l * n), x, o.ln1_g)?;
-            let g = Gemm { out: Out::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(n, 3 * d, d, false, false) };
+            let g = Gemm { out: Elem::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(n, 3 * d, d, false, false) };
             self.mm(g, Operands { a: ln1, b: self.w16(o.w_qkv), d: qkv, bias: self.w16(o.b_qkv), ..Default::default() })?;
             let t = Tensors { qkv, y, lse: a.lse.at(l * heads), ..Default::default() };
             // SAFETY: qkv, y and lse are this layer's saved buffers, sized for the step.
@@ -88,7 +88,7 @@ impl MixedEngine {
             let g = Gemm { accumulate: true, epilogue: Epilogue::Bias, ..Gemm::new(n, d, d, false, false) };
             self.mm(g, Operands { a: y, b: self.w16(o.w_o), c: x, d: xmid, bias: w.p.at(o.b_o), ..Default::default() })?;
             self.layernorm(ln2, a.mean2.at(l * n), a.rstd2.at(l * n), xmid, o.ln2_g)?;
-            let g = Gemm { out: Out::Bf16, epilogue: Epilogue::GeluAuxBias, ..Gemm::new(n, ff, d, false, false) };
+            let g = Gemm { out: Elem::Bf16, epilogue: Epilogue::GeluAuxBias, ..Gemm::new(n, ff, d, false, false) };
             self.mm(g, Operands { a: ln2, b: self.w16(o.w_fc), d: a.fcact.at(l * nff), bias: self.w16(o.b_fc), aux: a.fcpre.at(l * nff), ..Default::default() })?;
             let g = Gemm { accumulate: true, epilogue: Epilogue::Bias, ..Gemm::new(n, d, ff, false, false) };
             self.mm(g, Operands { a: a.fcact.at(l * nff), b: self.w16(o.w_proj), c: xmid, d: xout, bias: w.p.at(o.b_proj), ..Default::default() })?;

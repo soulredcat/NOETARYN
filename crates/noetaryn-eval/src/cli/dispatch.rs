@@ -8,14 +8,18 @@ use std::time::Instant;
 
 use noetaryn_eval::custody::{self, ensure_dir, invalid, write_new, State};
 use noetaryn_eval::exam::{self, Exam, ExamMetrics, Exposure, ExposureSet, ExposureSummary};
-use noetaryn_eval::protocol::{decide, Protocol};
+use noetaryn_eval::protocol::{decide, Protocol, Scoring};
 use noetaryn_eval::sign::{self};
+use noetaryn_learn::compute::cuda::infer::InferEngine;
 use noetaryn_learn::evaluation::scoring::ModelScorer;
 use noetaryn_learn::training::load_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::*;
+
+/// Share of the device's memory a CUDA-scored candidate may use.
+const DEVICE_SHARE: f64 = 0.25;
 
 pub(crate) fn run(cli: Cli) -> io::Result<()> {
     if let Cmd::Verify { allowed_signers, files } = &cli.cmd {
@@ -145,8 +149,14 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 return Err(invalid(format!("the candidate's context ({ctx}) is shorter than the exam needs ({need})")));
             }
             let started = Instant::now();
-            let scorer = ModelScorer { layout: &loaded.layout, params: &loaded.state.params };
-            let metrics: ExamMetrics = exam::score(&scorer, &exam, &r.interface, d.protocol.exam.max_answer_tokens, threads());
+            let (spec, params) = (&d.protocol.exam, &loaded.state.params);
+            let metrics: ExamMetrics = match spec.scoring {
+                Scoring::Cpu => exam::score(&mut ModelScorer { layout: &loaded.layout, params }, &exam, &r.interface, spec.max_answer_tokens, threads())?,
+                Scoring::Cuda => {
+                    let mut device = InferEngine::new(&loaded.layout, params, 0, DEVICE_SHARE).map_err(io::Error::from)?;
+                    exam::score(&mut device, &exam, &r.interface, spec.max_answer_tokens, threads())?
+                }
+            };
             let body = json!({
                 "exam": {"sha256": exam_sha},
                 "role": role,
@@ -161,6 +171,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                     "checkpoint_step": loaded.state.step,
                 },
                 "interface": r.interface,
+                "scoring": spec.scoring,
                 "declared_training_shards": r.training_shards,
                 "metrics": metrics,
                 "seconds": started.elapsed().as_secs_f64(),

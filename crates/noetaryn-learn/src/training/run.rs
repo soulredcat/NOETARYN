@@ -6,7 +6,6 @@ use std::io::{self};
 use std::path::Path;
 use std::time::Instant;
 
-use crate::evaluation::scoring::{language, ModelScorer};
 use crate::model::Layout;
 
 use super::*;
@@ -72,8 +71,7 @@ pub fn train(
         }
         if (cfg.eval_every > 0 && step % cfg.eval_every == 0) || step == target {
             stepper.sync(state)?;
-            let scorer = ModelScorer { layout, params: &state.params };
-            let metrics = language(&scorer, valid_docs, threads);
+            let metrics = stepper.language(layout, state, valid_docs, threads)?;
             on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
             final_valid = Some(metrics);
         }

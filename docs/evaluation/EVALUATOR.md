@@ -31,7 +31,7 @@ The statement kinds are:
 - `declare`: the protocol (exam specification, roles with submission slots, answer interfaces and training shards, decision rules).
 - `exclude`: one training shard's digest and exposure counts.
 - `seal`: the exam digest, item counts, exclusion audit and the exclusions used.
-- `score`: the candidate's SHA-256, size, model shape and training metadata, the role and its interface, and all metrics with Wilson 95% intervals.
+- `score`: the candidate's SHA-256, size, model shape and training metadata, the role and its interface, the scoring device, and all metrics with Wilson 95% intervals.
 - `decision`: each rule's result, validity, accepted and rejected hypotheses, and the receipts used (sequence, candidate digest, statement digest).
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
@@ -46,7 +46,9 @@ ssh-keygen -Y verify -f allowed_signers -I noetaryn-evaluator -n noetaryn-evalua
 
 ## Protocols
 A protocol (`format: noetaryn.evaluation-protocol`) is declared once and can never change. It contains:
-- **Exam specification.** English test documents, agreement pairs per condition, the answer-token limit, and reasoning splits, each with items per family and difficulty ranges (string length for `reverse`, operand digits for `add`, hops for `chain`).
+- **Exam specification.**
+  - English test documents, agreement pairs per condition, the answer-token limit, and reasoning splits. Each split has items per family and difficulty ranges: string length for `reverse`, operand digits for `add`, hops for `chain`.
+  - Where candidates are scored: `scoring` is `cpu` (the default, and the only option for protocols declared before GPU scoring existed) or `cuda` (the first CUDA device). Both compute the candidate's FP32 model and agree to FP32 rounding (docs/architecture/ACCELERATION.md, step 5), and every candidate of a protocol is scored the same way.
 - **Roles.**
   - Each role has a fixed number of slots. The evaluator scores exactly that many candidates and refuses more, so the researcher cannot submit until a good result appears.
   - Each role has an answer interface: the digit order of addition answers, and an optional separator after which the final answer follows a trace. The evaluator maps outputs to canonical answers with it.

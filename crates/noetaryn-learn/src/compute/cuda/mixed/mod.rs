@@ -28,7 +28,8 @@ mod tests;
 mod update;
 
 use super::attention::{Attention, Shape, Tensors};
-use super::blas::{Epilogue, Gemm, Lt, Operands, Out};
+use super::blas::{Elem, Epilogue, Gemm, Lt, Operands};
+use super::infer::InferEngine;
 use super::*;
 use buffers::*;
 

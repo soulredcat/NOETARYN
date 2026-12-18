@@ -15,7 +15,8 @@
 //! are in docs/architecture/ACCELERATION.md. BF16 tensor-core products are in [`matmul`].
 //! The maximal engine (ADR-026) is built from [`blas`] (cuBLASLt products with
 //! fused epilogues), [`attention`] (NOETARYN's own attention kernels) and
-//! [`mixed`] (the mixed-precision training step).
+//! [`mixed`] (the mixed-precision training step) and [`infer`] (FP32
+//! evaluation with a key-value cache).
 
 mod buffers;
 mod engine;
@@ -23,6 +24,7 @@ mod gradients;
 mod launch;
 pub mod attention;
 pub mod blas;
+pub mod infer;
 pub mod matmul;
 pub mod mixed;
 #[cfg(test)]
@@ -58,6 +60,15 @@ impl From<GpuError> for io::Error {
 
 fn err(e: impl fmt::Debug) -> GpuError {
     GpuError(format!("{e:?}"))
+}
+
+/// Serializes the tests that use the device. A stream capture in one test
+/// must not overlap the module loads, allocations or synchronizations of
+/// another in the same process: CUDA invalidates the capture.
+#[cfg(test)]
+fn device_lock() -> std::sync::MutexGuard<'static, ()> {
+    static DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    DEVICE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// True when the CUDA driver, NVRTC, cuBLAS and cuBLASLt libraries can be loaded.

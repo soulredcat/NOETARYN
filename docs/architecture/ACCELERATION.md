@@ -80,7 +80,20 @@ No experiment runs until this engine is built, validated against the oracle and 
    - The host writes each batch, the learning rate and the bias corrections into page-locked memory at fixed addresses, which the graph's copies read.
    - A replayed step equals a direct step bitwise: a resumed run, whose first step runs directly, ends bitwise identical to an uninterrupted run that replayed the same step.
    - **Measured privately:** host launch work leaves the step entirely. The GPU-bound sizes measured gain little, so the graph mainly frees the host while the GPU works.
-5. **GPU evaluation.** Batched scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer.
+5. **GPU evaluation: built** (`compute/cuda/infer/`).
+   - Scorers take whole batches of documents and prompts. The CPU scorer and the GPU engine share one sliding-window plan, so both score exactly the same tokens with the same history.
+   - Evaluation computes in FP32 whatever precision training used, so what a candidate scores does not depend on the device that scored it:
+     - products are FP32 cuBLASLt products (never TF32) with the bias and GELU fused;
+     - attention is exact, with an online softmax over a key-value cache in device memory;
+     - likelihoods sum in FP64 with the CPU scorer's probability floor;
+     - greedy decoding takes the first largest logit, as the CPU scorer does.
+   - **Batching.** Sequences run together, longest first, and each keeps its own positions and cache slot. Greedy decoding reads every prompt in one pass, then generates one token per pass for the sequences still running, each extending its own cache.
+   - **Agreement with the CPU scorer:**
+     - per-document bits agree to about 1e-7 relative;
+     - greedy outputs are identical, at the edges of the context and when batches split.
+   - **Training validation** runs on the device from the master weights in place, in a fixed share of device memory.
+   - **The independent evaluator.** A protocol may declare `scoring: cuda`. Protocols declared before this, such as R1, score on the CPU as registered.
+   - **Measured privately:** on the R1 model, scoring is about 50 times faster and greedy decoding several hundred times faster than the CPU scorer.
 6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.
 
 Multiple GPUs come after this: data-parallel and then tensor-parallel training with a deterministic collective order, when more than one device is available.

@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use cudarc::driver::{result as drv, CudaContext, CudaFunction, CudaStream, LaunchConfig, PushKernelArg, ValidAsZeroBits};
-use cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
+use cudarc::driver::{result as drv, CudaContext, CudaFunction, CudaStream, LaunchConfig, ValidAsZeroBits};
 
 use super::*;
 use crate::model::Layout;
@@ -29,6 +28,9 @@ const WARP_ROWS: u32 = 8;
 /// micro-batch follows from it and the model alone, never from memory that
 /// happens to be free, so a run and its resumption split batches alike.
 const MEMORY_SHARE: f64 = 0.6;
+/// Share of the device's total memory for evaluation during training, which
+/// reads the master weights in place.
+const VALIDATION_SHARE: f64 = 0.1;
 
 /// The largest divisor of `batch` whose micro-batches fit the memory plan of
 /// a device with `total` bytes (at least 1).
@@ -95,19 +97,7 @@ impl MixedEngine {
         // A stream of its own (not the legacy default stream), so a step can be captured as a graph.
         let stream = ctx.new_stream().map_err(err)?;
         let attention = Attention::new(stream.clone(), c.head_dim())?;
-        let (major, minor) = ctx.compute_capability().map_err(err)?;
-        let mut kernels = HashMap::new();
-        for (source, names) in SOURCES {
-            let ptx = compile_ptx_with_opts(
-                source,
-                CompileOptions { fmad: Some(true), prec_div: Some(true), prec_sqrt: Some(true), ftz: Some(false), options: vec![format!("--gpu-architecture=compute_{major}{minor}")], ..Default::default() },
-            )
-            .map_err(|e| GpuError(format!("kernel compilation failed: {e:?}")))?;
-            let module = ctx.load_module(ptx).map_err(err)?;
-            for &name in names {
-                kernels.insert(name, module.load_function(name).map_err(err)?);
-            }
-        }
+        let kernels = compile(&ctx, &SOURCES, &[])?;
         let lt = Lt::new(stream.clone())?;
         let vp = c.vocab.next_multiple_of(VOCAB_ALIGN);
         let micro = match micro {
@@ -140,6 +130,13 @@ impl MixedEngine {
         self.micro
     }
 
+    /// FP32 evaluation of the master weights in place, on the engine's stream.
+    pub(super) fn scorer(&self) -> Result<InferEngine, GpuError> {
+        // SAFETY: the master weights stay allocated while the engine lives
+        // (the stepper drops the scorer first) and change only on its stream.
+        unsafe { InferEngine::sharing(self.stream.clone(), &self.layout, self.w.p.ptr, VALIDATION_SHARE) }
+    }
+
     pub fn memory(&self) -> Result<DeviceMemory, GpuError> {
         let (free, total) = self.ctx.mem_get_info().map_err(err)?;
         Ok(DeviceMemory { engine_bytes: self.engine_bytes, device_free_bytes: free as u64, device_total_bytes: total as u64 })
@@ -167,21 +164,11 @@ impl MixedEngine {
         LaunchConfig { grid_dim: (rows.div_ceil(WARP_ROWS as usize) as u32, 1, 1), block_dim: (32 * WARP_ROWS, 1, 1), shared_mem_bytes: 0 }
     }
 
+    /// Queues kernel `name`; each call site passes exactly its parameter
+    /// list, and every pointer addresses a live engine buffer large enough
+    /// for the launch geometry.
     pub(super) fn launch(&self, name: &str, cfg: LaunchConfig, args: &[A]) -> Result<(), GpuError> {
-        let mut builder = self.stream.launch_builder(&self.kernels[name]);
-        for arg in args {
-            match arg {
-                A::P(v) => builder.arg(v),
-                A::I(v) => builder.arg(v),
-                A::L(v) => builder.arg(v),
-                A::F(v) => builder.arg(v),
-            };
-        }
-        // SAFETY: each call site passes exactly the kernel's parameter list
-        // (types and order), and every pointer addresses a live engine buffer
-        // large enough for the launch geometry.
-        unsafe { builder.launch(cfg) }.map_err(err)?;
-        Ok(())
+        launch(&self.stream, &self.kernels[name], cfg, args)
     }
 
     /// Issues a product whose operands are engine buffers.
