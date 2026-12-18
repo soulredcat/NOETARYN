@@ -124,7 +124,7 @@ fn concurrent_publish_of_distinct_content() {
 #[test]
 fn concurrent_small_puts_with_shared_duplicates() {
     let (_d, cas) = new_store();
-    let seed = |t: u64, i: u64| if i % 4 == 0 { 7_000 + i } else { t * 1_000 + i };
+    let seed = |t: u64, i: u64| if i.is_multiple_of(4) { 7_000 + i } else { t * 1_000 + i };
     let receipts: Vec<(u64, u64, PutReceipt)> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..16u64)
             .map(|t| {
