@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Quality gates on English text. Keep role boundaries in the content identity.
 
-use noetaryn_store::Digest;
-use serde::Serialize;
-
-use crate::dedup::Signature;
+use noetaryn_text::{Body, Signature};
 
 const ARTICLE_WORDS: usize = 32;
 const DIALOGUE_WORDS: usize = 6;
@@ -20,19 +17,6 @@ pub(crate) fn policy() -> String {
     format!("en-v1; article >= {ARTICLE_WORDS} words; dialogue >= {DIALOGUE_WORDS}; letters >= {LETTER_PERCENT}% of nonspace; ASCII >= {ASCII_PERCENT}% of letters; English markers >= 1 per 25 words; reject control characters and boilerplate")
 }
 
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub(crate) enum Body {
-    Article { text: String },
-    Dialogue { turns: Vec<Turn> },
-}
-
-#[derive(Serialize)]
-pub(crate) struct Turn {
-    pub role: &'static str,
-    pub text: String,
-}
-
 pub(crate) struct Item {
     pub key: String,
     pub outcome: std::result::Result<(Body, Signature), &'static str>,
@@ -44,19 +28,11 @@ impl Item {
     }
 
     pub fn prepare(key: String, body: Body) -> Self {
-        let joined;
-        let (text, dialogue) = match &body {
-            Body::Article { text } => (text.as_str(), false),
-            Body::Dialogue { turns } => {
-                joined = turns.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join("\n");
-                (joined.as_str(), true)
-            }
-        };
-        if let Some(reason) = reject(text, dialogue) {
+        let (text, dialogue) = (body.text(), body.is_dialogue());
+        if let Some(reason) = reject(&text, dialogue) {
             return Self::reject(key, reason);
         }
-        let bytes = serde_json::to_vec(&body).expect("body contains only strings and lists");
-        let sig = Signature::new(Digest::of(&bytes), text, dialogue);
+        let sig = Signature::new(body.digest(), &text, dialogue);
         Self {
             key,
             outcome: Ok((body, sig)),

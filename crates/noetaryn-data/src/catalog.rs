@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::pipeline::{build, Pool, SHARD};
 use crate::source::{Blob, Plan, Result, Source};
-use crate::{dedup, quality};
+use crate::quality;
 
 const TRANSFORM: &str = "noetaryn.b1.pool/1";
 
@@ -70,7 +70,7 @@ fn store_pool(cas: &LocalCas, pool: &Pool, parents: &[Digest]) -> Result<Digest>
         ("split".into(), "unsplit".into()),
         ("shard_bytes".into(), SHARD.to_string()),
         ("quality".into(), quality::policy()),
-        ("dedup".into(), dedup::policy()),
+        ("dedup".into(), noetaryn_text::dedup_policy()),
         ("audit".into(), serde_json::to_string(&pool.audit)?),
     ]);
     for (n, parent) in parents.iter().enumerate() {

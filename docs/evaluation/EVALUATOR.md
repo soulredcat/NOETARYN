@@ -12,6 +12,7 @@
 | Signing key (OpenSSH Ed25519) | `/var/lib/noetaryn-eval/key/` | evaluator account only |
 | Exam seed and exam items | `/var/lib/noetaryn-eval/protocols/NAME/` | evaluator account only |
 | Exposure keys of training shards | same | evaluator account only |
+| Hold-out seed and held-out document text | `/var/lib/noetaryn-eval/pools/NAME/` | evaluator account only; the researcher receives the documents' identities |
 | Audit log of signed statements | same, append-only | evaluator account; the researcher receives copies of the statements |
 | Evaluator program | `/usr/local/libexec/noetaryn/noetaryn-evaluator`, root-owned | everyone reads, only the administrator changes |
 
@@ -19,12 +20,12 @@
 - Every command refuses state that is a symlink, belongs to another account, or is open to group or others. Files are created under umask 077.
 - The researcher account may start the installed program as `noetaryn-eval` through one sudoers rule, and nothing else.
 - `sudo` clears the environment, so the researcher cannot redirect the program to other state.
-- No command prints exam items, the seed or the key. Inputs (protocols, training shards, checkpoints) arrive on standard input, so the evaluator never needs read access to the researcher's files.
+- No command prints exam items, held-out text, a seed or the key. Inputs (protocols, training shards, pools, checkpoints) arrive on standard input, so the evaluator never needs read access to the researcher's files.
 
 ## Statements and signatures
-Every action is a JSON statement, signed with an OpenSSH signature (SSHSIG, namespace `noetaryn-evaluation`) and appended to the protocol's log. Each statement records:
+Every action is a JSON statement, signed with an OpenSSH signature (SSHSIG, namespace `noetaryn-evaluation`) and appended to the log of its subject: a protocol or a held-out pool. Each statement records:
 - its kind, sequence number and UTC time;
-- the protocol digest;
+- its subject: the protocol's name and digest, or the pool's name and manifest digest;
 - the evaluator's allowed-signers line and the SHA-256 of the running evaluator binary.
 
 The statement kinds are:
@@ -33,6 +34,8 @@ The statement kinds are:
 - `seal`: the exam digest, item counts, exclusion audit and the exclusions used.
 - `score`: the candidate's SHA-256, size, model shape and training metadata, the role and its interface, the scoring device, and all metrics with Wilson 95% intervals.
 - `decision`: each rule's result, validity, accepted and rejected hypotheses, and the receipts used (sequence, candidate digest, statement digest).
+- `holdout`: the unsplit pool, its document counts, the rates per kind, the held-out counts and text bytes, and the SHA-256 of the held-out identities.
+- `training-pool`: one training pool checked against a hold-out: its digest, document counts, the deduplication policy, and the identity, exact and near-duplicate violations with the first identities of each.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
 
@@ -78,6 +81,13 @@ sudo tools/evaluator/install.sh target/evaluator/release/noetaryn-evaluator
 - The install creates the account, the private state directory, the root-owned binary and the sudoers rule (checked with `visudo`), then creates the key.
 - After installing, the allowed-signers line is published in `contracts/evaluator/allowed_signers`. The installed binary's digest is recorded with its source revision in `contracts/evaluator/installs.md`.
 
+## Held-out pools (B1)
+Natural-language evaluation needs documents no candidate was trained on (docs/phases/B1.md, step 3). The evaluator draws them itself, before any training pool exists:
+1. `noetaryn-data export-pool` writes the unsplit pool as a pool stream (`crates/noetaryn-text`): the root, every manifest in the order a depth-first walk loads it, then every document shard. The evaluator walks the same tree as it reads, so every object must be the one the walk expects, with its digest and size checked, and every document must match its content identity.
+2. `holdout` draws a fresh secret seed and holds out a document when the SHA-256 of the selection tag (`noetaryn.holdout/1`), the seed and the document's identity (source and key) falls below its kind's rate. It keeps the held-out text and signs the counts and the SHA-256 of the identities.
+3. `heldout-keys` prints those identities. `noetaryn-data split` builds the training pool from the rest, keeping each document's bytes and order, and records the identities' SHA-256 in its manifest.
+4. `check-pool` reads a training pool the same way. It must be derived from the held-out pool. A document that is held out, an exact copy of a held-out document, or a near duplicate under the ingestion policy (MinHash bands, confirmed by exact 5-word shingle sets at 80% Jaccard similarity) is a violation. The statement is signed either way and says whether the pool is clean.
+
 ## Use (researcher)
 ```sh
 tools/evaluator/run.sh declare --protocol r1 < contracts/evaluation/r1.json
@@ -86,6 +96,11 @@ tools/evaluator/run.sh seal --protocol r1
 tools/evaluator/run.sh score --protocol r1 --role r1 --label r1-seed1 < PRIVATE/data/private/r1/runs/seed1/checkpoint.safetensors
 tools/evaluator/run.sh decide --protocol r1
 tools/evaluator/run.sh log --protocol r1 > receipts.jsonl
+noetaryn-data export-pool --cas PRIVATE/cas --pool UNSPLIT | tools/evaluator/run.sh holdout --name b1 --pool UNSPLIT --articles-per-million 1000 --dialogues-per-million 50000
+tools/evaluator/run.sh heldout-keys --name b1 > held-out.txt
+noetaryn-data split --cas PRIVATE/cas --pool UNSPLIT --held-out held-out.txt
+noetaryn-data export-pool --cas PRIVATE/cas --pool TRAIN | tools/evaluator/run.sh check-pool --name b1 --train TRAIN
+tools/evaluator/run.sh log --pool b1 > pool-receipts.jsonl
 ```
 
 ## Validation
@@ -95,7 +110,11 @@ Unit tests cover:
 - exposure keys (commuted pairs, round trip, corrupt files);
 - exam generation (no exposed or duplicate problem, determinism per seed, refusal when the space is exhausted);
 - protocol validation;
-- every rule kind.
+- every rule kind;
+- held-out pools: seeded selection independent of pool order, refusal of empty hold-outs and of the wrong split, and checks that find a held-out document, an exact copy and a near duplicate, and refuse a training pool not derived from the held-out pool;
+- pool streams (`crates/noetaryn-text`): an altered or missing shard, bytes after the end, a missing end and another root are refused.
+
+An end-to-end run of the held-out pool commands with the real binaries, in a throwaway state directory, held out 8 of 30 articles and 2 of 10 dialogues at 30%. The identities' SHA-256 matched the signed statement, a second hold-out under the same name was refused, a clean training pool was signed as clean, a pool with one held-out document copied under another key was signed with one exact violation, and all three statements verified.
 
 An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a throwaway state directory:
 - Exclusion took 0.14 s (G1) and 1.1 s (G1b).
@@ -108,4 +127,4 @@ An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a 
 - One machine. The evaluator account is separated from the researcher account by the operating system, and the administrator can read everything. Separate hardware or a separate operator is stronger and remains an owner decision.
 - A checkpoint does not record which shard it was trained on. A role's training shards are the researcher's declaration, and the evaluator excludes all of them.
 - Exam items come from the same public generators as the training data, with a hidden seed, so they are new problems of known families. Held-out task families authored outside the research process are needed for transfer claims.
-- Natural-text overlap screens (shingles, near-duplicates) are not yet part of exclusion; the exams so far are synthetic.
+- Held-out pools screen training pools for exact and near duplicates of held-out documents. A near duplicate is decided at the ingestion policy's threshold; paraphrases below it are not detected. Natural-language exams built from held-out documents, and their scoring, come with the B1 evaluation protocol.

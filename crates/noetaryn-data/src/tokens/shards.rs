@@ -11,12 +11,13 @@ use noetaryn_catalog::{Catalog, Verification};
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
 use noetaryn_store::platform::parallel::available_jobs;
 use noetaryn_store::{Digest, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
+use noetaryn_text::Body;
 use noetaryn_tokenizer::bpe::{Bpe, Role};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::catalog::{derive, require_admitted};
-use super::pool::{self, Body};
+use super::pool;
 use crate::source::Result;
 
 const TRANSFORM: &str = "noetaryn.b1.tokens/1";
@@ -66,7 +67,7 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
     let store = cas.clone();
     let (bpe, parts, shards) = tokio::task::spawn_blocking(move || -> Result<_> {
         let (bpe, parts) = load(&store, &tokenizer)?;
-        Ok((bpe, parts, pool::shards(&store, &pool)?))
+        Ok((bpe, parts, pool::shards(&store, &pool, "train")?))
     })
     .await??;
     require_admitted(db, &parts).await?;

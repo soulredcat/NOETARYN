@@ -1,44 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Generated checks of deduplication, quality and dialogue boundaries.
+//! Generated checks of quality and dialogue boundaries.
 
-use noetaryn_store::Digest;
+use noetaryn_text::Body;
 use serde_json::json;
 
-use crate::dedup::{similar, Index, Signature};
 use crate::dialogue;
-use crate::quality::{Body, Item};
+use crate::quality::Item;
 use crate::source::Kind;
-
-#[test]
-fn lsh_matches_exhaustive_greedy_decisions_on_generated_groups() {
-    let mut index = Index::new().unwrap();
-    let mut retained: Vec<(Digest, String)> = Vec::new();
-    let mut accepted = 0;
-    let mut near = 0;
-    let mut exact = 0;
-    for group in 0..30 {
-        let words: Vec<_> = (0..100).map(|i| format!("word{group}x{i}")).collect();
-        let text = words.join(" ");
-        for version in [text.clone(), text, words[1..].join(" "), words[..40].join(" ")] {
-            let digest = Digest::of(version.as_bytes());
-            let expected = retained.iter().find(|(_, s)| similar(s, &version)).map(|(id, _)| *id);
-            let result = index.insert(Signature::new(digest, &version, false)).unwrap();
-            assert_eq!(result.map(|(_, id)| id), expected, "group {group}");
-            match result {
-                None => {
-                    retained.push((digest, version));
-                    accepted += 1;
-                }
-                Some(("near", _)) => near += 1,
-                Some(("exact", _)) => exact += 1,
-                _ => panic!("unexpected decision"),
-            }
-        }
-    }
-    assert_eq!((accepted, near, exact), (60, 30, 30));
-    assert!(similar("a b c d e f g h", "a b c d e f g h i"));
-    assert!(!similar("a b c d e f g h", "a b c d e f g h i j"));
-}
 
 #[test]
 fn policy_rejects_short_boilerplate_and_non_english() {

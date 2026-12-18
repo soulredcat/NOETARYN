@@ -20,7 +20,7 @@ pub(super) async fn require_admitted(db: &Catalog, inputs: &[ObjectRef]) -> Resu
     Ok(())
 }
 
-/// Registers derived objects with rights inherited from the training pool.
+/// Registers derived objects with rights inherited from the pool they come from.
 pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Digest], pool: Digest, transform: &str) -> Result<()> {
     for &object in objects {
         db.register_object(cas.clone(), object).await?;
@@ -29,7 +29,7 @@ pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Dig
             source_id: format!("b1/{pool}/{transform}"),
             acquired_at: UNIX_EPOCH,
             rights_status: RightsStatus::Approved,
-            rights_evidence: format!("Inherited B1 rights from admitted training pool {pool}"),
+            rights_evidence: format!("Inherited B1 rights from admitted pool {pool}"),
             transform_version: transform.into(),
             reviewer: None,
         })

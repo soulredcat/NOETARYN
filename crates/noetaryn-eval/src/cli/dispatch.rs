@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::time::Instant;
 
 use noetaryn_eval::custody::{self, ensure_dir, invalid, write_new, State};
 use noetaryn_eval::exam::{self, Exam, ExamMetrics, Exposure, ExposureSet, ExposureSummary};
+use noetaryn_eval::holdout::Rates;
 use noetaryn_eval::protocol::{decide, Protocol, Scoring};
 use noetaryn_eval::sign::{self};
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
@@ -226,15 +227,14 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 "statements": entries.len(),
             }))
         }
-        Cmd::Log { protocol } => {
-            let d = Declared::open(&state, &protocol)?;
-            let mut out = io::stdout().lock();
-            for (env, _) in d.entries()? {
-                serde_json::to_writer(&mut out, &env).map_err(io::Error::other)?;
-                out.write_all(b"\n")?;
-            }
-            Ok(())
+        Cmd::Log { protocol: Some(protocol), .. } => log::print_log(&Declared::open(&state, &protocol)?.log_path()),
+        Cmd::Log { pool: Some(pool), .. } => pools::pool_log(&state, &pool),
+        Cmd::Log { .. } => Err(invalid("name a protocol or a pool")),
+        Cmd::Holdout { name, pool, articles_per_million, dialogues_per_million } => {
+            pools::holdout(&state, &name, pool, Rates { articles_per_million, dialogues_per_million })
         }
+        Cmd::HeldoutKeys { name } => pools::heldout_keys(&state, &name),
+        Cmd::CheckPool { name, train } => pools::check_pool(&state, &name, train),
         Cmd::Verify { .. } => unreachable!("handled before opening state"),
     }
 }

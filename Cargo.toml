@@ -4,6 +4,7 @@ members = [
     "crates/noetaryn-store",
     "crates/noetaryn-catalog",
     "crates/noetaryn-tokenizer",
+    "crates/noetaryn-text",
     "crates/noetaryn-data",
     "crates/noetaryn-cli",
     "crates/noetaryn-learn",
@@ -26,6 +27,7 @@ noetaryn-store = { path = "crates/noetaryn-store" }
 noetaryn-catalog = { path = "crates/noetaryn-catalog" }
 noetaryn-learn = { path = "crates/noetaryn-learn" }
 noetaryn-tokenizer = { path = "crates/noetaryn-tokenizer" }
+noetaryn-text = { path = "crates/noetaryn-text" }
 sha2 = "0.11"
 libc = "0.2.191"
 # Read-only mappings of verified CAS objects (token shards read by training).

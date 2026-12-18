@@ -6,10 +6,10 @@ use std::fs;
 use std::io::{self};
 use std::path::PathBuf;
 
-use noetaryn_eval::custody::{append_line, invalid, utc_now, State};
+use noetaryn_eval::custody::{invalid, State};
 use noetaryn_eval::exam::Exam;
 use noetaryn_eval::protocol::Protocol;
-use noetaryn_eval::sign::{self, Envelope};
+use noetaryn_eval::sign::Envelope;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -39,45 +39,14 @@ impl Declared {
     }
 
     pub(super) fn entries(&self) -> io::Result<Vec<(Envelope, Value)>> {
-        let text = match fs::read_to_string(self.log_path()) {
-            Ok(t) => t,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e),
-        };
-        text.lines()
-            .map(|line| {
-                let env: Envelope = serde_json::from_str(line).map_err(|e| invalid(format!("corrupt log: {e}")))?;
-                let statement: Value = serde_json::from_str(&env.statement).map_err(|e| invalid(format!("corrupt log: {e}")))?;
-                Ok((env, statement))
-            })
-            .collect()
+        log::entries(&self.log_path())
     }
 
     /// Signs `body` as the next statement of the protocol, appends it to the
     /// log and returns the envelope.
     pub(super) fn record(&self, state: &State, kind: &str, body: Value) -> io::Result<Envelope> {
-        let sequence = self.entries()?.len() + 1;
-        let mut statement = json!({
-            "format": STATEMENT_FORMAT,
-            "format_version": 1,
-            "kind": kind,
-            "sequence": sequence,
-            "issued_utc": utc_now(),
-            "evaluator": {
-                "principal": sign::PRINCIPAL,
-                "allowed_signers": sign::allowed_signers_line(&state.key_path())?,
-                "binary_sha256": binary_sha256()?,
-                "version": PROTOCOL_VERSION,
-            },
-            "protocol": {"name": self.protocol.name, "sha256": self.sha256},
-        });
-        if let (Value::Object(target), Value::Object(extra)) = (&mut statement, body) {
-            target.extend(extra);
-        }
-        let text = serde_json::to_string_pretty(&statement).map_err(io::Error::other)?;
-        let env = sign::sign(&state.key_path(), &text)?;
-        append_line(&self.log_path(), &serde_json::to_string(&env).map_err(io::Error::other)?)?;
-        Ok(env)
+        let subject = json!({"name": self.protocol.name, "sha256": self.sha256});
+        log::record(state, &self.log_path(), kind, ("protocol", subject), body)
     }
 
     pub(super) fn exclusion_dir(&self) -> PathBuf {

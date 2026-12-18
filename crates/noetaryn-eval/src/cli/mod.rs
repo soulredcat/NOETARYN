@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Commands of the evaluator binary, with their arguments, the declared
-//! protocol state and shared helpers.
+//! protocol state, held-out pools, signed logs and shared helpers.
 
 mod args;
 mod common;
 mod declared;
 mod dispatch;
+mod log;
+mod pools;
 mod verify;
 
 use common::*;

@@ -11,11 +11,12 @@ use std::sync::Arc;
 use flate2::{write::GzEncoder, Compression};
 use noetaryn_catalog::database::testcluster::{ClusterOptions, TestCluster};
 use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
-use noetaryn_data::{fit_tokenizer, ingest, stage, tokenize, FitOptions, Plan};
+use noetaryn_data::{fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan};
 use noetaryn_store::formats::tokenshard::TokenShard;
 use noetaryn_store::manifest::walk_leaves;
 use noetaryn_store::platform::parallel::available_jobs;
-use noetaryn_store::{Digest, EncodedManifest, LocalCas, Manifest, ManifestError, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
+use noetaryn_store::{Digest, LocalCas, Manifest, ManifestError, ObjectRef, ObjectStore};
+use noetaryn_text::{write_pool, Document, PoolReader};
 use noetaryn_tokenizer::bpe::{Bpe, BOS};
 use serde_json::{json, Value};
 
@@ -194,24 +195,29 @@ async fn training_pool_tokenizer_and_token_shards() {
     let staged = stage(&mut db, cas.clone(), &plan(&v)).await.unwrap();
     approve(&mut db, &staged).await;
     let unsplit: Digest = serde_json::from_value(ingest(&mut db, cas.clone(), plan(&v), 1).await.unwrap()["manifest"].clone()).unwrap();
-    // The evaluator hold-out step writes the training split; here it keeps every document.
-    let attributes = [("encoding", "utf8-jsonl"), ("split", "train")].map(|(k, v)| (k.to_string(), v.to_string()));
-    let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, vec![unsplit], attributes.into()).unwrap();
-    let mut put = |doc: EncodedManifest| -> Result<(), Box<dyn std::error::Error>> {
-        cas.put_bytes(&doc.bytes)?;
+    // The pool as the evaluator reads it; it holds out one document by identity.
+    let mut stream = Vec::new();
+    write_pool(&cas, &unsplit, &mut stream).unwrap();
+    let mut docs = Vec::new();
+    let counts = PoolReader::open(stream.as_slice()).unwrap().shards(|shard| {
+        docs.extend(shard);
         Ok(())
-    };
-    for r in leaves(&cas, &unsplit) {
-        tree.push(r, &mut put).unwrap();
-    }
-    let train = cas.put_bytes(&tree.finish(&mut put).unwrap().bytes).unwrap().digest;
-    db.publish_tree(cas.clone(), train, Verification::Full, 1).await.unwrap();
+    });
+    let counts = counts.unwrap();
+    assert_eq!((docs.len() as u64, counts.articles + counts.dialogues), (3, 3));
+    let kept = |d: &Document| ["The ocean is a body of water.", "less dense than water"].iter().any(|t| d.body.text().contains(t));
+    let held = docs.iter().find(|d| !kept(d)).unwrap();
+    assert!(split(&mut db, cas.clone(), unsplit, "unknown/key\n".into(), 1).await.is_err(), "not a document of the pool");
+    let train = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.unwrap();
+    assert_eq!((&train["documents"], &train["held_out_documents"]), (&json!(2), &json!(1)));
+    let train: Digest = serde_json::from_value(train["manifest"].clone()).unwrap();
+    assert!(split(&mut db, cas.clone(), train, String::new(), 1).await.is_err(), "only an unsplit pool is split");
 
     let o = FitOptions { seed: 7, per_million: 1_000_000, vocab_size: 300 };
     assert!(fit_tokenizer(&mut db, cas.clone(), unsplit, o, 1).await.is_err(), "not a training pool");
     assert!(fit_tokenizer(&mut db, cas.clone(), train, FitOptions { per_million: 1, ..o }, 1).await.is_err(), "empty sample");
     let fitted = fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.unwrap();
-    assert_eq!(fitted["sampled_documents"], 3);
+    assert_eq!(fitted["sampled_documents"], 2);
     let again = fit_tokenizer(&mut db, cas.clone(), train, o, available_jobs()).await.unwrap();
     assert_eq!((&again["manifest"], &again["newly_published"]), (&fitted["manifest"], &json!(false)));
     let tokenizer: Digest = serde_json::from_value(fitted["manifest"].clone()).unwrap();
@@ -221,7 +227,7 @@ async fn training_pool_tokenizer_and_token_shards() {
 
     assert!(tokenize(&mut db, cas.clone(), unsplit, tokenizer, 1).await.is_err());
     let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, available_jobs()).await.unwrap();
-    assert_eq!(tokens["documents"], 3);
+    assert_eq!(tokens["documents"], 2);
     assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.unwrap()["manifest"], tokens["manifest"]);
     let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
     let mut text = String::new();
@@ -236,6 +242,7 @@ async fn training_pool_tokenizer_and_token_shards() {
         }
     }
     assert!(text.contains("The ocean is a body of water.") && text.contains("less dense than water"));
+    assert!(!text.contains(held.body.texts()[0]), "the held-out document is not trained on");
 
     // Withdrawing the tokenizer's rights stops its use.
     let spec = ProvenanceRecord {
@@ -243,7 +250,7 @@ async fn training_pool_tokenizer_and_token_shards() {
         source_id: format!("b1/{train}/noetaryn.b1.tokenizer/1"),
         acquired_at: std::time::UNIX_EPOCH,
         rights_status: RightsStatus::Approved,
-        rights_evidence: format!("Inherited B1 rights from admitted training pool {train}"),
+        rights_evidence: format!("Inherited B1 rights from admitted pool {train}"),
         transform_version: "noetaryn.b1.tokenizer/1".into(),
         reviewer: None,
     };

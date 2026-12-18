@@ -102,6 +102,11 @@ impl State {
         Ok(self.root.join("protocols").join(name))
     }
 
+    pub fn pool_dir(&self, name: &str) -> io::Result<PathBuf> {
+        check_name("pool", name, 64)?;
+        Ok(self.root.join("pools").join(name))
+    }
+
     /// Holds the state's exclusive lock until dropped; every command that
     /// changes state takes it.
     pub fn lock(&self) -> io::Result<StateLock> {

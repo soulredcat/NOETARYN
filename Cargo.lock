@@ -542,6 +542,7 @@ dependencies = [
  "flate2",
  "noetaryn-catalog",
  "noetaryn-store",
+ "noetaryn-text",
  "noetaryn-tokenizer",
  "quick-xml",
  "rayon",
@@ -560,6 +561,7 @@ dependencies = [
  "libc",
  "noetaryn-learn",
  "noetaryn-store",
+ "noetaryn-text",
  "serde",
  "serde_json",
  "tempfile",
@@ -590,6 +592,16 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "noetaryn-text"
+version = "0.2.0"
+dependencies = [
+ "noetaryn-store",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -33,7 +33,8 @@ pub(super) fn verify(allowed_signers: &std::path::Path, files: &[PathBuf]) -> io
             results.push(json!({
                 "file": file,
                 "kind": st["kind"],
-                "protocol": st["protocol"],
+                "protocol": st.get("protocol"),
+                "pool": st.get("pool"),
                 "sequence": st["sequence"],
                 "role": st.get("role"),
                 "label": st.get("label"),

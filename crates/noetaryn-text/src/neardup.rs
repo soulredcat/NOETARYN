@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Stable MinHash bands select candidates. Only exact shingle-set comparison
-//! can exclude a near match. Store verification text in an anonymous file.
+//! Near-duplicate detection. Stable MinHash bands select candidates; only an
+//! exact comparison of shingle sets confirms a near match. The text kept for
+//! that comparison lives in an anonymous file, so an index over a whole
+//! corpus holds only signatures in memory.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -9,7 +11,7 @@ use std::os::unix::fs::FileExt;
 
 use noetaryn_store::Digest;
 
-use crate::source::Result;
+use crate::Result;
 
 const BANDS: usize = 16;
 const ROWS: usize = 4;
@@ -17,7 +19,9 @@ const WIDTH: usize = 5;
 const PERCENT: usize = 80;
 const EMPTY: u32 = u32::MAX;
 
-pub(crate) fn policy() -> String {
+/// The deduplication policy, as recorded in pool manifests and evaluator
+/// statements.
+pub fn dedup_policy() -> String {
     format!("sha256; ascii-folded alphanumeric {WIDTH}-word sets; minhash-v1 {BANDS}x{ROWS}; exact Jaccard >= {PERCENT}%; first retained match")
 }
 
@@ -27,7 +31,10 @@ fn mix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-pub(crate) struct Signature {
+/// A document's content identity, normalized text and MinHash bands. A
+/// dialogue never matches an article: the kind is mixed into every band.
+#[derive(Debug)]
+pub struct Signature {
     pub digest: Digest,
     text: String,
     bands: [u64; BANDS],
@@ -65,7 +72,9 @@ impl Signature {
     }
 }
 
-pub(crate) fn similar(a: &str, b: &str) -> bool {
+/// Whether two normalized texts share at least the policy's share of their
+/// word shingles (exact Jaccard similarity).
+pub fn similar(a: &str, b: &str) -> bool {
     let a: Vec<_> = a.split(' ').collect();
     let b: Vec<_> = b.split(' ').collect();
     let a: HashSet<_> = a.windows(WIDTH.min(a.len())).collect();
@@ -74,6 +83,7 @@ pub(crate) fn similar(a: &str, b: &str) -> bool {
     100 * common >= PERCENT * (a.len() + b.len() - common)
 }
 
+#[derive(Debug)]
 struct Entry {
     digest: Digest,
     start: u64,
@@ -81,7 +91,9 @@ struct Entry {
     previous: [u32; BANDS],
 }
 
-pub(crate) struct Index {
+/// Retained signatures, searchable by band.
+#[derive(Debug)]
+pub struct Index {
     exact: HashMap<Digest, Digest>,
     heads: [HashMap<u64, u32>; BANDS],
     entries: Vec<Entry>,
@@ -100,7 +112,8 @@ impl Index {
         })
     }
 
-    pub fn insert(&mut self, sig: Signature) -> Result<Option<(&'static str, Digest)>> {
+    /// The retained document `sig` duplicates, exactly or nearly, if any.
+    pub fn find(&mut self, sig: &Signature) -> Result<Option<(&'static str, Digest)>> {
         if let Some(&first) = self.exact.get(&sig.digest) {
             return Ok(Some(("exact", first)));
         }
@@ -122,9 +135,18 @@ impl Index {
             let mut bytes = vec![0; entry.len];
             self.text.get_ref().read_exact_at(&mut bytes, entry.start)?;
             if similar(&sig.text, std::str::from_utf8(&bytes)?) {
-                self.exact.insert(sig.digest, entry.digest);
                 return Ok(Some(("near", entry.digest)));
             }
+        }
+        Ok(None)
+    }
+
+    /// Retains `sig` unless it duplicates a retained document, which it
+    /// then names; the first retained copy wins.
+    pub fn insert(&mut self, sig: Signature) -> Result<Option<(&'static str, Digest)>> {
+        if let Some(found) = self.find(&sig)? {
+            self.exact.insert(sig.digest, found.1);
+            return Ok(Some(found));
         }
         let id = u32::try_from(self.entries.len())?;
         if id == EMPTY {

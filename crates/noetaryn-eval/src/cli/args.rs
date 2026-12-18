@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use noetaryn_store::Digest;
 
 #[derive(Parser, Debug)]
 #[command(name = "noetaryn-evaluator", version, about = "Independent evaluator: hidden exams, signed scores and decisions")]
@@ -53,10 +54,41 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
-    /// Every signed statement of a protocol, one per line.
+    /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
+        #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]
+        protocol: Option<String>,
         #[arg(long)]
-        protocol: String,
+        pool: Option<String>,
+    },
+    /// Hold out documents of an unsplit pool (a pool stream on standard
+    /// input, from `noetaryn-data export-pool`) with a fresh secret seed;
+    /// keep their text and sign the hash of their identities.
+    Holdout {
+        /// Researcher's name for the held-out pool (a-z, 0-9, '-', '_').
+        #[arg(long)]
+        name: String,
+        /// SHA-256 of the unsplit pool's manifest.
+        #[arg(long)]
+        pool: Digest,
+        #[arg(long)]
+        articles_per_million: u32,
+        #[arg(long)]
+        dialogues_per_million: u32,
+    },
+    /// Print the identities of a pool's held-out documents, one per line.
+    HeldoutKeys {
+        #[arg(long)]
+        name: String,
+    },
+    /// Check a training pool (a pool stream on standard input) for held-out
+    /// documents and their exact and near duplicates, and sign the result.
+    CheckPool {
+        #[arg(long)]
+        name: String,
+        /// SHA-256 of the training pool's manifest.
+        #[arg(long)]
+        train: Digest,
     },
     /// Check signed statements against an allowed-signers file (needs no
     /// evaluator state; any account can run it).

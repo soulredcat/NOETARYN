@@ -5,10 +5,11 @@
 use std::io::{BufReader, Read};
 
 use flate2::read::MultiGzDecoder;
+use noetaryn_text::{Body, Turn};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use crate::quality::{Body, Item, Turn};
+use crate::quality::Item;
 use crate::source::{line, Kind, Result};
 
 const LIMIT: usize = 4 << 20;
@@ -61,7 +62,7 @@ fn walk<'a>(msg: &'a Message, path: &mut Vec<&'a Message>, items: &mut Vec<Item>
             let turns = path
                 .iter()
                 .map(|m| Turn {
-                    role: if m.role == "prompter" { "user" } else { "assistant" },
+                    role: if m.role == "prompter" { "user" } else { "assistant" }.into(),
                     text: m.text.as_ref().unwrap().trim().to_owned(),
                 })
                 .collect();
@@ -94,9 +95,9 @@ pub(crate) fn parse(kind: Kind, row: usize, s: &str) -> Result<Vec<Item>> {
             text.push_str(d.context.trim());
         }
         let turns = vec![
-            Turn { role: "user", text },
+            Turn { role: "user".into(), text },
             Turn {
-                role: "assistant",
+                role: "assistant".into(),
                 text: d.response.trim().to_owned(),
             },
         ];

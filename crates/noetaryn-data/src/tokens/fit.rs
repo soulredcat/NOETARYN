@@ -55,7 +55,7 @@ pub async fn fit_tokenizer(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o
         return Err("per_million must be 1..=1000000".into());
     }
     let store = cas.clone();
-    let shards = tokio::task::spawn_blocking(move || pool::shards(&store, &pool)).await??;
+    let shards = tokio::task::spawn_blocking(move || pool::shards(&store, &pool, "train")).await??;
     require_admitted(db, &shards).await?;
     let store = cas.clone();
     let (bpe, counts, documents) = tokio::task::spawn_blocking(move || -> Result<_> {

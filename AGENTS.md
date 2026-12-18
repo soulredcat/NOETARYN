@@ -70,8 +70,10 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
-| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, quality, deduplication, sharding and catalog publication |
-| `crates/noetaryn-data/src/tokens/` | Training pools: tokenizer v2 fitting on a seeded sample, token shards, rights of derived objects |
+| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, quality, deduplication, sharding, catalog publication and the pool stream |
+| `crates/noetaryn-data/src/tokens/` | Training pools: the pool without the evaluator's hold-out, tokenizer v2 fitting on a seeded sample, token shards, rights of derived objects |
+| `crates/noetaryn-text/` | Crate: normalized English documents shared by ingestion and the independent evaluator |
+| `crates/noetaryn-text/src/` | Document records and content identity, near-duplicate detection, verified pool streams |
 | `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages and wikitext normalization |
 | `crates/noetaryn-data/tests/` | End-to-end ingestion, tokenization, recovery and throughput on generated fixtures |
 | `crates/noetaryn-tokenizer/` | Crate: versioned, lossless tokenizers |
@@ -102,7 +104,8 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/` | Library root: custody (account, permissions) and signing |
 | `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
-| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared-protocol state, verification |
+| `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
+| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared-protocol state, held-out pools, signed logs, verification |
 | `db/` | Database definitions |
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |

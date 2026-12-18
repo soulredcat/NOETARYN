@@ -5,7 +5,9 @@
 use quick_xml::{events::Event, Reader};
 
 use super::markup::normalize;
-use crate::quality::{Body, Item};
+use noetaryn_text::Body;
+
+use crate::quality::Item;
 use crate::source::Result;
 
 #[derive(Default)]

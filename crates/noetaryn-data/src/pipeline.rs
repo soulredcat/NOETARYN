@@ -5,10 +5,10 @@
 use std::collections::BTreeMap;
 
 use noetaryn_store::{Digest, LocalCas, ObjectRef, ObjectStore};
+use noetaryn_text::{Document, Index};
 use serde::Serialize;
 
-use crate::dedup::Index;
-use crate::quality::{Body, Item};
+use crate::quality::Item;
 use crate::source::{Kind, Plan, Result};
 use crate::{dialogue, wiki};
 
@@ -72,14 +72,6 @@ impl Buffer {
 }
 
 #[derive(Serialize)]
-struct Document<'a> {
-    source_sha256: Digest,
-    key: &'a str,
-    content_sha256: Digest,
-    body: Body,
-}
-
-#[derive(Serialize)]
 struct Exclusion<'a> {
     source_sha256: Digest,
     key: &'a str,
@@ -123,7 +115,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
                             origin,
                             Document {
                                 source_sha256,
-                                key,
+                                key: key.to_owned(),
                                 content_sha256,
                                 body,
                             },
