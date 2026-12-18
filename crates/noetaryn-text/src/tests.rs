@@ -2,12 +2,23 @@
 //! Generated checks of near-duplicate decisions, content identity and pool
 //! streams.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Cursor;
 
 use noetaryn_store::{Digest, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
 
 use crate::*;
+
+// The original exhaustive comparison is the oracle for the index's size
+// pruning and cached query set. It deliberately counts every intersection.
+fn similar(a: &str, b: &str) -> bool {
+    let a: Vec<_> = a.split(' ').collect();
+    let b: Vec<_> = b.split(' ').collect();
+    let a: HashSet<_> = a.windows(5.min(a.len())).collect();
+    let b: HashSet<_> = b.windows(5.min(b.len())).collect();
+    let common = a.intersection(&b).count();
+    100 * common >= 80 * (a.len() + b.len() - common)
+}
 
 #[test]
 fn lsh_matches_exhaustive_greedy_decisions_on_generated_groups() {
@@ -58,6 +69,18 @@ fn find_only_reads_the_index() {
     assert!(index.find(&sig(&near, true)).unwrap().is_none(), "a dialogue never matches an article");
     assert_eq!(index.insert(sig(&near, false)).unwrap(), Some(("near", Digest::of(text.as_bytes()))));
     assert_eq!(index.find(&sig(&near, false)).unwrap(), Some(("exact", Digest::of(text.as_bytes()))));
+}
+
+#[test]
+fn repeated_shingles_keep_exact_cardinality() {
+    let scratch = tempfile::tempdir().unwrap();
+    let mut index = Index::new(scratch.path()).unwrap();
+    let short = "a b c d e f a b c d e f";
+    let long = std::iter::repeat_n("a b c d e f", 100).collect::<Vec<_>>().join(" ");
+    assert!(similar(short, &long));
+    assert!(index.insert(Signature::new(Digest::of(short.as_bytes()), short, false)).unwrap().is_none());
+    assert_eq!(index.insert(Signature::new(Digest::of(long.as_bytes()), &long, false)).unwrap(),
+        Some(("near", Digest::of(short.as_bytes()))));
 }
 
 fn document(source: Digest, key: &str, body: Body) -> Document {

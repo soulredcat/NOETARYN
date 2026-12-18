@@ -42,6 +42,7 @@ fn mix(mut x: u64) -> u64 {
 pub struct Signature {
     pub digest: Digest,
     text: String,
+    shingles: usize,
     bands: [u64; BANDS],
 }
 
@@ -53,8 +54,10 @@ impl Signature {
             .collect::<Vec<_>>()
             .join(" ")
             .to_ascii_lowercase();
-        let words: Vec<u64> = text
-            .split(' ')
+        let words: Vec<&str> = text.split(' ').collect();
+        let shingles = shingle_set(&words).len();
+        let words: Vec<u64> = words
+            .iter()
             .map(|s| {
                 s.bytes().fold(0xcbf29ce484222325u64, |h, b| {
                     (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
@@ -73,19 +76,27 @@ impl Signature {
                 .iter()
                 .fold(u64::from(dialogue), |h, &x| mix(h ^ x))
         });
-        Self { digest, text, bands }
+        Self { digest, text, shingles, bands }
     }
 }
 
-/// Whether two normalized texts share at least the policy's share of their
-/// word shingles (exact Jaccard similarity).
-pub fn similar(a: &str, b: &str) -> bool {
-    let a: Vec<_> = a.split(' ').collect();
-    let b: Vec<_> = b.split(' ').collect();
-    let a: HashSet<_> = a.windows(WIDTH.min(a.len())).collect();
-    let b: HashSet<_> = b.windows(WIDTH.min(b.len())).collect();
-    let common = a.intersection(&b).count();
-    100 * common >= PERCENT * (a.len() + b.len() - common)
+type Shingles<'a> = HashSet<&'a [&'a str]>;
+
+fn shingle_set<'a>(words: &'a [&'a str]) -> Shingles<'a> {
+    words.windows(WIDTH.min(words.len())).collect()
+}
+
+// Jaccard similarity cannot exceed the ratio of the smaller set to the
+// larger one. This bound depends on exact cardinalities, not MinHash.
+fn compatible_sizes(a: usize, b: usize) -> bool {
+    100 * a.min(b) >= PERCENT * a.max(b)
+}
+
+fn similar(query: &Shingles<'_>, text: &str) -> bool {
+    let words: Vec<_> = text.split(' ').collect();
+    let other = shingle_set(&words);
+    let required = (PERCENT * (query.len() + other.len())).div_ceil(100 + PERCENT);
+    query.intersection(&other).take(required).count() == required
 }
 
 #[derive(Debug)]
@@ -94,6 +105,7 @@ struct Entry {
     start: u64,
     physical_len: usize,
     logical_len: usize,
+    shingles: usize,
     previous: [u32; BANDS],
 }
 
@@ -156,9 +168,13 @@ impl Index {
         }
         candidates.sort_unstable();
         candidates.dedup();
-        if !candidates.is_empty() {
-            self.text.flush()?;
+        candidates.retain(|&id| compatible_sizes(sig.shingles, self.entries[id as usize].shingles));
+        if candidates.is_empty() {
+            return Ok(None);
         }
+        self.text.flush()?;
+        let words: Vec<_> = sig.text.split(' ').collect();
+        let query = shingle_set(&words);
         for id in candidates {
             let entry = &self.entries[id as usize];
             let mut frame = vec![0; entry.physical_len];
@@ -167,7 +183,7 @@ impl Index {
             if bytes.len() != entry.logical_len {
                 return Err("deduplication scratch frame has a different logical size".into());
             }
-            if similar(&sig.text, std::str::from_utf8(&bytes)?) {
+            if similar(&query, std::str::from_utf8(&bytes)?) {
                 return Ok(Some(("near", id)));
             }
         }
@@ -194,6 +210,7 @@ impl Index {
             start: self.offset,
             physical_len: frame.len(),
             logical_len: sig.text.len(),
+            shingles: sig.shingles,
             previous,
         });
         self.offset = next_offset;
