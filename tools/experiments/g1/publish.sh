@@ -90,6 +90,10 @@ if [ "$name" = r4 ]; then
   cmp "$g1/evaluation/allowed_signers" "$repo/contracts/evaluator/allowed_signers"
   /usr/local/libexec/noetaryn/noetaryn-evaluator verify --allowed-signers "$repo/contracts/evaluator/allowed_signers" "$g1/evaluation/log.jsonl" > /dev/null
   contract_sha=$(sha256sum "$repo/contracts/evaluation/r4.json" | cut -d' ' -f1)
+  eval_sha=$(python3 -I -c 'import json,sys; print(json.loads(json.loads(open(sys.argv[1]).readline())["statement"])["evaluator"]["binary_sha256"])' "$g1/evaluation/log.jsonl")
+  grep -Fq "| $eval_sha |" "$repo/contracts/evaluator/installs.md"
+  python3 "$repo/tools/evaluator/receipts.py" "$g1/evaluation/log.jsonl" --field "protocol.name=r4" \
+    --field "protocol.sha256=$contract_sha" --field "evaluator.binary_sha256=$eval_sha"
   python3 "$repo/tools/evaluator/receipts.py" "$g1/evaluation/log.jsonl" decision --field "protocol.sha256=$contract_sha" | cmp - "$g1/evaluation/decision.json"
 fi
 if [ -d "$g1/evaluation" ]; then

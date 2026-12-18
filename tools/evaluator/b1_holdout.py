@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 
-from receipts import select_receipt
+from receipts import select_receipt, validate_log
 
 ROOT = Path(__file__).resolve().parents[2]
 EVALUATOR = ROOT / "tools/evaluator/run.sh"
@@ -104,6 +104,7 @@ def main():
         atomic_write(path, data)
         if data:
             run([VERIFY, "verify", "--allowed-signers", signers, path])
+            validate_log(data, [("pool.name", args.name), ("pool.sha256", args.pool)])
         return data
 
     # The append-only evaluator log is authoritative, even after a command

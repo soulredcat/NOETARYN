@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from tools.evaluator.receipts import select_receipt
+from tools.evaluator.receipts import select_receipt, validate_log
 
 
 def envelope(kind, **body):
@@ -25,6 +25,17 @@ class ReceiptSelection(unittest.TestCase):
         receipt = envelope("seal")
         with self.assertRaises(ValueError):
             select_receipt(receipt + receipt, "seal")
+
+    def test_log_requires_one_subject_and_contiguous_sequence(self):
+        first = envelope("declare", sequence=1, evaluator={"binary_sha256": "installed"})
+        second = envelope("seal", sequence=2, evaluator={"binary_sha256": "installed"})
+        wrong = envelope("seal", sequence=2, evaluator={"binary_sha256": "different"})
+        fields = [("evaluator.binary_sha256", "installed")]
+        validate_log(first + second, fields)
+        with self.assertRaises(ValueError):
+            validate_log(first + wrong, fields)
+        with self.assertRaises(ValueError):
+            validate_log(second, fields)
 
     def test_latest_pool_check(self):
         first = envelope("training-pool", sequence=1, training_pool={"training_pool_sha256": "pool"})

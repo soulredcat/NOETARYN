@@ -12,6 +12,11 @@ verify=/usr/local/libexec/noetaryn/noetaryn-evaluator
 selector="$repo/tools/evaluator/receipts.py"
 contract="$repo/contracts/evaluation/r4.json"
 contract_sha=$(sha256sum "$contract" | cut -d' ' -f1)
+binary_sha=$(sha256sum "$verify" | cut -d' ' -f1)
+if ! grep -Fq "| $binary_sha |" "$repo/contracts/evaluator/installs.md"; then
+  echo 'r4-evaluate: the installed binary has no installation record' >&2
+  exit 1
+fi
 data=$priv/data/private
 out=$data/r4/evaluation
 umask 077
@@ -23,6 +28,8 @@ mv "$out/allowed_signers.tmp" "$out/allowed_signers"
 refresh_log() {
   if "$ev" log --protocol r4 > "$out/log.jsonl.tmp" 2> "$out/log.error"; then
     "$verify" verify --allowed-signers "$out/allowed_signers" "$out/log.jsonl.tmp" > "$out/verified.json.tmp"
+    python3 "$selector" "$out/log.jsonl.tmp" --field "protocol.name=r4" \
+      --field "protocol.sha256=$contract_sha" --field "evaluator.binary_sha256=$binary_sha"
     mv "$out/verified.json.tmp" "$out/verified.json"
   elif [ "${1:-}" = initial ] && [ "$(cat "$out/log.error")" = 'noetaryn-evaluator: protocol r4 is not declared' ]; then
     : > "$out/log.jsonl.tmp"
