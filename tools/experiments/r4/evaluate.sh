@@ -1,44 +1,90 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Runs the R4 evaluation (docs/experiments/R4.md) through the installed independent
-# evaluator: declare, exclude every training shard, seal, score all
-# thirteen candidates, decide. Restartable: steps already done are skipped. Signed
-# statements are written to PRIVATE_ROOT/data/private/r4/evaluation and the
-# whole log is checked against the evaluator's key at the end.
+# Runs R4 through the installed independent evaluator, preserving the fixed
+# declaration, exclusions, exam, candidate slots and decision. Resume from the
+# verified evaluator log even if an invocation lost its local output.
 #   tools/experiments/r4/evaluate.sh PRIVATE_ROOT
 set -eu
 priv=${1:?usage: tools/experiments/r4/evaluate.sh PRIVATE_ROOT}
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 ev="$repo/tools/evaluator/run.sh"
+verify=/usr/local/libexec/noetaryn/noetaryn-evaluator
+selector="$repo/tools/evaluator/receipts.py"
+contract="$repo/contracts/evaluation/r4.json"
+contract_sha=$(sha256sum "$contract" | cut -d' ' -f1)
 data=$priv/data/private
 out=$data/r4/evaluation
 umask 077
 mkdir -p "$out"
+"$ev" public-key > "$out/allowed_signers.tmp"
+cmp "$out/allowed_signers.tmp" "$repo/contracts/evaluator/allowed_signers"
+mv "$out/allowed_signers.tmp" "$out/allowed_signers"
 
-step() { # name command...: runs once, keeping its signed statement
-  name=$1
-  shift
-  [ -f "$out/$name.json" ] && return
-  echo "r4-evaluate: $name" >&2
-  "$@" > "$out/$name.json.tmp"
-  mv "$out/$name.json.tmp" "$out/$name.json"
+refresh_log() {
+  if "$ev" log --protocol r4 > "$out/log.jsonl.tmp" 2> "$out/log.error"; then
+    "$verify" verify --allowed-signers "$out/allowed_signers" "$out/log.jsonl.tmp" > "$out/verified.json.tmp"
+    mv "$out/verified.json.tmp" "$out/verified.json"
+  elif [ "${1:-}" = initial ] && [ "$(cat "$out/log.error")" = 'noetaryn-evaluator: protocol r4 is not declared' ]; then
+    : > "$out/log.jsonl.tmp"
+  else
+    cat "$out/log.error" >&2
+    exit 1
+  fi
+  mv "$out/log.jsonl.tmp" "$out/log.jsonl"
 }
 
-step declare sh -c "\"$ev\" declare --protocol r4 < \"$repo/contracts/evaluation/r4.json\""
-for s in g1b/train/train.ntks r2/train/train.ntks r3/train/train.ntks r4/train/train.ntks r4/train/control-train.ntks; do
-  step "exclude-$(echo "$s" | tr '/' '-')" sh -c "\"$ev\" exclude --protocol r4 < \"$data/$s\""
-done
-step seal "$ev" seal --protocol r4
+receipt() { # local filename, kind, optional field filters
+  name=$1
+  shift
+  if python3 "$selector" "$out/log.jsonl" "$@" --field "protocol.name=r4" --field "protocol.sha256=$contract_sha" > "$out/$name.json.tmp"; then
+    mv "$out/$name.json.tmp" "$out/$name.json"
+    return 0
+  else
+    status=$?
+    [ "$status" -eq 1 ] || exit "$status"
+    return 1
+  fi
+}
 
-score() { # role label run: scores a run once its training has finished
-  [ -f "$out/score-$1-$3.json" ] && return
+refresh_log initial
+if ! receipt declare declare; then
+  echo 'r4-evaluate: declare' >&2
+  "$ev" declare --protocol r4 < "$contract" > /dev/null
+  refresh_log
+  receipt declare declare
+fi
+for s in g1b/train/train.ntks r2/train/train.ntks r3/train/train.ntks r4/train/train.ntks r4/train/control-train.ntks; do
+  name=exclude-$(echo "$s" | tr '/' '-')
+  shard_sha=$(sha256sum "$data/$s" | cut -d' ' -f1)
+  if ! receipt "$name" exclude --field "exposure.shard_sha256=$shard_sha"; then
+    echo "r4-evaluate: $name" >&2
+    "$ev" exclude --protocol r4 < "$data/$s" > /dev/null
+    refresh_log
+    receipt "$name" exclude --field "exposure.shard_sha256=$shard_sha"
+  fi
+done
+if ! receipt seal seal; then
+  echo 'r4-evaluate: seal' >&2
+  "$ev" seal --protocol r4 > /dev/null
+  refresh_log
+  receipt seal seal
+fi
+
+score() { # role label run experiment
+  run=$data/$4/runs/$3
   # A run is final once training wrote its summary; an intermediate
-  # checkpoint would use up one of the role's fixed slots.
-  if ! ls "$data/$4/runs/$3"/summary-*.json > /dev/null 2>&1; then
+  # checkpoint would consume one of the role's fixed slots.
+  if ! ls "$run"/summary-*.json > /dev/null 2>&1; then
     echo "r4-evaluate: $4/$3 has not finished training; rerun when it has" >&2
     exit 2
   fi
-  step "score-$1-$3" sh -c "\"$ev\" score --protocol r4 --role $1 --label $2 < \"$data/$4/runs/$3/checkpoint.safetensors\""
+  candidate=$(sha256sum "$run/checkpoint.safetensors" | cut -d' ' -f1)
+  if ! receipt "score-$1-$3" score --field "role=$1" --field "label=$2" --field "candidate.sha256=$candidate"; then
+    echo "r4-evaluate: score $2" >&2
+    "$ev" score --protocol r4 --role "$1" --label "$2" < "$run/checkpoint.safetensors" > /dev/null
+    refresh_log
+    receipt "score-$1-$3" score --field "role=$1" --field "label=$2" --field "candidate.sha256=$candidate"
+  fi
 }
 
 for role in g1b r2 r3 r4; do
@@ -47,8 +93,10 @@ for role in g1b r2 r3 r4; do
   done
 done
 score r4_control r4-control1 control1 r4
-step decision "$ev" decide --protocol r4
-"$ev" log --protocol r4 > "$out/log.jsonl"
-"$ev" public-key > "$out/allowed_signers"
-/usr/local/libexec/noetaryn/noetaryn-evaluator verify --allowed-signers "$out/allowed_signers" "$out/log.jsonl" > "$out/verified.json"
+if ! receipt decision decision; then
+  echo 'r4-evaluate: decision' >&2
+  "$ev" decide --protocol r4 > /dev/null
+  refresh_log
+  receipt decision decision
+fi
 echo "r4-evaluate: decision and $(grep -c . "$out/log.jsonl") verified statements in $out" >&2

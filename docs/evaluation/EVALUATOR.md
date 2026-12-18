@@ -95,6 +95,14 @@ Natural-language evaluation needs documents no candidate was trained on (docs/ph
 3. `heldout-keys` prints those identities. `noetaryn-data split` builds the training pool from the rest, keeping each document's bytes and order, and records the identities' SHA-256 in its manifest.
 4. `check-pool` reads a training pool the same way. It must be derived from the held-out pool. A document that is held out, an exact copy of a held-out document, or a near duplicate under the ingestion policy (MinHash bands, confirmed by exact 5-word shingle sets at 80% Jaccard similarity) is a violation. The statement is signed either way and says whether the pool is clean.
 
+The operator can run the complete sequence after the unsplit pool is published and admitted, using the release `noetaryn-data` and `noetaryn-store` binaries:
+
+```sh
+python3 tools/evaluator/b1_holdout.py PRIVATE_ROOT UNSPLIT_SHA256
+```
+
+The script verifies the installed signing key and signed receipts, binds the split to the identities' digest, checks current catalog admission and resumes from the evaluator's signed log. The private output directory is `PRIVATE_ROOT/data/private/b1/holdout-b1/`. Fit the tokenizer only after the signed training-pool check reports clean exclusion.
+
 ## Conversation protocols (B1)
 
 A conversation protocol uses format `noetaryn.conversation-protocol`, version 1. Before any candidate is scored, it binds one named hold-out, the SHA-256 of a training pool already signed as excluded from that hold-out, its token manifest and tokenizer manifest, the tokenizer identity, the validation rate, the hash of the independently authored questions, a generation limit, fixed role slots and the same pre-registered verdict rules used for synthetic exams. Each role pins the model shape and completed training steps. A tuned role names its base role; its checkpoint must name a base checkpoint already scored under that role.
