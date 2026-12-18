@@ -3,6 +3,7 @@
 //! role before durable writes. The exclusion ledger never contains raw text.
 
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 use noetaryn_store::{Digest, Encoding, LocalCas, ObjectRef, ObjectStore};
 use noetaryn_text::{Document, Index};
@@ -89,7 +90,9 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
     };
     let mut budget = plan.max_decoded_bytes;
     let mut index = Index::new(&cas.root().join("staging"))?;
+    let started = Instant::now();
     for (origin, source) in plan.sources.iter().enumerate() {
+        eprintln!("ingest: source {} of {} ({:?})", origin + 1, plan.sources.len(), source.kind);
         let source_sha256 = source.file.sha256;
         let mut input = cas.open(&source_sha256)?;
         let mut included = Buffer::new(if source.kind == Kind::Wikipedia {
@@ -99,6 +102,10 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
         });
         let mut excluded = Buffer::new("exclusions");
         let mut push = |item: Item| {
+            if pool.audit.seen > 0 && pool.audit.seen.is_multiple_of(100_000) {
+                eprintln!("ingest: {} records processed, {} retained, scratch {} bytes, {:.1} seconds",
+                    pool.audit.seen, pool.audit.retained, index.scratch_bytes(), started.elapsed().as_secs_f64());
+            }
             pool.audit.seen += 1;
             if pool.audit.seen > plan.max_records {
                 return Err("record budget exceeded".into());

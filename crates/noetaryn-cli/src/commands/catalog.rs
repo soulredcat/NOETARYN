@@ -117,6 +117,12 @@ pub(crate) async fn catalog_cmd(cmd: CatalogCmd) -> Res<u8> {
                 .await?;
             print(&json!({ "provenance_id": id, "admitted": c.object_admitted(&object).await? }))?;
         }
+        CatalogCmd::Admitted { pg, digest } => {
+            let c = Catalog::open(&pg.spec()?).await?;
+            let admitted = c.manifest_admitted(&digest).await?;
+            print(&json!({"manifest": digest, "admitted": admitted}))?;
+            return Ok(if admitted { 0 } else { EXIT_INTEGRITY });
+        }
         CatalogCmd::Decide { pg, provenance, status, evidence, reviewer } => {
             let mut c = Catalog::open(&pg.spec()?).await?;
             let id = c.decide_rights(provenance, status, &evidence, &reviewer).await?;

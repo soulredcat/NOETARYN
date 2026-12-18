@@ -167,7 +167,7 @@ pub(super) struct TrainArgs {
     #[arg(long, conflicts_with = "tokens")]
     pub(super) data: Option<PathBuf>,
     /// Token manifest published by `noetaryn-data tokenize` (tokenizer v2),
-    /// read from the CAS at `--cas`.
+    /// read from the CAS at `--cas`; current rights are checked using NOETARYN_PG.
     #[arg(long, requires = "cas")]
     pub(super) tokens: Option<Digest>,
     #[arg(long)]

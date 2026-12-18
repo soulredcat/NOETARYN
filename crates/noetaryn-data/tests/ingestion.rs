@@ -193,7 +193,7 @@ async fn training_pool_tokenizer_and_token_shards() {
     db.migrate().await.unwrap();
     let v = fixture(dir.path());
     let staged = stage(&mut db, cas.clone(), &plan(&v)).await.unwrap();
-    approve(&mut db, &staged).await;
+    let raw_provenance = approve(&mut db, &staged).await;
     let unsplit: Digest = serde_json::from_value(ingest(&mut db, cas.clone(), plan(&v), 1).await.unwrap()["manifest"].clone()).unwrap();
     // The pool as the evaluator reads it; it holds out one document by identity.
     let mut stream = Vec::new();
@@ -243,6 +243,19 @@ async fn training_pool_tokenizer_and_token_shards() {
     }
     assert!(text.contains("The ocean is a body of water.") && text.contains("less dense than water"));
     assert!(!text.contains(held.body.texts()[0]), "the held-out document is not trained on");
+
+    assert!(db.manifest_admitted(&root).await.unwrap());
+    // Withdrawing a raw source blocks every derived dataset, even while its
+    // inherited leaf provenance records remain approved.
+    db.decide_rights(raw_provenance, RightsStatus::Withdrawn, "source withdrawn", "fixture").await.unwrap();
+    for d in [unsplit, train, tokenizer, root] {
+        assert!(!db.manifest_admitted(&d).await.unwrap());
+    }
+    assert!(split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.is_err());
+    assert!(fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.is_err());
+    assert!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.is_err());
+    db.decide_rights(raw_provenance, RightsStatus::Approved, "source reviewed again", "fixture").await.unwrap();
+    assert!(db.manifest_admitted(&root).await.unwrap());
 
     // Withdrawing the tokenizer's rights stops its use.
     let spec = ProvenanceRecord {

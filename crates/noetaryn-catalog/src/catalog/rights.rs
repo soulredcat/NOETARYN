@@ -143,6 +143,34 @@ impl Catalog {
         Ok(self.client.query_one("SELECT noetaryn.object_admitted($1)", &[&digest.to_hex()]).await?.get(0))
     }
 
+    /// Current admission of a published data, tokenizer or token manifest.
+    /// Every ancestor and segment is traversed, and every leaf must have
+    /// approved current rights. A withdrawal therefore blocks descendants
+    /// even when their own inherited provenance has not changed.
+    pub async fn manifest_admitted(&self, digest: &Digest) -> Result<bool, CatalogError> {
+        let row = self.client.query_one(
+            "WITH RECURSIVE lineage(sha) AS (
+               SELECT $1::text
+               UNION
+               SELECT link.sha FROM lineage l CROSS JOIN LATERAL (
+                 SELECT parent_sha256 AS sha FROM noetaryn.manifest_parent WHERE child_sha256 = l.sha
+                 UNION ALL
+                 SELECT object_sha256 AS sha FROM noetaryn.manifest_object
+                   WHERE manifest_sha256 = l.sha AND role = $2
+               ) link
+             )
+             SELECT NOT EXISTS (
+               SELECT 1 FROM lineage l LEFT JOIN noetaryn.manifest m ON m.sha256=l.sha
+               WHERE m.sha256 IS NULL OR m.kind NOT IN ('dataset', 'tokenizer', 'tokens')
+             ) AND NOT EXISTS (
+               SELECT 1 FROM lineage l JOIN noetaryn.manifest_object o ON o.manifest_sha256=l.sha
+               WHERE o.role <> $2 AND NOT noetaryn.object_admitted(o.object_sha256)
+             )",
+            &[&digest.to_hex(), &noetaryn_store::manifest::SEGMENT_ROLE],
+        ).await?;
+        Ok(row.get(0))
+    }
+
     pub async fn manifest(&self, digest: &Digest) -> Result<Option<CatalogManifest>, CatalogError> {
         let hex = digest.to_hex();
         let Some(row) = self

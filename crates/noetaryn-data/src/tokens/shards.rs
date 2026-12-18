@@ -23,16 +23,18 @@ use crate::source::Result;
 const TRANSFORM: &str = "noetaryn.b1.tokens/1";
 const MAX_TOKENIZER_PART: u64 = 1 << 20;
 
-fn load(cas: &LocalCas, tokenizer: &Digest) -> Result<(Bpe, Vec<ObjectRef>)> {
+fn load(cas: &LocalCas, tokenizer: &Digest, pool: &Digest) -> Result<Bpe> {
     let m = pool::manifest(cas, tokenizer)?;
     let part = |role: &str| m.object_references.iter().find(|r| r.role == role).ok_or(format!("tokenizer manifest without {role}"));
-    let parts = vec![part("spec")?.clone(), part("merges")?.clone()];
+    let parts = [part("spec")?, part("merges")?];
     let read = |r: &ObjectRef| cas.read_small(&r.sha256, MAX_TOKENIZER_PART);
-    let bpe = Bpe::load(&read(&parts[0])?, &read(&parts[1])?)?;
-    if m.kind != ManifestKind::Tokenizer || m.attributes.get("tokenizer") != Some(&bpe.digest().to_hex()) {
-        return Err(format!("{tokenizer} is not the manifest of this tokenizer v2").into());
+    let bpe = Bpe::load(&read(parts[0])?, &read(parts[1])?)?;
+    if m.kind != ManifestKind::Tokenizer || m.attributes.get("tokenizer") != Some(&bpe.digest().to_hex())
+        || m.parent_digests.as_slice() != [*pool]
+    {
+        return Err(format!("{tokenizer} is not a tokenizer fitted on training pool {pool}").into());
     }
-    Ok((bpe, parts))
+    Ok(bpe)
 }
 
 fn encode(cas: &LocalCas, bpe: &Bpe, identity: Digest, shard: &ObjectRef) -> Result<(ObjectRef, u64, u64)> {
@@ -65,13 +67,12 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
         return Err("jobs must fit the available CPU allocation".into());
     }
     let store = cas.clone();
-    let (bpe, parts, shards) = tokio::task::spawn_blocking(move || -> Result<_> {
-        let (bpe, parts) = load(&store, &tokenizer)?;
-        Ok((bpe, parts, pool::shards(&store, &pool, "train")?))
+    require_admitted(db, &[pool, tokenizer]).await?;
+    let (bpe, shards) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let bpe = load(&store, &tokenizer, &pool)?;
+        Ok((bpe, pool::shards(&store, &pool, "train")?))
     })
     .await??;
-    require_admitted(db, &parts).await?;
-    require_admitted(db, &shards).await?;
     let (store, identity) = (cas.clone(), bpe.digest());
     let encoded = tokio::task::spawn_blocking(move || -> Result<Vec<(ObjectRef, u64, u64)>> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
@@ -96,6 +97,7 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
     let root = cas.put_bytes(&tree.finish(&mut put)?.bytes)?.digest;
     let objects: Vec<Digest> = encoded.iter().map(|e| e.0.sha256).collect();
     derive(db, &cas, &objects, pool, TRANSFORM).await?;
+    require_admitted(db, &[pool, tokenizer]).await?;
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
         "manifest": root, "tokenizer": identity, "shards": encoded.len(), "documents": documents, "tokens": tokens,

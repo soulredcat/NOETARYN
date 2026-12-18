@@ -6,15 +6,15 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus};
-use noetaryn_store::{Digest, LocalCas, ObjectRef};
+use noetaryn_store::{Digest, LocalCas};
 
 use crate::source::Result;
 
-/// Fails unless every input object is still admitted.
-pub(super) async fn require_admitted(db: &Catalog, inputs: &[ObjectRef]) -> Result<()> {
-    for r in inputs {
-        if !db.object_admitted(&r.sha256).await? {
-            return Err(format!("input {} ({}) is not admitted", r.sha256, r.role).into());
+/// Fails unless the input manifests and all of their data ancestors are admitted.
+pub(super) async fn require_admitted(db: &Catalog, inputs: &[Digest]) -> Result<()> {
+    for d in inputs {
+        if !db.manifest_admitted(d).await? {
+            return Err(format!("manifest {d} or its lineage is not admitted").into());
         }
     }
     Ok(())
@@ -22,6 +22,7 @@ pub(super) async fn require_admitted(db: &Catalog, inputs: &[ObjectRef]) -> Resu
 
 /// Registers derived objects with rights inherited from the pool they come from.
 pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Digest], pool: Digest, transform: &str) -> Result<()> {
+    require_admitted(db, &[pool]).await?;
     for &object in objects {
         db.register_object(cas.clone(), object).await?;
         db.ensure_provenance(&ProvenanceRecord {
@@ -38,5 +39,6 @@ pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Dig
             return Err("derived object has a conflicting rights decision".into());
         }
     }
+    require_admitted(db, &[pool]).await?;
     Ok(())
 }

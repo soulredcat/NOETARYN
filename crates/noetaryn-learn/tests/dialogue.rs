@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
+
+use noetaryn_catalog::database::testcluster::TestCluster;
+use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
 
 use noetaryn_learn::compute::cuda::mixed::MixedEngine;
 use noetaryn_learn::corpus::tokens::TOKENS_FORMAT;
@@ -20,15 +24,29 @@ fn stored(cas: &LocalCas, role: &str, bytes: &[u8]) -> ObjectRef {
     ObjectRef { role: role.into(), sha256: receipt.digest, bytes: receipt.bytes }
 }
 
-fn token_manifest(cas: &LocalCas) -> (Digest, Digest, usize) {
+async fn approve(db: &mut Catalog, cas: &Arc<LocalCas>, object: Digest) -> i64 {
+    db.register_object(cas.clone(), object).await.unwrap();
+    db.record_provenance(&ProvenanceRecord { object, source_id: "generated fixture".into(),
+        acquired_at: std::time::UNIX_EPOCH, rights_status: RightsStatus::Approved,
+        rights_evidence: "generated test only".into(), transform_version: "fixture".into(), reviewer: None,
+    }).await.unwrap()
+}
+
+async fn token_manifest(db: &mut Catalog, cas: &Arc<LocalCas>) -> (Digest, Digest, usize, i64) {
     let mut counts = ChunkCounts::default();
     counts.add("Test conversation. A question and an answer with many words.");
     let bpe = fit(&counts, 288).unwrap();
     let attributes = BTreeMap::from([("tokenizer".into(), bpe.digest().to_hex())]);
-    let tokenizer = Manifest::new(ManifestKind::Tokenizer, vec![], vec![
+    let raw = stored(cas, "dialogues", b"generated source text");
+    let provenance = approve(db, cas, raw.sha256).await;
+    let pool = Manifest::new(ManifestKind::Dataset, vec![], vec![raw], BTreeMap::new()).unwrap().encode().unwrap();
+    db.publish(cas.clone(), &pool, Verification::Full, 2).await.unwrap();
+    let tokenizer = Manifest::new(ManifestKind::Tokenizer, vec![pool.digest], vec![
         stored(cas, "spec", &bpe.spec_bytes()), stored(cas, "merges", &bpe.merges_bytes()),
     ], attributes.clone()).unwrap().encode().unwrap();
-    let parent = cas.put_bytes(&tokenizer.bytes).unwrap().digest;
+    for r in &tokenizer.manifest.object_references { approve(db, cas, r.sha256).await; }
+    db.publish(cas.clone(), &tokenizer, Verification::Full, 2).await.unwrap();
+    let parent = tokenizer.digest;
     let mut enc = bpe.encoder();
     let mut shard = TokenShardWriter::new(Vec::new(), bpe.digest(), bpe.vocab_size()).unwrap();
     for i in 0..40 {
@@ -38,10 +56,12 @@ fn token_manifest(cas: &LocalCas) -> (Digest, Digest, usize) {
     }
     let mut attributes = attributes;
     attributes.insert("format".into(), TOKENS_FORMAT.into());
-    let tokens = Manifest::new(ManifestKind::Tokens, vec![parent], vec![
+    let tokens = Manifest::new(ManifestKind::Tokens, vec![pool.digest, parent], vec![
         stored(cas, "dialogues", &shard.finish().unwrap()),
     ], attributes).unwrap().encode().unwrap();
-    (cas.put_bytes(&tokens.bytes).unwrap().digest, bpe.digest(), bpe.vocab_size() as usize)
+    for r in &tokens.manifest.object_references { approve(db, cas, r.sha256).await; }
+    db.publish(cas.clone(), &tokens, Verification::Full, 2).await.unwrap();
+    (tokens.digest, bpe.digest(), bpe.vocab_size() as usize, provenance)
 }
 
 fn trained_fixture(tokens: Digest, identity: Digest, vocab: usize) -> (TrainConfig, Layout, TrainState) {
@@ -60,8 +80,8 @@ fn trained_fixture(tokens: Digest, identity: Digest, vocab: usize) -> (TrainConf
     (cfg, layout, state)
 }
 
-fn train(root: &Path, digest: Digest, out: &Path, extra: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_noetaryn-learn")).args(["train", "--tokens", &digest.to_hex(), "--cas"])
+fn train(pg: &str, root: &Path, digest: Digest, out: &Path, extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_noetaryn-learn")).env("NOETARYN_PG", pg).args(["train", "--tokens", &digest.to_hex(), "--cas"])
         .arg(root).args(["--out"]).arg(out)
         .args(["--steps", "4", "--batch", "2", "--micro-batch", "1", "--warmup", "1", "--log-every", "1", "--eval-every", "0", "--checkpoint-every", "1", "--valid-per-million", "500000"])
         .args(extra).output().unwrap()
@@ -75,12 +95,17 @@ fn checkpoint(out: &Path) -> PathBuf {
     out.join("checkpoint.safetensors")
 }
 
-#[test]
-fn dialogue_training_uses_the_base_and_resumes_bitwise() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("cas");
-    let cas = LocalCas::init(&root, CasOptions::default()).unwrap();
-    let (tokens, identity, vocab) = token_manifest(&cas);
+    let cas = Arc::new(LocalCas::init(&root, CasOptions::default()).unwrap());
+    let Some(cluster) = TestCluster::start() else { return };
+    let mut db = Catalog::connect(&cluster.spec("noetaryn")).await.unwrap();
+    db.migrate().await.unwrap();
+    let pg = cluster.conninfo("noetaryn");
+    let (tokens, identity, vocab, provenance) = token_manifest(&mut db, &cas).await;
+    assert!(db.manifest_admitted(&tokens).await.unwrap());
     let (cfg, layout, state) = trained_fixture(tokens, identity, vocab);
     let Ok(engine) = MixedEngine::build(&layout, (2, Some(1)), &state, 0) else {
         eprintln!("SKIPPED: no usable CUDA device");
@@ -92,8 +117,8 @@ fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     let full = dir.path().join("full");
     let resumed = dir.path().join("resumed");
     let base_path = base.to_str().unwrap();
-    success(train(&root, tokens, &full, &["--assistant-only", "--init-from", base_path]));
-    success(train(&root, tokens, &resumed, &["--assistant-only", "--init-from", base_path, "--stop-at", "2"]));
+    success(train(&pg, &root, tokens, &full, &["--assistant-only", "--init-from", base_path]));
+    success(train(&pg, &root, tokens, &resumed, &["--assistant-only", "--init-from", base_path, "--stop-at", "2"]));
     let part = load_checkpoint(&fs::read(checkpoint(&resumed)).unwrap()).unwrap();
     assert_eq!(part.state.step, 2);
     assert_eq!(part.config.model, cfg.model);
@@ -102,8 +127,13 @@ fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     assert_eq!(part.config.corpus.unwrap().valid_per_million, 500_000);
     assert!(part.state.params != state.params, "fine-tuning did not update base parameters");
     assert!(part.state.m.iter().all(|v| v.abs() < 0.5), "base optimizer moments were reset");
-    assert!(!train(&root, Digest::of(b"another manifest"), &resumed, &["--resume"]).status.success());
-    success(train(&root, tokens, &resumed, &["--resume"]));
+    assert!(!train(&pg, &root, Digest::of(b"another manifest"), &resumed, &["--resume"]).status.success());
+    success(train(&pg, &root, tokens, &resumed, &["--resume"]));
     assert!(fs::read(checkpoint(&full)).unwrap() == fs::read(checkpoint(&resumed)).unwrap(), "resumed dialogue checkpoint differs");
     assert_eq!(Digest::of(&fs::read(&base).unwrap()).to_hex(), base_digest);
+    db.decide_rights(provenance, RightsStatus::Withdrawn, "fixture withdrawal", "fixture").await.unwrap();
+    let denied = train(&pg, &root, tokens, &resumed, &["--resume"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("not currently admitted"));
+    assert!(fs::read(checkpoint(&full)).unwrap() == fs::read(checkpoint(&resumed)).unwrap());
 }

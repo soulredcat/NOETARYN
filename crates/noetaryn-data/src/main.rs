@@ -125,7 +125,7 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
         CatalogAction::Split { common, .. } | CatalogAction::FitTokenizer { common, .. } | CatalogAction::Tokenize { common, .. } => common,
     };
     let (jobs, cas) = (common.jobs, Arc::new(LocalCas::open(&common.cas, Default::default())?));
-    let spec = ConnectionSpec::parse(&std::env::var("NOETARYN_PG")?)?;
+    let spec = ConnectionSpec::from_env()?;
     let mut db = Catalog::open(&spec).await?;
     Ok(match action {
         CatalogAction::Stage(p) => stage(&mut db, cas, &read_plan(p.plan)?).await?,

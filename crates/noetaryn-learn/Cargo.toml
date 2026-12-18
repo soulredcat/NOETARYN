@@ -14,12 +14,17 @@ path = "src/main.rs"
 [dependencies]
 noetaryn-store.workspace = true
 noetaryn-tokenizer.workspace = true
+noetaryn-catalog.workspace = true
+tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
 # CUDA training backend (src/gpu.rs); libraries are loaded at run time.
 cudarc.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+noetaryn-catalog = { workspace = true, features = ["test-cluster"] }
 
 [lints]
 workspace = true

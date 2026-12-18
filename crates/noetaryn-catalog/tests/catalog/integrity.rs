@@ -104,3 +104,40 @@ async fn verify_and_backup_detect_missing_cataloged_representation() {
     assert!(!report.is_clean());
     assert!(backup::backup(&mut c, env.store(), &env.dir.path().join("incomplete"), JOBS).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn current_admission_follows_data_ancestors_and_segment_leaves() {
+    let env = env_or_skip!();
+    let mut c = env.catalog().await;
+    let refs = env.objects("raw", 5);
+    let mut decisions = Vec::new();
+    for r in &refs {
+        c.register_object(env.store(), r.sha256).await.unwrap();
+        decisions.push(c.record_provenance(&provenance(r.sha256, RightsStatus::Approved)).await.unwrap());
+    }
+    let mut builder = SegmentedBuilder::new(ManifestKind::Dataset, vec![], BTreeMap::new()).unwrap().with_max_entries(2);
+    let mut sink = |m: EncodedManifest| -> Result<(), ManifestError> {
+        env.cas.put_bytes(&m.bytes).unwrap();
+        Ok(())
+    };
+    for r in refs { builder.push(r, &mut sink).unwrap(); }
+    let encoded = builder.finish(&mut sink).unwrap();
+    let root = env.cas.put_bytes(&encoded.bytes).unwrap().digest;
+    c.publish_tree(env.store(), root, Verification::Full, JOBS).await.unwrap();
+    let tokenizer = env.objects("tokenizer", 2);
+    for r in &tokenizer {
+        c.register_object(env.store(), r.sha256).await.unwrap();
+        c.record_provenance(&provenance(r.sha256, RightsStatus::Approved)).await.unwrap();
+    }
+    let tokenizer = manifest(ManifestKind::Tokenizer, vec![root], tokenizer);
+    c.publish(env.store(), &tokenizer, Verification::Full, JOBS).await.unwrap();
+    let tokens = env.objects("tokens", 1);
+    c.register_object(env.store(), tokens[0].sha256).await.unwrap();
+    c.record_provenance(&provenance(tokens[0].sha256, RightsStatus::Approved)).await.unwrap();
+    let tokens = manifest(ManifestKind::Tokens, vec![root, tokenizer.digest], tokens);
+    c.publish(env.store(), &tokens, Verification::Full, JOBS).await.unwrap();
+    for digest in [root, tokenizer.digest, tokens.digest] { assert!(c.manifest_admitted(&digest).await.unwrap()); }
+    assert!(!c.manifest_admitted(&Digest::of(b"unknown manifest")).await.unwrap());
+    c.decide_rights(decisions[2], RightsStatus::Withdrawn, "fixture withdrawal", "fixture").await.unwrap();
+    for digest in [root, tokenizer.digest, tokens.digest] { assert!(!c.manifest_admitted(&digest).await.unwrap()); }
+}

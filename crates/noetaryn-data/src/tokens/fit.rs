@@ -56,7 +56,7 @@ pub async fn fit_tokenizer(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o
     }
     let store = cas.clone();
     let shards = tokio::task::spawn_blocking(move || pool::shards(&store, &pool, "train")).await??;
-    require_admitted(db, &shards).await?;
+    require_admitted(db, &[pool]).await?;
     let store = cas.clone();
     let (bpe, counts, documents) = tokio::task::spawn_blocking(move || -> Result<_> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;

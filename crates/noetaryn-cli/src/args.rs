@@ -188,6 +188,12 @@ pub(super) enum CatalogCmd {
         #[arg(long)]
         unless_recorded: bool,
     },
+    /// Check current rights of a published corpus manifest and its lineage.
+    Admitted {
+        #[command(flatten)]
+        pg: PgArg,
+        digest: Digest,
+    },
     /// Append a rights decision for a provenance record.
     Decide {
         #[command(flatten)]

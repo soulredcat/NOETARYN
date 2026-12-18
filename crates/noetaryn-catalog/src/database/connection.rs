@@ -29,6 +29,12 @@ fn loopback_name(name: &str) -> bool {
 }
 
 impl ConnectionSpec {
+    /// Connection supplied to a data or training job through the environment.
+    pub fn from_env() -> Result<Self, CatalogError> {
+        let value = std::env::var("NOETARYN_PG").map_err(|_| CatalogError::Config("set NOETARYN_PG for the local catalog".into()))?;
+        Self::parse(&value)
+    }
+
     /// Parses a libpq-style `key=value` string or a `postgres://` URL.
     pub fn parse(conninfo: &str) -> Result<Self, CatalogError> {
         let config: Config = conninfo.parse().map_err(|e: tokio_postgres::Error| CatalogError::Config(e.to_string()))?;

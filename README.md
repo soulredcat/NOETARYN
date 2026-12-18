@@ -41,7 +41,7 @@ python3 -m unittest discover -s tests -v
 cargo build --offline --release -p noetaryn-cli
 ```
 
-The catalog connection is read from `--pg`, `$NOETARYN_PG`, or `NOETARYN_PG` in a `.env` file in the working directory. Keep that file outside this repository (or git-ignored, mode 0600); a pre-commit check refuses secret files.
+The catalog connection is read from `--pg`, `$NOETARYN_PG`, or `NOETARYN_PG` in a `.env` file in the working directory. Keep that file outside this repository (or git-ignored, mode 0600); a pre-commit check refuses secret files. Corpus ingestion and `noetaryn-learn train --tokens` use the `NOETARYN_PG` environment variable and check current catalog admission before processing training inputs.
 
 ## License
 The software and documentation in this repository are licensed under the [Apache License 2.0](LICENSE) (SPDX: `Apache-2.0`); see also [NOTICE](NOTICE). This covers:

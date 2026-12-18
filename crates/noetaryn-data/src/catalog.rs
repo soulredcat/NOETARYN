@@ -110,7 +110,10 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jobs: usiz
     })
     .await??;
     require_review(db, &plan).await?;
-    for (origin, shard) in &pool.shards {
+    for (index, (origin, shard)) in pool.shards.iter().enumerate() {
+        if index.is_multiple_of(100) {
+            eprintln!("ingest: cataloging shard {} of {}", index + 1, pool.shards.len());
+        }
         let raw = parents[*origin];
         db.register_object(cas.clone(), shard.sha256).await?;
         db.ensure_provenance(&ProvenanceRecord {

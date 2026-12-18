@@ -47,4 +47,4 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 
 Not yet implemented: columnar (Parquet) object lists, multi-host backends and cross-host replication, TLS for remote catalogs, tombstones for legal deletion. Token-shard and Safetensors writers were implemented in G1. Each will extend this contract without changing object or manifest identities.
 
-Operator CLI: `noetaryn-store` (`cas`, `manifest`, `catalog`, `bench`). `cas put --zstd` requests compressed storage. It reads the catalog connection from `--pg`, then `$NOETARYN_PG`, then `NOETARYN_PG` in `./.env`. Exit status 3 means an integrity problem was found.
+Operator CLI: `noetaryn-store` (`cas`, `manifest`, `catalog`, `bench`). `cas put --zstd` requests compressed storage. `catalog admitted DIGEST` checks the current rights of a published data manifest and every data-manifest ancestor and segment leaf. It reads the catalog connection from `--pg`, then `$NOETARYN_PG`, then `NOETARYN_PG` in `./.env`. Exit status 3 means an integrity problem was found.
