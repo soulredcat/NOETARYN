@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! cuBLASLt descriptors, matrix layouts and the algorithm chosen for one
+//! cuBLASLt descriptors, matrix layouts and the candidate algorithms of one
 //! product.
 //!
 //! A row-major matrix is the column-major view of its transpose, so the
@@ -17,6 +17,9 @@ use cudarc::cublaslt::{result as lt, sys};
 use super::lt::ALIGN;
 use super::*;
 
+/// The most candidate algorithms asked of cuBLASLt's heuristic.
+const CANDIDATES: usize = 16;
+
 pub(super) struct Plan {
     pub(super) desc: sys::cublasLtMatmulDesc_t,
     /// cuBLASLt's first operand: the row-major B.
@@ -24,7 +27,11 @@ pub(super) struct Plan {
     /// cuBLASLt's second operand: the row-major A.
     pub(super) lt_b: sys::cublasLtMatrixLayout_t,
     pub(super) d: sys::cublasLtMatrixLayout_t,
+    /// The algorithm issued: the heuristic's first choice unless measured.
     pub(super) algo: sys::cublasLtMatmulAlgo_t,
+    /// Every algorithm that can run the product within the workspace, in the
+    /// heuristic's order.
+    pub(super) candidates: Vec<sys::cublasLtMatmulAlgo_t>,
 }
 
 /// Sets one descriptor attribute from a host value.
@@ -44,10 +51,8 @@ impl Plan {
         let op = |t: bool| if t { cublasOperation_t::CUBLAS_OP_T } else { cublasOperation_t::CUBLAS_OP_N };
         let (m, n, k) = (g.m as u64, g.n as u64, g.k as u64);
         let desc = lt::create_matmul_desc(sys::cublasComputeType_t::CUBLAS_COMPUTE_32F, CUDA_R_32F).map_err(err)?;
-        // SAFETY: cublasLtMatmulAlgo_t is plain data, filled by the heuristic
-        // below before it is used.
-        let algo = unsafe { std::mem::zeroed() };
-        let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo };
+        let algo = sys::cublasLtMatmulAlgo_t { data: [0; 8] };
+        let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo, candidates: Vec::new() };
         let (lda, ldb) = (g.lda as i64, g.ldb as i64);
         let elem = |e: Elem| match e {
             Elem::Bf16 => CUDA_R_16BF,
@@ -84,18 +89,25 @@ impl Plan {
         let (bytes, align) = (workspace as u64, ALIGN as u32);
         // Operands may start at any 16-byte boundary (cuBLASLt otherwise assumes 256).
         let aligned = [P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_A_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_B_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_C_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_D_BYTES];
+        // SAFETY: an all-zero heuristic result is plain data, overwritten by the query.
+        let mut results = vec![unsafe { std::mem::zeroed::<sys::cublasLtMatmulHeuristicResult_t>() }; CANDIDATES];
+        let mut count = 0;
         // SAFETY: `pref` is live; the workspace attribute is a uint64_t and the
-        // alignments are uint32_t. The layouts and descriptor are live; `pref`
-        // is destroyed once, after the query.
+        // alignments are uint32_t. The layouts and descriptor are live and
+        // `results` holds CANDIDATES entries; `pref` is destroyed once, after
+        // the query.
         let found = unsafe {
             lt::set_matmul_pref_attribute(pref, P::CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, (&raw const bytes).cast(), size_of::<u64>())
                 .and_then(|()| aligned.iter().try_for_each(|&a| lt::set_matmul_pref_attribute(pref, a, (&raw const align).cast(), size_of::<u32>())))
+                .and_then(|()| sys::cublasLtMatmulAlgoGetHeuristic(handle, desc, plan.lt_a, plan.lt_b, plan.d, plan.d, pref, CANDIDATES as i32, results.as_mut_ptr(), &mut count).result())
                 .map_err(err)
-                .and_then(|()| lt::get_matmul_algo_heuristic(handle, desc, plan.lt_a, plan.lt_b, plan.d, plan.d, pref).map_err(|e| GpuError(format!("no cuBLASLt algorithm for {g:?}: {e:?}"))))
         };
         // SAFETY: created above and not used again.
         unsafe { lt::destroy_matmul_pref(pref) }.map_err(err)?;
-        plan.algo = found?.algo;
+        found?;
+        let usable = |r: &&sys::cublasLtMatmulHeuristicResult_t| r.state == sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS && r.workspaceSize <= workspace;
+        plan.candidates = results.iter().take(count.max(0) as usize).filter(usable).map(|r| r.algo).collect();
+        plan.algo = *plan.candidates.first().ok_or_else(|| GpuError(format!("no cuBLASLt algorithm for {g:?}")))?;
         Ok(plan)
     }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! cuBLASLt products against FP64 host products of the same BF16 inputs.
 
+use std::fs;
 use std::sync::Arc;
 
 use cudarc::driver::{CudaContext, CudaSlice, CudaStream, DevicePtr};
@@ -220,4 +221,45 @@ fn fp32_operands_multiply_at_full_precision_with_fused_bias_and_gelu() {
         let e = max_rel(&got, &want);
         assert!(e < 2e-6, "{epilogue:?}: error {e}");
     }
+}
+
+/// A measured handle keeps what an accumulating product adds to, records
+/// its choice once, and every handle that reads the table (in this process,
+/// or from the file afresh) issues the same algorithm.
+#[test]
+fn measured_algorithms_keep_the_summand_and_are_reused_bitwise() {
+    let _device = device_lock();
+    let Some(dev) = device() else { return };
+    let dir = std::env::temp_dir().join(format!("noetaryn-lt-{}", std::process::id()));
+    let copy = dir.join("copy");
+    let mut rng = Rng::stream(7, "lt-measured");
+    let g = Gemm { accumulate: true, epilogue: Epilogue::Bias, ..Gemm::new(384, 256, 512, false, false) };
+    let (a, ah) = dev.bf16(&random(&mut rng, g.m * g.k));
+    let (b, bh) = dev.bf16(&random(&mut rng, g.k * g.n));
+    let bias_h = random(&mut rng, g.n);
+    let bias = dev.stream.clone_htod(&bias_h).unwrap();
+    let d0 = random(&mut rng, g.m * g.n);
+    let run = |lt: &Lt| {
+        let d = dev.stream.clone_htod(&d0).unwrap();
+        let ops = Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: dev.ptr(&bias), ..Operands::default() };
+        // SAFETY: a, b, d and bias hold the operands at the shapes of `g`.
+        unsafe { lt.run(g, ops) }.unwrap();
+        dev.f32s(&d)
+    };
+    let first = run(&Lt::measured(dev.stream.clone(), Some(&dir)).unwrap());
+    let want: Vec<f64> = product(&g, &ah, &bh).iter().enumerate().map(|(e, p)| p + f64::from(bias_h[e % g.n]) + f64::from(d0[e])).collect();
+    let rel = max_rel(&first, &want);
+    assert!(rel < 1e-5, "measured accumulation off by {rel:e}");
+    let tables: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect();
+    assert_eq!(tables.len(), 1, "one table per device and library version");
+    let text = fs::read_to_string(&tables[0]).unwrap();
+    assert_eq!(text.lines().filter(|l| !l.starts_with('#')).count(), 1, "{text}");
+    let copied = copy.join(tables[0].file_name().unwrap());
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(&tables[0], &copied).unwrap();
+    for lt in [Lt::measured(dev.stream.clone(), Some(&dir)).unwrap(), Lt::measured(dev.stream.clone(), Some(&copy)).unwrap()] {
+        assert!(run(&lt) == first, "a recorded algorithm is reused bitwise");
+    }
+    assert_eq!(fs::read_to_string(&copied).unwrap(), text, "a recorded product is not measured again");
+    fs::remove_dir_all(&dir).unwrap();
 }

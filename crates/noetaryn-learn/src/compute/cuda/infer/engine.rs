@@ -127,7 +127,7 @@ impl InferEngine {
     pub(super) fn build(ctx: Arc<CudaContext>, stream: Arc<CudaStream>, layout: &Layout, (params, owned): (u64, Option<Buf<f32>>), seqs: usize) -> Result<Self, GpuError> {
         let c = layout.config;
         let hd = c.head_dim();
-        if c.d_model % 4 != 0 || c.d_ff % 4 != 0 || hd > 128 {
+        if !c.d_model.is_multiple_of(4) || !c.d_ff.is_multiple_of(4) || hd > 128 {
             return Err(GpuError(format!("GPU evaluation needs d_model and d_ff divisible by 4 and a head dimension of at most 128, got {c:?}")));
         }
         let kernels = compile(&ctx, &SOURCES, &[format!("-DHD={hd}")])?;

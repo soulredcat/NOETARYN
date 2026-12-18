@@ -81,7 +81,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/cuda/attention/` | NOETARYN's own causal attention kernels: tiled exact attention with online softmax on tensor cores, deterministic backward |
 | `crates/noetaryn-learn/src/compute/cuda/infer/` | FP32 evaluation on the device: batched document scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer |
 | `crates/noetaryn-learn/src/compute/cuda/mixed/` | The mixed-precision training step: FP32 master weights, BF16 tensor-core products, fused row kernels, micro-batches |
-| `crates/noetaryn-learn/src/compute/cuda/blas/` | Tensor-core matrix products through cuBLASLt: BF16 operands, FP32 accumulation, fused epilogues, plan cache |
+| `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
 | `crates/noetaryn-learn/src/training/` | Training state, the deterministic loop and resumable checkpoints |
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |

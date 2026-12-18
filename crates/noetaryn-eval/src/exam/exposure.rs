@@ -127,14 +127,7 @@ impl Exposure {
         let mut at = 32;
         let mut lists = Vec::new();
         for c in counts {
-            let list: Vec<u128> = b[at..at + 16 * c]
-                .chunks_exact(16)
-                .map(|ch| {
-                    let mut a = [0u8; 16];
-                    a.copy_from_slice(ch);
-                    u128::from_le_bytes(a)
-                })
-                .collect();
+            let list: Vec<u128> = b[at..at + 16 * c].as_chunks::<16>().0.iter().map(|&ch| u128::from_le_bytes(ch)).collect();
             if list.windows(2).any(|w| w[0] >= w[1]) {
                 return Err(bad());
             }

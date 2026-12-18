@@ -57,7 +57,7 @@ pub fn train(
         last_loss = loss;
         window_tokens += tokens_per_step;
         let step = state.step;
-        if step % cfg.log_every.max(1) == 0 || step == target {
+        if step.is_multiple_of(cfg.log_every.max(1)) || step == target {
             let secs = window_started.elapsed().as_secs_f64();
             on_event(&Event::Step(StepRecord {
                 step,
@@ -69,14 +69,14 @@ pub fn train(
             window_started = Instant::now();
             window_tokens = 0;
         }
-        if (cfg.eval_every > 0 && step % cfg.eval_every == 0) || step == target {
+        if (cfg.eval_every > 0 && step.is_multiple_of(cfg.eval_every)) || step == target {
             stepper.sync(state)?;
             let metrics = stepper.language(layout, state, valid_docs, threads)?;
             on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
             final_valid = Some(metrics);
         }
         if let Some(path) = checkpoint_path {
-            if (cfg.checkpoint_every > 0 && step % cfg.checkpoint_every == 0) || step == target {
+            if (cfg.checkpoint_every > 0 && step.is_multiple_of(cfg.checkpoint_every)) || step == target {
                 stepper.sync(state)?;
                 let digest = save_checkpoint(path, cfg, layout, state)?;
                 on_event(&Event::Checkpoint { step, sha256: digest })?;

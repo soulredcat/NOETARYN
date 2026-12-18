@@ -53,6 +53,11 @@ No experiment runs until this engine is built, validated against the oracle and 
    - Every dense product runs through cuBLASLt with BF16 operands and FP32 accumulation, with explicit leading dimensions, an optional separate summand, and operands aligned to 16 bytes.
    - Bias, GELU with its stored pre-activation, the GELU derivative, residual accumulation into FP32 and the FP32 bias gradient of weight products are fused into the product's epilogue.
    - Each distinct product is planned once.
+   - **Measured algorithms.** cuBLASLt's heuristic often ranks a slower algorithm first.
+     - The training engine times every candidate algorithm of a product on its first use and keeps the fastest. An accumulating result is kept and restored around the measurement.
+     - The choice goes into an algorithm table per device and library version, a local file that every later process reads. Runs therefore stay bitwise reproducible, and resume bitwise, across processes. Processes that measure at once agree through a file lock: the first recorded choice wins.
+     - Evaluation keeps the heuristic's first choice, which depends only on the device and the library version.
+     - Measured privately: the training step is about a sixth shorter on both the R1 and B1 models.
    - Tests compare every epilogue with FP64 host products and check bitwise repeatability.
 2. **Attention: built** (`compute/cuda/attention/`). NOETARYN's own kernels, compiled with NVRTC for the model's head dimension (a multiple of 16 up to 128).
    - Exact causal attention computed tile by tile in shared memory and registers, with an online softmax on BF16 tensor cores. The T×T score matrix is never stored.
@@ -94,6 +99,6 @@ No experiment runs until this engine is built, validated against the oracle and 
    - **Training validation** runs on the device from the master weights in place, in a fixed share of device memory.
    - **The independent evaluator.** A protocol may declare `scoring: cuda`. Protocols declared before this, such as R1, score on the CPU as registered.
    - **Measured privately:** on the R1 model, scoring is about 50 times faster and greedy decoding several hundred times faster than the CPU scorer.
-6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.
+6. **Measure, then replace.** Throughput against the device's peak, recorded privately. The first measurement found the products' algorithms ranked poorly, which led to the measured algorithms of step 1. The FP32 engine is then deleted, and registered experiments are reproduced with the binaries of their recorded revisions.
 
 Multiple GPUs come after this: data-parallel and then tensor-parallel training with a deterministic collective order, when more than one device is available.

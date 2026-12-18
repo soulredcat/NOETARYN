@@ -180,7 +180,7 @@ impl<'a> Safetensors<'a> {
             None => return invalid(format!("tensor {name} not found")),
         }
         let raw = self.bytes(name).unwrap_or_default();
-        Ok(raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        Ok(raw.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect())
     }
 }
 

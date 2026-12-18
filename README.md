@@ -30,7 +30,7 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |
 | `PROGRESS.md`, `EXPERIMENTS.md`, `DECISIONS.md`, `ISSUES.md` | Evidence log, experiments, architecture decisions and open issues |
 
-Requirements: Rust 1.85+, PostgreSQL 18 client and server tools (`pg_config --bindir` or `NOETARYN_PG_BINDIR`), Python 3.11+. No containers.
+Requirements: Rust 1.89+, PostgreSQL 18 client and server tools (`pg_config --bindir` or `NOETARYN_PG_BINDIR`), Python 3.11+. No containers.
 
 ```bash
 cargo test --offline --workspace                 # integration tests start private native PostgreSQL clusters

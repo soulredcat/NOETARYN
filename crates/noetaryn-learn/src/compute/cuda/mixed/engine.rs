@@ -39,7 +39,7 @@ fn micro_batch(layout: &Layout, batch: usize, vp: usize, total: usize) -> usize 
     let fixed = 22 * layout.total + 2 * (vp - c.vocab) * c.d_model + LOGIT_BYTES + (64 << 20);
     let budget = (total as f64 * MEMORY_SHARE) as usize;
     let fits = |m: usize| fixed + m * bytes_per_sequence(layout) <= budget;
-    (1..=batch).rev().find(|&m| batch % m == 0 && fits(m)).unwrap_or(1)
+    (1..=batch).rev().find(|&m| batch.is_multiple_of(m) && fits(m)).unwrap_or(1)
 }
 
 /// Weights, optimizer state and activations of the mixed-precision step for
@@ -88,7 +88,7 @@ impl MixedEngine {
         if batch == 0 || state.params.len() != layout.total || layout.tok() != 0 {
             return Err(GpuError("batch must be positive and the state must match the layout".into()));
         }
-        if c.d_ff % 8 != 0 {
+        if !c.d_ff.is_multiple_of(8) {
             return Err(GpuError(format!("the mixed-precision engine needs d_ff divisible by 8, got {}", c.d_ff)));
         }
         let ctx = CudaContext::new(ordinal).map_err(err)?;
@@ -98,7 +98,9 @@ impl MixedEngine {
         let stream = ctx.new_stream().map_err(err)?;
         let attention = Attention::new(stream.clone(), c.head_dim())?;
         let kernels = compile(&ctx, &SOURCES, &[])?;
-        let lt = Lt::new(stream.clone())?;
+        // Measured algorithms, kept in the algorithm table: the step runs the
+        // fastest products and stays reproducible across processes.
+        let lt = Lt::measured(stream.clone(), table_dir().as_deref())?;
         let vp = c.vocab.next_multiple_of(VOCAB_ALIGN);
         let micro = match micro {
             Some(m) if m > 0 && batch % m == 0 => m,

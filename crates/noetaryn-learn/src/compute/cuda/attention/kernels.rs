@@ -71,7 +71,7 @@ impl Attention {
     /// Compiles the kernels for `head_dim` (a multiple of 16, at most 128)
     /// on the device of `stream`; they need BF16 tensor cores (compute capability 8.0 or newer).
     pub fn new(stream: Arc<CudaStream>, head_dim: usize) -> Result<Self, GpuError> {
-        if head_dim == 0 || head_dim % 16 != 0 || head_dim > 128 {
+        if head_dim == 0 || !head_dim.is_multiple_of(16) || head_dim > 128 {
             return Err(GpuError(format!("attention head dimension {head_dim} is not a multiple of 16 in 16..=128")));
         }
         let ctx = stream.context().clone();

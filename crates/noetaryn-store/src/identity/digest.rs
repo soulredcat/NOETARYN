@@ -46,8 +46,8 @@ impl Digest {
             return Err(DigestParseError::Length(raw.len()));
         }
         let mut out = [0u8; 32];
-        for (i, pair) in raw.chunks_exact(2).enumerate() {
-            out[i] = (nibble(pair[0])? << 4) | nibble(pair[1])?;
+        for (i, &[high, low]) in raw.as_chunks::<2>().0.iter().enumerate() {
+            out[i] = (nibble(high)? << 4) | nibble(low)?;
         }
         Ok(Self(out))
     }

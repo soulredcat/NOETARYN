@@ -25,9 +25,8 @@ pub fn fmadd(a: f32, b: f32, c: f32) -> f32 {
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     debug_assert_eq!(a.len(), b.len());
     let mut acc = [0f32; LANES];
-    let (ca, cb) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
-    let (ra, rb) = (ca.remainder(), cb.remainder());
-    for (x, y) in ca.zip(cb) {
+    let ((ca, ra), (cb, rb)) = (a.as_chunks::<LANES>(), b.as_chunks::<LANES>());
+    for (x, y) in ca.iter().zip(cb) {
         for ((a, &xv), &yv) in acc.iter_mut().zip(x).zip(y) {
             *a = fmadd(xv, yv, *a);
         }

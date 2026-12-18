@@ -21,7 +21,7 @@ impl ModelConfig {
         if [c.vocab, c.ctx, c.d_model, c.n_layer, c.n_head, c.d_ff].contains(&0) {
             return Err("model dimensions must be positive".into());
         }
-        if c.d_model % c.n_head != 0 {
+        if !c.d_model.is_multiple_of(c.n_head) {
             return Err(format!("d_model {} is not divisible by n_head {}", c.d_model, c.n_head));
         }
         Ok(())
