@@ -32,6 +32,7 @@ pub const DEFAULT_SYNTH: SynthConfig = SynthConfig {
     add_answer_lsd_first: false,
     chain_answer_trace: false,
     chain_answer_queries: false,
+    chain_extra_queries: 0,
 };
 
 /// Pre-registered model shape (docs/experiments/G1.md).

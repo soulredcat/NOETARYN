@@ -212,6 +212,7 @@ mod tests {
             add_answer_lsd_first: false,
             chain_answer_trace: false,
             chain_answer_queries: false,
+            chain_extra_queries: 0,
         };
         let corpus = Corpus::generate(&config, &SplitSeeds { train: 1, valid: 2, test: 3 });
         let dir = tempfile::tempdir().unwrap();

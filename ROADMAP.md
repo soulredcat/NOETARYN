@@ -11,7 +11,7 @@ The charter is GOAL.md (ADR-023). The long-term research objective is artificial
 | B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication | Not started |
 | B3 | Memory research: working, semantic, episodic and associative memory, with retention and retrieval tests | Not started |
 | B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline | Not started |
-| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning | Synthetic reasoning experiments only (G1, G1b, R1, R2) |
+| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning | Synthetic reasoning experiments only (G1, G1b, R1, R2, R3) |
 | B6 | Integrated evaluation of one candidate across independently authored tasks | Not started |
 | B7 | Research-assistant qualification under independent human review | Not started |
 

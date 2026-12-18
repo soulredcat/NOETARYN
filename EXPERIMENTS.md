@@ -339,3 +339,4 @@ Implications for the next experiment (ISSUES.md):
   - training answers whose lookup steps reach every position to be tested, without training longer chains (for example, several queries answered in one item);
   - a mechanism whose step computation cannot depend on how many steps came before.
 - Either one is a pre-registered, bounded experiment against the Transformer baseline (ADR-027). The independent evaluator would need to exclude the new item shapes before it seals its exam.
+- The first option was piloted once (one model, fresh seeds) and is pre-registered as R3 (docs/experiments/R3.md, where the pilot is disclosed). The installed evaluator already excludes its item shapes.

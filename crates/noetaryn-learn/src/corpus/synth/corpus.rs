@@ -14,6 +14,10 @@ pub(super) fn is_false(b: &bool) -> bool {
     !*b
 }
 
+pub(super) fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Sizes of every split. Seeds are separate and private. Format options
 /// added after G1 are omitted from records when off, so earlier records
 /// regenerate byte for byte.
@@ -38,12 +42,23 @@ pub struct SynthConfig {
     /// of the value alone (absent in G1, G1b, R1 and R2 records: false).
     #[serde(default, skip_serializing_if = "is_false")]
     pub chain_answer_queries: bool,
+    /// Training chain items query 1 to 1 + this many in-distribution chains
+    /// at once, answered as consecutive traces ([`training_example`]);
+    /// held-out items query one (absent in earlier records: 0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub chain_extra_queries: u64,
 }
 
 impl SynthConfig {
     pub fn validate(&self) -> Result<(), String> {
         if self.chain_answer_trace && self.chain_answer_queries {
             return Err("choose one chain answer format: chain_answer_trace or chain_answer_queries".into());
+        }
+        if self.chain_extra_queries > 0 && !self.chain_answer_trace {
+            return Err("chain_extra_queries needs chain_answer_trace".into());
+        }
+        if self.chain_extra_queries > MAX_EXTRA_QUERIES {
+            return Err(format!("chain_extra_queries must be at most {MAX_EXTRA_QUERIES}"));
         }
         Ok(())
     }
@@ -129,7 +144,7 @@ impl Corpus {
             let mut rng = Rng::stream(seeds.train, family.name());
             let mut made = 0;
             while made < config.reasoning_train_per_family {
-                let ex = configured_example(&mut rng, family, Band::InDistribution, config);
+                let ex = training_example(&mut rng, family, config);
                 if seen_prompts.insert(ex.prompt.clone()) {
                     reasoning_train.push(ex);
                     made += 1;

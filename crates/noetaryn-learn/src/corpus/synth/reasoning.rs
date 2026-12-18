@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reasoning task families (reversal, addition, multi-hop binding), difficulty bands and canonical keys.
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::support::rng::Rng;
@@ -126,47 +124,6 @@ pub(super) fn add(rng: &mut Rng, d: &Difficulty) -> Example {
     Example { family: Family::Add, prompt: format!("add:{a}+{b}="), answer: (a + b).to_string() }
 }
 
-pub(super) fn chain(rng: &mut Rng, d: &Difficulty) -> Example {
-    // A fixed hop count draws nothing, as in the G1 generator.
-    let [lo, hi] = d.chain_hops;
-    let hops = if lo == hi { lo as usize } else { rng.range(lo, hi) as usize };
-    // One distractor chain of two statements with its own value.
-    chain_with(rng, hops, &[2]).expect("difficulty bounds the letters a chain needs")
-}
-
-/// A chain of `hops` hops among distractor chains of the given numbers of
-/// statements, each with its own value; `None` when the 26 letters do not
-/// suffice. [`example_at`] draws chains with one distractor chain of two.
-pub fn chain_with(rng: &mut Rng, hops: usize, distractors: &[usize]) -> Option<Example> {
-    let used = distractors.iter().try_fold(hops.checked_add(1)?, |n, len| n.checked_add(*len))?;
-    if hops == 0 || distractors.contains(&0) || used > 26 {
-        return None;
-    }
-    let mut letters: Vec<char> = ('a'..='z').collect();
-    rng.shuffle(&mut letters);
-    let value = rng.below(10);
-    let chain_vars = &letters[..=hops];
-    let mut statements = vec![format!("{}={value}", chain_vars[0])];
-    for w in chain_vars.windows(2) {
-        statements.push(format!("{}={}", w[1], w[0]));
-    }
-    let mut next = hops + 1;
-    for &len in distractors {
-        let d = &letters[next..next + len];
-        next += len;
-        statements.push(format!("{}={}", d[0], rng.below(10)));
-        for w in d.windows(2) {
-            statements.push(format!("{}={}", w[1], w[0]));
-        }
-    }
-    rng.shuffle(&mut statements);
-    Some(Example {
-        family: Family::Chain,
-        prompt: format!("chain:{};?{}=", statements.join(";"), chain_vars[hops]),
-        answer: value.to_string(),
-    })
-}
-
 /// [`example`] in the answer format of `config`.
 pub(super) fn configured_example(rng: &mut Rng, family: Family, band: Band, config: &SynthConfig) -> Example {
     let mut ex = example(rng, family, band);
@@ -230,53 +187,4 @@ pub fn semantic_key(prompt: &str) -> Option<String> {
             Some(format!("chain:{}?{query}", list.join(";")))
         }
     }
-}
-
-/// The lookup path of a chain prompt as a trace answer: every variable
-/// passed from the query to the value, then the value, comma-separated
-/// (`chain:c=a;a=7;b=c;?b=` gives `c,a,7`). The final answer is the text
-/// after the last comma.
-pub fn chain_trace(prompt: &str) -> Option<String> {
-    let body = prompt.strip_prefix(Family::Chain.prefix())?.strip_suffix('=')?;
-    let (statements, query) = body.split_once(";?")?;
-    let mut binding: HashMap<&str, &str> = HashMap::new();
-    for s in statements.split(';') {
-        let (var, value) = s.split_once('=')?;
-        if var.is_empty() || value.is_empty() || value.contains('=') || binding.insert(var, value).is_some() {
-            return None;
-        }
-    }
-    let mut trace = Vec::new();
-    let mut current = query;
-    while let Some(&next) = binding.get(current) {
-        trace.push(next);
-        if next.bytes().all(|b| b.is_ascii_digit()) {
-            return Some(trace.join(","));
-        }
-        if trace.len() > binding.len() {
-            return None;
-        }
-        current = next;
-    }
-    None
-}
-
-/// The lookup path of a chain prompt as restated queries: the first
-/// variable passed, then every further step as `;?{variable}:{binding}`
-/// (`chain:c=a;a=7;b=c;?b=` gives `c;?c:a;?a:7`). Each step is a query of
-/// its own, anchored at its own `?` however long the chain is. The final
-/// answer is the text after the last `:`.
-pub fn chain_queries(prompt: &str) -> Option<String> {
-    let trace = chain_trace(prompt)?;
-    let mut steps = trace.split(',');
-    let mut previous = steps.next()?;
-    let mut out = previous.to_owned();
-    for next in steps {
-        out.push_str(";?");
-        out.push_str(previous);
-        out.push(':');
-        out.push_str(next);
-        previous = next;
-    }
-    Some(out)
 }

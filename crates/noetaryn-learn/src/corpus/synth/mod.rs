@@ -16,6 +16,7 @@
 
 pub const GENERATOR_VERSION: &str = "noetaryn-synth/1";
 
+mod chains;
 mod corpus;
 mod english;
 mod lexicon;
@@ -23,6 +24,7 @@ mod reasoning;
 #[cfg(test)]
 mod tests;
 
+pub use chains::*;
 pub use corpus::*;
 pub use english::*;
 use lexicon::*;

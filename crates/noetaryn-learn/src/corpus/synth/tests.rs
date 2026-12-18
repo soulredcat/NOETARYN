@@ -14,6 +14,7 @@ fn small() -> SynthConfig {
         add_answer_lsd_first: false,
         chain_answer_trace: false,
         chain_answer_queries: false,
+        chain_extra_queries: 0,
     }
 }
 
@@ -153,6 +154,37 @@ fn configured_chain_answers_use_one_format() {
     }
     let record = serde_json::to_value(small()).unwrap();
     assert!(record.get("chain_answer_queries").is_none(), "earlier records regenerate byte for byte");
+}
+
+#[test]
+fn training_items_can_query_several_chains() {
+    let mut rng = Rng::new(11);
+    let e = chains_with(&mut rng, &[2, 1, 3], &[2]).unwrap();
+    let trace = chain_trace(&e.prompt).unwrap();
+    let parts: Vec<&str> = trace.split(';').collect();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts.iter().map(|p| p.rsplit(',').next().unwrap()).collect::<Vec<_>>().join(";"), e.answer);
+    assert_eq!(parts.iter().map(|p| p.split(',').count()).collect::<Vec<_>>(), [3, 2, 4]);
+    assert!(semantic_key(&e.prompt).is_some());
+    assert_eq!(chain_queries(&e.prompt), None, "restated queries take one chain");
+    assert!(chains_with(&mut rng, &[3; 1 + MAX_EXTRA_QUERIES as usize], &[2]).is_some(), "the largest item fits");
+    assert!(chains_with(&mut rng, &[3; 2 + MAX_EXTRA_QUERIES as usize], &[2]).is_none(), "26 letters");
+
+    let config = SynthConfig { chain_answer_trace: true, chain_extra_queries: 2, ..small() };
+    assert!(config.validate().is_ok());
+    assert!(SynthConfig { chain_answer_trace: false, ..config }.validate().is_err());
+    assert!(SynthConfig { chain_extra_queries: MAX_EXTRA_QUERIES + 1, ..config }.validate().is_err());
+    let corpus = Corpus::generate(&config, &SEEDS);
+    let mut counts = [0usize; 4];
+    for e in corpus.reasoning_train.iter().filter(|e| e.family == Family::Chain) {
+        assert_eq!(chain_trace(&e.prompt).as_deref(), Some(e.answer.as_str()));
+        counts[e.answer.split(';').count()] += 1;
+    }
+    assert!(counts[1] > 0 && counts[2] > 0 && counts[3] > 0, "{counts:?}");
+    for e in corpus.reasoning_test.iter().chain(&corpus.reasoning_ood).filter(|e| e.family == Family::Chain) {
+        assert!(!e.answer.contains(';'), "held-out items query one chain");
+    }
+    assert_eq!(corpus.audit.collisions, 0);
 }
 
 #[test]

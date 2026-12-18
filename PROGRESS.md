@@ -13,6 +13,7 @@
   - **Valid; H1, H2, H4 and K1–K4 accepted.** Chain accuracy is 100% at 1–3 hops and 91.6–100% at 4 hops, against 53.2–58.2% for G1b. It is the project's first reasoning improvement decided by the independent evaluator.
   - **H3 rejected.** At 5–6 hops R2 falls to 27.0–45.0%, below G1b.
   - **Unchanged.** Reversal and addition still fail beyond the trained lengths (exploratory).
+- R3 (training chain items that query one to three chains at once): pre-registered in docs/experiments/R3.md after two disclosed pilots. It tests chains of 5–8 hops against the frozen G1b and R2 candidates, on the installed evaluator.
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/architecture/ACCELERATION.md); the CPU trainer was removed under ADR-022.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
