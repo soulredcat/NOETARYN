@@ -60,7 +60,7 @@ No experiment runs until this engine is built, validated against the oracle and 
    - LayerNorm forward and backward run one warp per row. The backward also writes the BF16 copy of its gradient.
    - Logits are computed a chunk of rows at a time, with cross-entropy fused into the chunk, so their memory stays bounded for any vocabulary.
    - The gradient norm, the clipping factor and the step's learning rate and bias corrections all live in device memory.
-   - **Micro-batches.** A batch that does not fit is split into the largest micro-batches the memory plan holds, and their gradients accumulate in a fixed order. The plan uses a fixed share of the device's total memory, never the memory that happens to be free, so a run and its resumption split alike. The run records the micro-batch in its backend string.
+   - **Micro-batches.** A batch that does not fit is split into the largest micro-batches the memory plan holds, and their gradients accumulate in a fixed order. The plan uses a fixed share of the device's total memory, never the memory that happens to be free, so a run and its resumption split alike. A run can instead pin its micro-batch (`train --micro-batch`), which its training configuration records, for a device whose other users leave less memory than the plan assumes; `gpu-check` reports the largest micro-batch the free memory holds. The run records the micro-batch in its backend string.
    - **Validation against the oracle:**
      - gradients agree within BF16 rounding, with a relative L2 error of 3e-3 overall and at most 6e-3 per tensor;
      - micro-batched gradients agree with whole-batch gradients;

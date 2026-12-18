@@ -12,12 +12,10 @@ use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::compute::cuda::mixed::{MixedEngine, MixedStepper};
 use noetaryn_learn::corpus::tokenizer::BOS;
 use noetaryn_learn::evaluation::scoring::{ModelScorer, Scorer};
-use noetaryn_learn::model::Layout;
+use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::training::{Stepper, TrainConfig, TrainState};
 use serde_json::{json, Value};
-
-use super::common::DEFAULT_MODEL;
 
 /// Tokens generated per prompt in the greedy comparison.
 const GENERATED: usize = 24;
@@ -28,9 +26,9 @@ fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
     (diff / norm.max(1e-300)).sqrt()
 }
 
-fn config(seed: u64, batch: usize, steps: u64) -> TrainConfig {
+fn config(model: ModelConfig, seed: u64, batch: usize, steps: u64) -> TrainConfig {
     TrainConfig {
-        model: DEFAULT_MODEL,
+        model,
         seed,
         steps,
         batch_sequences: batch,
@@ -45,13 +43,15 @@ fn config(seed: u64, batch: usize, steps: u64) -> TrainConfig {
         log_every: 1,
         eval_every: 0,
         checkpoint_every: 0,
+        tokenizer: None,
+        micro_batch: None,
     }
 }
 
-/// Byte-valued tokens from a seeded generator: the comparison needs
-/// identical inputs on both sides, not natural text.
-fn tokens(rng: &mut Rng, n: usize) -> Vec<u32> {
-    (0..n).map(|_| rng.below(256) as u32).collect()
+/// Tokens below the last vocabulary entry from a seeded generator: the
+/// comparison needs identical inputs on both sides, not natural text.
+fn tokens(rng: &mut Rng, n: usize, vocab: usize) -> Vec<u32> {
+    (0..n).map(|_| rng.below(vocab as u64 - 1) as u32).collect()
 }
 
 /// Model FLOPs of one training step: six per parameter and token, plus the
@@ -65,8 +65,8 @@ fn step_flops(layout: &Layout, batch: usize) -> f64 {
 /// Per-document bits and greedy outputs of the device against the CPU
 /// scorer, for the given weights.
 fn evaluation(layout: &Layout, params: &[f32], rng: &mut Rng, device: usize) -> io::Result<Value> {
-    let ctx = layout.config.ctx;
-    let doc = |rng: &mut Rng, n: usize| std::iter::once(BOS).chain(tokens(rng, n - 1)).collect::<Vec<u32>>();
+    let (ctx, vocab) = (layout.config.ctx, layout.config.vocab);
+    let doc = |rng: &mut Rng, n: usize| std::iter::once(BOS).chain(tokens(rng, n - 1, vocab)).collect::<Vec<u32>>();
     let lengths = [1, 2, 17, ctx - 1, ctx, ctx + 1, ctx + 2, 2 * ctx, 3 * ctx + 7];
     let docs: Vec<Vec<u32>> = lengths.iter().chain(&lengths).map(|&n| doc(rng, n)).collect();
     let prompts: Vec<Vec<u32>> = [1, 2, 5, 9, 33, ctx - GENERATED, ctx - 5, ctx - 1, ctx].iter().map(|&n| doc(rng, n)).collect();
@@ -84,16 +84,18 @@ fn evaluation(layout: &Layout, params: &[f32], rng: &mut Rng, device: usize) -> 
     }))
 }
 
-pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_steps: u64, device: usize) -> io::Result<Value> {
-    let span = DEFAULT_MODEL.ctx + 1;
-    let positions = |b: usize| (b * DEFAULT_MODEL.ctx) as u64;
+/// The checks and measurements of `model`. The CPU oracle sides cost the
+/// model's FLOPs on the host: large shapes take a small `batch` and few `steps`.
+pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_batches: &[usize], bench_steps: u64, device: usize) -> io::Result<Value> {
+    let span = model.ctx + 1;
+    let positions = |b: usize| (b * model.ctx) as u64;
 
     // 1. One batch gradient against the oracle, and GPU repeatability.
-    let cfg = config(seed, batch, steps);
+    let cfg = config(model, seed, batch, steps);
     let layout = Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, seed);
     let mut data = Rng::stream(seed, "gpu-check-data");
-    let batch0 = tokens(&mut data, batch * span);
+    let batch0 = tokens(&mut data, batch * span, model.vocab);
     let scale = 1.0 / positions(batch) as f32;
     let (ref_nll, ref_grad) = reference::batch_gradient(&layout, &fresh.params, &batch0, scale);
     let mut engine = MixedEngine::new(&layout, batch, &fresh, device)?;
@@ -110,7 +112,7 @@ pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_s
         .fold((String::new(), 0f64), |a, b| if b.1 > a.1 { b } else { a });
 
     // 2. A short trajectory (gradients and AdamW) from the same state and data.
-    let batches: Vec<Vec<u32>> = (0..steps).map(|_| tokens(&mut data, batch * span)).collect();
+    let batches: Vec<Vec<u32>> = (0..steps).map(|_| tokens(&mut data, batch * span, model.vocab)).collect();
     let trajectory = |stepper: &mut dyn Stepper| -> io::Result<(TrainState, Vec<f64>)> {
         let mut state = fresh.clone();
         let mut losses = Vec::new();
@@ -130,20 +132,33 @@ pub fn run(seed: u64, batch: usize, steps: u64, bench_batches: &[usize], bench_s
     // 3. Evaluation of the trained weights on the device against the CPU scorer.
     let evaluation = evaluation(&layout, &gpu_state.params, &mut data, device)?;
 
-    // 4. Throughput and memory over increasing batch sizes.
+    // 4. Throughput and memory over increasing batch sizes, each with the
+    // largest micro-batch that fits: the planned one, else the largest
+    // smaller divisor of the batch that the free memory holds.
     let mut bench = Vec::new();
     for &b in bench_batches {
-        let cfg_b = config(seed, b, bench_steps + 3);
         let mut state = TrainState::fresh(&layout, seed);
-        let mut stepper = match MixedStepper::new(&cfg_b, &layout, &state, device) {
-            Ok(s) => s,
+        let candidates = std::iter::once(None).chain((1..b).rev().filter(|d| b.is_multiple_of(*d)).map(Some));
+        let mut fitted = Err(String::new());
+        for micro in candidates {
+            match MixedEngine::build(&layout, (b, micro), &state, device) {
+                Ok(engine) => {
+                    fitted = Ok(engine.micro_batch());
+                    break;
+                }
+                Err(e) => fitted = Err(e.to_string()),
+            }
+        }
+        let cfg_b = match fitted {
+            Ok(micro) => TrainConfig { micro_batch: Some(micro), ..config(model, seed, b, bench_steps + 3) },
             Err(e) => {
-                bench.push(json!({"batch": b, "error": e.to_string()}));
+                bench.push(json!({"batch": b, "error": e}));
                 break;
             }
         };
+        let mut stepper = MixedStepper::new(&cfg_b, &layout, &state, device)?;
         let memory = stepper.engine().memory()?;
-        let batch_windows = tokens(&mut data, b * span);
+        let batch_windows = tokens(&mut data, b * span, model.vocab);
         let mut timed = 0f64;
         for i in 0..bench_steps + 3 {
             let started = Instant::now();

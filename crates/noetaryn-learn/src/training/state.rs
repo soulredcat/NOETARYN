@@ -3,9 +3,11 @@
 
 use std::io::{self};
 
+use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
-use crate::evaluation::scoring::{language, LanguageMetrics, ModelScorer};
+use crate::corpus::tokenizer;
+use crate::evaluation::scoring::{language_tokens, LanguageMetrics, ModelScorer, TokenDocs};
 use crate::model::{Layout, ModelConfig};
 use crate::support::rng::Rng;
 
@@ -26,6 +28,17 @@ pub struct TrainConfig {
     pub log_every: u64,
     pub eval_every: u64,
     pub checkpoint_every: u64,
+    /// Identity of the tokenizer of the training data. Absent for tokenizer
+    /// v1, the tokenizer of every run before B1, so those records keep
+    /// their bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokenizer: Option<Digest>,
+    /// Sequences per micro-batch, when the run pins them. Absent, the engine
+    /// plans them from the device's total memory, as for every run before
+    /// B1. A pinned value keeps the summation order of a run that its
+    /// device's free memory decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub micro_batch: Option<usize>,
 }
 
 impl TrainConfig {
@@ -40,7 +53,22 @@ impl TrainConfig {
         if !(0.0..1.0).contains(&self.beta1) || !(0.0..1.0).contains(&self.beta2) {
             return Err("betas must be in [0, 1)".into());
         }
+        if self.micro_batch.is_some_and(|m| m == 0 || !self.batch_sequences.is_multiple_of(m)) {
+            return Err("the micro-batch must divide the batch".into());
+        }
+        if self.tokenizer == Some(tokenizer::digest()) {
+            return Err("tokenizer v1 is recorded by its absence".into());
+        }
         Ok(())
+    }
+
+    /// Synthetic exams are written in tokenizer v1; a model trained with
+    /// another tokenizer cannot read them.
+    pub fn require_tokenizer_v1(&self) -> io::Result<()> {
+        match self.tokenizer {
+            None => Ok(()),
+            Some(t) => Err(io::Error::new(io::ErrorKind::InvalidInput, format!("the exam is in tokenizer v1; the model was trained with tokenizer {t}"))),
+        }
     }
 
     /// Linear warmup, then cosine decay to `min_lr` at the last step.
@@ -52,34 +80,6 @@ impl TrainConfig {
         let progress = ((step - self.warmup_steps) as f64 / span).min(1.0);
         let cosine = 0.5 * (1.0 + (std::f64::consts::PI * progress).cos());
         self.min_lr + (self.lr - self.min_lr) * cosine as f32
-    }
-}
-
-/// Training documents packed into one token stream in a seed-determined
-/// document order (u16 storage: the vocabulary is far below 65,536).
-#[derive(Debug, Clone)]
-pub struct TokenStream {
-    pub(super) tokens: Vec<u16>,
-}
-
-impl TokenStream {
-    pub fn pack(mut docs: Vec<Vec<u32>>, seed: u64) -> Self {
-        Rng::stream(seed, "document-order").shuffle(&mut docs);
-        let tokens = docs.iter().flatten().map(|&t| u16::try_from(t).expect("token exceeds u16")).collect();
-        Self { tokens }
-    }
-
-    pub fn len(&self) -> usize {
-        self.tokens.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.tokens.is_empty()
-    }
-
-    pub fn window(&self, start: usize, len: usize, out: &mut Vec<u32>) {
-        out.clear();
-        out.extend(self.tokens[start..start + len].iter().map(|&t| u32::from(t)));
     }
 }
 
@@ -162,7 +162,7 @@ pub trait Stepper {
     /// English metrics on `docs` of the model in `state`, which [`Stepper::sync`]
     /// made current. Scores on `threads` CPU threads unless the backend
     /// scores where the weights are.
-    fn language(&mut self, layout: &Layout, state: &TrainState, docs: &[String], threads: usize) -> io::Result<LanguageMetrics> {
-        language(&mut ModelScorer { layout, params: &state.params }, docs, threads)
+    fn language(&mut self, layout: &Layout, state: &TrainState, docs: &TokenDocs, threads: usize) -> io::Result<LanguageMetrics> {
+        language_tokens(&mut ModelScorer { layout, params: &state.params }, docs, threads)
     }
 }

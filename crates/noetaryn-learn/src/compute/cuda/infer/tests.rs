@@ -6,7 +6,7 @@
 use super::*;
 use crate::compute::cpu::reference::ReferenceStepper;
 use crate::corpus::tokenizer::{encode, encode_document, BOS};
-use crate::evaluation::scoring::{ModelScorer, Scorer};
+use crate::evaluation::scoring::{ModelScorer, Scorer, TokenDocs};
 use crate::model::{Layout, ModelConfig};
 use crate::training::{train, TokenStream, TrainConfig, TrainState};
 
@@ -31,11 +31,13 @@ fn trained() -> (Layout, Vec<f32>) {
         log_every: 10,
         eval_every: 0,
         checkpoint_every: 0,
+        tokenizer: None,
+        micro_batch: None,
     };
     let layout = Layout::new(MODEL);
     let docs: Vec<Vec<u32>> = (0..200).map(|i| encode_document(&format!("the cat {} sleeps. the dogs sleep.", i % 7))).collect();
     let mut state = TrainState::fresh(&layout, cfg.seed);
-    train(&cfg, &layout, &TokenStream::pack(docs, 5), &[], &mut state, &mut ReferenceStepper::new(&cfg, &layout), 2, u64::MAX, None, |_| Ok(())).unwrap();
+    train(&cfg, &layout, &TokenStream::pack(docs, 5), &TokenDocs::default(), &mut state, &mut ReferenceStepper::new(&cfg, &layout), 2, u64::MAX, None, |_| Ok(())).unwrap();
     (layout, state.params)
 }
 
@@ -58,7 +60,7 @@ fn prompts() -> Vec<Vec<u32>> {
 fn engine_or_skip(layout: &Layout, params: &[f32], seqs: Option<usize>) -> Option<InferEngine> {
     let made = match seqs {
         Some(n) => InferEngine::planned(layout, params, 0, |_| n),
-        None => InferEngine::new(layout, params, 0, 0.5),
+        None => InferEngine::new(layout, params, 0, EVALUATION_SHARE),
     };
     made.map_err(|e| eprintln!("SKIPPED: {e}")).ok()
 }
@@ -106,6 +108,24 @@ fn untrained_models_of_every_head_width_score_like_the_cpu_scorer() {
             let rel = (g.0 - w.0).abs() / w.0.abs().max(1e-12);
             assert!(g.1 == w.1 && rel < 1e-5, "head dim {}: document {i}: {g:?} vs {w:?}", model.head_dim());
         }
+    }
+}
+
+/// The B1 shape: the vocabulary of tokenizer v2 and a context of 1,024,
+/// documents up to past two windows.
+#[test]
+fn b1_shape_scores_like_the_cpu_scorer() {
+    let _device = device_lock();
+    let model = ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128 };
+    let layout = Layout::new(model);
+    let params = layout.init(21);
+    let mut rng = crate::support::rng::Rng::new(22);
+    let docs: Vec<Vec<u32>> = [2, 1023, 1024, 1025, 2055].iter().map(|&n| (0..n).map(|_| rng.below(32_767) as u32).collect()).collect();
+    let want = ModelScorer { layout: &layout, params: &params }.doc_bits(&docs, 4).unwrap();
+    let Some(mut gpu) = engine_or_skip(&layout, &params, None) else { return };
+    for (i, (g, w)) in gpu.doc_bits(&docs, 1).unwrap().iter().zip(&want).enumerate() {
+        let rel = (g.0 - w.0).abs() / w.0.abs().max(1e-12);
+        assert!(g.1 == w.1 && rel < 1e-5, "document {i}: {g:?} vs {w:?}");
     }
 }
 

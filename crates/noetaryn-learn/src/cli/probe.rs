@@ -75,6 +75,7 @@ pub(super) fn run(
     }
     let bytes = fs::read(checkpoint)?;
     let ck = load_checkpoint(&bytes)?;
+    ck.config.require_tokenizer_v1()?;
     let digest = Digest::of(&bytes).to_hex();
     drop(bytes);
     let ctx = ck.layout.config.ctx;

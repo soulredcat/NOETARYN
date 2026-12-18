@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! [`ObjectStore`] for [`LocalCas`]: publication, verified reads and the
-//! verifying reader.
+//! [`ObjectStore`] for [`LocalCas`]: publication, verified reads, verified
+//! read-only mappings and the verifying reader.
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read};
+use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
+
+use memmap2::{Advice as MapAdvice, Mmap};
 
 use crate::identity::digest::{Digest, StreamHasher};
 use crate::platform::sys::{self, Advice};
@@ -127,6 +130,51 @@ impl ObjectStore for LocalCas {
     fn storage_key(&self, digest: &Digest) -> String {
         let hex = digest.to_hex();
         format!("{OBJECTS_DIR}/{}/{}/{hex}", &hex[0..2], &hex[2..4])
+    }
+}
+
+/// A published object mapped read-only after its SHA-256 was checked.
+/// Published objects are immutable (storage contract v1: written once,
+/// mode 0444, never replaced in place), so the mapping keeps the verified
+/// bytes; the kernel's page cache holds them, not the process heap.
+#[derive(Debug)]
+pub struct MappedObject(Mmap);
+
+impl Deref for MappedObject {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl LocalCas {
+    /// Maps object `digest` and verifies it, for random reads of large
+    /// objects. A corrupt object is quarantined, as by [`ObjectStore::verify`].
+    pub fn map_verified(&self, digest: &Digest) -> Result<MappedObject, CasError> {
+        let path = self.object_path(digest);
+        let file = match open_nofollow(&path) {
+            Ok(f) if f.metadata().ctx("stat", &path)?.is_file() => f,
+            Ok(_) => return Err(CasError::UnsafePath(path)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(CasError::NotFound(*digest)),
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Err(CasError::UnsafePath(path)),
+            Err(e) => return Err(e).ctx("open", &path),
+        };
+        // SAFETY: the file is a published object, which nothing writes,
+        // truncates or replaces in place while it is published; quarantine
+        // renames it, which leaves mapped pages intact.
+        let map = unsafe { Mmap::map(&file) }.ctx("mmap", &path)?;
+        map.advise(MapAdvice::Sequential).ctx("madvise", &path)?;
+        if Digest::of(&map) == *digest {
+            map.advise(MapAdvice::Random).ctx("madvise", &path)?;
+            return Ok(MappedObject(map));
+        }
+        drop(map);
+        match self.verify(digest)? {
+            VerifyOutcome::Corrupt { quarantined_as } => Err(CasError::Corrupt { digest: *digest, quarantined_as }),
+            VerifyOutcome::Missing => Err(CasError::NotFound(*digest)),
+            VerifyOutcome::Valid { .. } => Err(io::Error::new(io::ErrorKind::InvalidData, "object changed while mapped")).ctx("mmap", &path),
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use std::fs;
 
 use super::*;
 use crate::compute::cpu::reference::{self, ReferenceStepper};
-use crate::evaluation::scoring::{language, ModelScorer};
+use crate::evaluation::scoring::{language, ModelScorer, TokenDocs};
 use crate::corpus::tokenizer::encode_document;
 use crate::model::{Layout, ModelConfig};
 use crate::support::rng::Rng;
@@ -33,16 +33,15 @@ fn engine_or_skip(layout: &Layout, batch: usize, state: &TrainState) -> Option<M
 /// tile and a vocabulary that needs padding.
 const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 80, d_model: 64, n_layer: 2, n_head: 2, d_ff: 128 };
 
-#[test]
-fn gradients_match_the_oracle_within_bf16_rounding() {
+/// One batch of random windows: the device gradient against the CPU oracle.
+fn gradients_match_the_oracle(model: ModelConfig, batch: usize, seed: u64) {
     let _device = device_lock();
-    let layout = Layout::new(MODEL);
-    let state = TrainState::fresh(&layout, 7);
-    let batch = 3;
+    let layout = Layout::new(model);
+    let state = TrainState::fresh(&layout, seed);
     let Some(mut engine) = engine_or_skip(&layout, batch, &state) else { return };
-    let mut rng = Rng::new(11);
-    let windows: Vec<u32> = (0..batch * (MODEL.ctx + 1)).map(|_| rng.below(256) as u32).collect();
-    let scale = 1.0 / (batch * MODEL.ctx) as f32;
+    let mut rng = Rng::new(seed + 4);
+    let windows: Vec<u32> = (0..batch * (model.ctx + 1)).map(|_| rng.below(model.vocab as u64 - 1) as u32).collect();
+    let scale = 1.0 / (batch * model.ctx) as f32;
     let (cpu_nll, cpu_grad) = reference::batch_gradient(&layout, &state.params, &windows, scale);
     let nll = engine.gradients(&windows, scale).unwrap();
     let grad = engine.gradient_host().unwrap();
@@ -62,6 +61,17 @@ fn gradients_match_the_oracle_within_bf16_rounding() {
     }
     engine.gradients(&windows, scale).unwrap();
     assert!(engine.gradient_host().unwrap() == grad, "repeated gradients differ");
+}
+
+#[test]
+fn gradients_match_the_oracle_within_bf16_rounding() {
+    gradients_match_the_oracle(MODEL, 3, 7);
+}
+
+/// The B1 shape: the vocabulary of tokenizer v2 and a context of 1,024.
+#[test]
+fn b1_shape_gradients_match_the_oracle() {
+    gradients_match_the_oracle(ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128 }, 2, 17);
 }
 
 #[test]
@@ -107,6 +117,8 @@ fn config(steps: u64) -> TrainConfig {
         log_every: 1,
         eval_every: 0,
         checkpoint_every: 0,
+        tokenizer: None,
+        micro_batch: None,
     }
 }
 
@@ -118,7 +130,7 @@ fn corpus() -> TokenStream {
 /// Trains `state` with `stepper` up to `stop_at`; returns the step losses.
 fn run(cfg: &TrainConfig, state: &mut TrainState, stepper: &mut dyn Stepper, stop_at: u64, ckpt: Option<&std::path::Path>) -> Vec<f64> {
     let layout = Layout::new(cfg.model);
-    let valid = vec!["the cat 3 sleeps.".to_owned()];
+    let valid = TokenDocs::bytes_v1(&["the cat 3 sleeps.".to_owned()]);
     let mut losses = Vec::new();
     train(cfg, &layout, &corpus(), &valid, state, stepper, 2, stop_at, ckpt, |e| {
         if let Event::Step(s) = e {
@@ -145,7 +157,7 @@ fn training_follows_the_oracle_trajectory() {
     let want = run(&cfg, &mut b, &mut ReferenceStepper::new(&cfg, &layout), u64::MAX, None);
     // Validation on the device reads the trained master weights in place.
     let docs: Vec<String> = (0..9).map(|i| format!("the dogs {i} sleep. the cat sleeps.")).collect();
-    let on_device = mixed.language(&layout, &a, &docs, 1).unwrap().bits_per_byte;
+    let on_device = mixed.language(&layout, &a, &TokenDocs::bytes_v1(&docs), 1).unwrap().bits_per_byte;
     let on_cpu = language(&mut ModelScorer { layout: &layout, params: &a.params }, &docs, 2).unwrap().bits_per_byte;
     assert!((on_device - on_cpu).abs() < 1e-6 * on_cpu, "validation {on_device} vs {on_cpu}");
     let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w).fold(0.0, f64::max);

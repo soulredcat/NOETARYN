@@ -81,6 +81,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/` | Library and binary roots |
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
 | `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1 |
+| `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, n-gram baseline |
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |
@@ -90,7 +91,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/cuda/infer/` | FP32 evaluation on the device: batched document scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer |
 | `crates/noetaryn-learn/src/compute/cuda/mixed/` | The mixed-precision training step: FP32 master weights, BF16 tensor-core products, fused row kernels, micro-batches |
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
-| `crates/noetaryn-learn/src/training/` | Training state, the deterministic loop and resumable checkpoints |
+| `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
 | `crates/noetaryn-eval/` | Crate: the independent evaluator |

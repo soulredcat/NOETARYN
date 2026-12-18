@@ -48,7 +48,7 @@ __device__ __forceinline__ long long mirror_at(long long i, long long split, lon
 
 // AdamW on the FP32 master weights with decoupled weight decay where mask is
 // 1; s = {learning rate, 1 - beta1^t, 1 - beta2^t}; also refreshes the mirror.
-extern "C" __global__ void adamw(float* p, float* m, float* v, bf16* p16, const float* g, const float* mask, const float* s, const float* clip,
+extern "C" __global__ void adamw(float* p, float* m, float* v, bf16* p16, const float* g, const unsigned char* mask, const float* s, const float* clip,
                                  long long n, long long split, long long shift, float b1, float b2, float eps, float wd) {
   const float lr = s[0], bc1 = s[1], bc2 = s[2], c = *clip;
   GRID_STRIDE(i, n) {
@@ -56,7 +56,7 @@ extern "C" __global__ void adamw(float* p, float* m, float* v, bf16* p16, const 
     float mi = b1 * m[i] + (1.f - b1) * gi, vi = b2 * v[i] + (1.f - b2) * gi * gi;
     m[i] = mi; v[i] = vi;
     float upd = (mi / bc1) / (sqrtf(vi / bc2) + eps);
-    float pi = p[i] - lr * (upd + wd * mask[i] * p[i]);
+    float pi = p[i] - lr * (upd + wd * (float)mask[i] * p[i]);
     p[i] = pi;
     p16[mirror_at(i, split, shift)] = to_bf16(pi);
   }

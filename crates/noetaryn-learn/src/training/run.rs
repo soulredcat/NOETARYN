@@ -6,6 +6,7 @@ use std::io::{self};
 use std::path::Path;
 use std::time::Instant;
 
+use crate::evaluation::scoring::TokenDocs;
 use crate::model::Layout;
 
 use super::*;
@@ -19,7 +20,7 @@ pub fn train(
     cfg: &TrainConfig,
     layout: &Layout,
     stream: &TokenStream,
-    valid_docs: &[String],
+    valid_docs: &TokenDocs,
     state: &mut TrainState,
     stepper: &mut dyn Stepper,
     threads: usize,

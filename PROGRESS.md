@@ -30,6 +30,11 @@
   - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
 - B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
 - B1 tokenizer v2 (`crates/noetaryn-tokenizer`, docs/phases/B1.md step 4): byte-level BPE with special tokens for documents and conversation roles, fitted deterministically. The `fit-tokenizer` and `tokenize` actions of `noetaryn-data` publish it and its u16 token shards to the CAS and catalog. Tested end to end on generated fixtures; not yet fitted on a real corpus.
+- B1 training input (docs/phases/B1.md): `train --tokens <manifest> --cas <store>` trains on published token shards.
+  - Shards are read in place as SHA-256-verified read-only mappings, so the corpus is never copied into process memory.
+  - A fixed share of documents, selected by SHA-256, is held out for validation. Validation is scored in bits per byte of text, for any tokenizer.
+  - The tokenizer's identity and a pinned micro-batch are recorded in the training configuration. Configurations of earlier runs keep their bytes: training on the synthetic data reproduces a short R2 run's checkpoint bit for bit with the previous revision.
+  - The training and evaluation engines are tested against the CPU oracle at vocabulary 32,768 and context 1,024. The weight-decay mask takes one byte per parameter.
   - `stage` stores the exact local inputs in the CAS and requests review under quarantine. `ingest` normalizes only objects whose current rights review approves them, and publishes an unsplit document pool with lineage to its raw parents.
   - Wikipedia: indexed multistream ranges are decoded in parallel by the system `bzip2` and committed in source order; pages are parsed from XML and wikitext is normalized without expanding templates.
   - Human dialogue: invalid turns prune their descendants, and each branch becomes its own conversation.
@@ -46,7 +51,7 @@ Charter adoption (GOAL.md, ADR-023) started with an audit of what exists. No com
 | Running experiments | R1 training was stopped externally at step 4,450 of seed 1. It resumed from its step-4,000 checkpoint, and the losses at the five steps logged before and after the stop are bitwise identical (deterministic recovery on a real interruption). R1 evaluation: exam sealed (sha256 53b7b1ec…); 5 of the 6 frozen G1/G1b candidates scored before the stop. The interrupted sixth score signed nothing and used no slot. |
 | Model artifacts | All eight G1 and G1b checkpoints (3 seeds + control each) match the SHA-256 recorded by their training runs |
 | Evaluator | Installed binary c23a6022… built from 6b29752. The researcher account cannot list the state directory; the binary is root-owned; sudo permits only that binary as the evaluator account; a state-path override is ignored |
-| Tests | Library tests 58 passed (store 25, learn 26, eval 7) and workspace clippy clean on 2026-12-18; PostgreSQL integration suites last passed at G0-D |
+| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 51, eval 9, data 7, tokenizer 7, catalog 3; workspace clippy clean |
 | Compatibility with the charter | Rust, native CUDA and cuBLAS, Safetensors, token shards, SHA-256 and the CAS/PostgreSQL catalog are in place. The gaps are listed in ISSUES.md under "Open after B0". |
 
 ## G0-D evidence (2026-12-17)
@@ -55,7 +60,7 @@ Implemented in Rust (`crates/`), validated against real PostgreSQL 18.7:
 | Check | Command | Result |
 |---|---|---|
 | Store unit tests (digest, canonical JSON, manifests, safetensors, token shards, syscalls) | `cargo test --offline -p noetaryn-store --lib` | 25 passed |
-| Store integration: streaming round trip, dedup, symlink/path rejection, corruption quarantine, recovery, fsck | `cargo test --offline -p noetaryn-store --test cas` | 11 passed |
+| Store integration: streaming round trip, dedup, verified mappings, symlink/path rejection, corruption quarantine, recovery, fsck | `cargo test --offline -p noetaryn-store --test cas` | 12 passed |
 | Crash windows (after staging write, after staging sync, after publish) | `--test crash` | 3 passed |
 | 200,000-entry segmented manifest round trip through the store | `--test manifest_scale` | 1 passed |
 | Catalog on ephemeral native PostgreSQL clusters: migrations (fresh, idempotent, serialized, refuse newer), v1→v2 upgrade with data, append-only enforcement, idempotent and concurrent publication (8 writers, overlapping objects, no deadlock), lineage and cycle rejection, failed publication leaves only orphans, rights admission, reference verification (missing/truncated/corrupt), reconciliation, segmented and resumable tree publication, backup/restore round trip incl. tampered dump | `NOETARYN_REQUIRE_PG=1 cargo test --offline -p noetaryn-catalog` | 3 unit + 14 integration passed, stable over 3 consecutive runs |

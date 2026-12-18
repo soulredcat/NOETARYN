@@ -22,7 +22,7 @@ pub fn batch_gradient(layout: &Layout, params: &[f32], windows: &[u32], loss_sca
 
 /// Global-norm clipping and one decoupled-weight-decay AdamW update with
 /// bias correction for `state.step`. Returns the pre-clip gradient norm.
-pub fn adamw(cfg: &TrainConfig, mask: &[f32], grad: &[f32], state: &mut TrainState, lr: f32) -> f64 {
+pub fn adamw(cfg: &TrainConfig, mask: &[u8], grad: &[f32], state: &mut TrainState, lr: f32) -> f64 {
     let grad_norm = grad.iter().map(|&g| f64::from(g) * f64::from(g)).sum::<f64>().sqrt();
     let clip = if grad_norm > f64::from(cfg.grad_clip) { (f64::from(cfg.grad_clip) / grad_norm) as f32 } else { 1.0 };
     let t = (state.step + 1) as i32;
@@ -32,7 +32,7 @@ pub fn adamw(cfg: &TrainConfig, mask: &[f32], grad: &[f32], state: &mut TrainSta
         state.m[i] = cfg.beta1 * state.m[i] + (1.0 - cfg.beta1) * g;
         state.v[i] = cfg.beta2 * state.v[i] + (1.0 - cfg.beta2) * g * g;
         let update = (state.m[i] / bc1) / ((state.v[i] / bc2).sqrt() + cfg.eps);
-        state.params[i] -= lr * (update + cfg.weight_decay * mask[i] * state.params[i]);
+        state.params[i] -= lr * (update + cfg.weight_decay * f32::from(mask[i]) * state.params[i]);
     }
     grad_norm
 }
@@ -42,7 +42,7 @@ pub fn adamw(cfg: &TrainConfig, mask: &[f32], grad: &[f32], state: &mut TrainSta
 pub struct ReferenceStepper<'a> {
     cfg: &'a TrainConfig,
     layout: &'a Layout,
-    mask: Vec<f32>,
+    mask: Vec<u8>,
 }
 
 impl<'a> ReferenceStepper<'a> {

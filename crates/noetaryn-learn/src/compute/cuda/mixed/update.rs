@@ -8,7 +8,7 @@ use std::io;
 
 use cudarc::driver::{sys, CudaGraph};
 
-use crate::evaluation::scoring::{language, LanguageMetrics};
+use crate::evaluation::scoring::{language_tokens, LanguageMetrics, TokenDocs};
 use crate::model::Layout;
 use crate::training::{Stepper, TrainConfig, TrainState};
 
@@ -138,7 +138,8 @@ impl fmt::Debug for MixedStepper<'_> {
 
 impl<'a> MixedStepper<'a> {
     pub fn new(cfg: &'a TrainConfig, layout: &Layout, state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
-        Ok(Self { cfg, graph: None, scorer: None, engine: MixedEngine::new(layout, cfg.batch_sequences, state, ordinal)?, ordinal })
+        let engine = MixedEngine::build(layout, (cfg.batch_sequences, cfg.micro_batch), state, ordinal)?;
+        Ok(Self { cfg, graph: None, scorer: None, engine, ordinal })
     }
 
     pub fn engine(&self) -> &MixedEngine {
@@ -172,11 +173,11 @@ impl Stepper for MixedStepper<'_> {
     }
 
     /// Scores on the device, in FP32, from the master weights in place.
-    fn language(&mut self, _: &Layout, _: &TrainState, docs: &[String], threads: usize) -> io::Result<LanguageMetrics> {
+    fn language(&mut self, _: &Layout, _: &TrainState, docs: &TokenDocs, threads: usize) -> io::Result<LanguageMetrics> {
         let scorer = match &mut self.scorer {
             Some(scorer) => scorer,
             None => self.scorer.insert(self.engine.scorer()?),
         };
-        language(scorer, docs, threads)
+        language_tokens(scorer, docs, threads)
     }
 }

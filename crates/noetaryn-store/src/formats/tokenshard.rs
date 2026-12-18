@@ -24,7 +24,8 @@ use crate::Digest;
 const MAGIC: &[u8; 8] = b"NTKSHRD1";
 const END_MAGIC: &[u8; 8] = b"NTKSEND1";
 pub const FORMAT_VERSION: u32 = 1;
-const HEADER_BYTES: u64 = 56;
+/// Header length; the tokens start at this byte.
+pub const HEADER_BYTES: u64 = 56;
 const FOOTER_BYTES: u64 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

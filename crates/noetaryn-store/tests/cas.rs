@@ -157,6 +157,24 @@ fn corruption_is_detected_quarantined_and_repaired() {
 }
 
 #[test]
+fn mappings_are_verified_and_corrupt_objects_quarantined() {
+    let (_d, cas) = new_store();
+    let r = cas.put(&mut SyntheticReader::new(4, 300_000)).unwrap();
+    let mut want = Vec::new();
+    cas.open(&r.digest).unwrap().read_to_end(&mut want).unwrap();
+    assert_eq!(&*cas.map_verified(&r.digest).unwrap(), want.as_slice());
+    let empty = cas.put_bytes(b"").unwrap();
+    assert!(cas.map_verified(&empty.digest).unwrap().is_empty());
+    assert!(matches!(cas.map_verified(&Digest::of(b"absent")), Err(CasError::NotFound(_))));
+    let path = cas.object_path(&r.digest);
+    make_writable(&path);
+    want[123_456] ^= 0x80;
+    fs::write(&path, &want).unwrap();
+    assert!(matches!(cas.map_verified(&r.digest), Err(CasError::Corrupt { .. })));
+    assert_eq!(cas.size(&r.digest).unwrap(), None, "the corrupt copy is quarantined");
+}
+
+#[test]
 fn planted_symlinks_are_never_trusted() {
     let (dir, cas) = new_store();
     let good = cas.put_bytes(b"genuine").unwrap();

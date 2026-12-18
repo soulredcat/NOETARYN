@@ -49,7 +49,7 @@ pub(super) struct Weights {
     pub(super) g: Buf<f32>,
     pub(super) m: Buf<f32>,
     pub(super) v: Buf<f32>,
-    pub(super) mask: Buf<f32>,
+    pub(super) mask: Buf<u8>,
     pub(super) p16: Buf<u16>,
 }
 

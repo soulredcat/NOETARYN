@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 use noetaryn_learn::model::ModelConfig;
+use noetaryn_store::Digest;
 
 use super::*;
 
@@ -115,6 +116,12 @@ pub(super) enum Cmd {
         /// CUDA device ordinal.
         #[arg(long, default_value_t = 0)]
         device: usize,
+        /// Model shape checked and measured (default: the G1 model).
+        #[command(flatten)]
+        shape: ShapeArgs,
+        /// Vocabulary size (257: tokenizer v1; 32768: tokenizer v2).
+        #[arg(long, default_value_t = 257)]
+        vocab: usize,
         #[arg(long)]
         out: PathBuf,
     },
@@ -150,8 +157,18 @@ impl ShapeArgs {
 
 #[derive(Args, Debug)]
 pub(super) struct TrainArgs {
+    /// Synthetic dataset directory (tokenizer v1).
+    #[arg(long, conflicts_with = "tokens")]
+    pub(super) data: Option<PathBuf>,
+    /// Token manifest published by `noetaryn-data tokenize` (tokenizer v2),
+    /// read from the CAS at `--cas`.
+    #[arg(long, requires = "cas")]
+    pub(super) tokens: Option<Digest>,
     #[arg(long)]
-    pub(super) data: PathBuf,
+    pub(super) cas: Option<PathBuf>,
+    /// Documents of the token manifest held out for validation, per million.
+    #[arg(long, default_value_t = 1000)]
+    pub(super) valid_per_million: u32,
     #[arg(long)]
     pub(super) out: PathBuf,
     #[arg(long, default_value_t = 1)]
@@ -172,6 +189,10 @@ pub(super) struct TrainArgs {
     pub(super) steps: u64,
     #[arg(long, default_value_t = 32)]
     pub(super) batch: usize,
+    /// Sequences per micro-batch, recorded in the run (default: planned
+    /// from the device's total memory).
+    #[arg(long)]
+    pub(super) micro_batch: Option<usize>,
     #[arg(long, default_value_t = 1e-3)]
     pub(super) lr: f32,
     #[arg(long, default_value_t = 1e-4)]

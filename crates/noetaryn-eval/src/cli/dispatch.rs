@@ -139,6 +139,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 return Err(invalid("this checkpoint was already scored in this protocol"));
             }
             let loaded = load_checkpoint(&bytes)?;
+            loaded.config.require_tokenizer_v1()?;
             let (exam, exam_sha) = d.exam()?;
             let ctx = loaded.layout.config.ctx;
             let need = exam.longest_prompt() + d.protocol.exam.max_answer_tokens;

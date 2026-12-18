@@ -9,7 +9,7 @@ use std::time::Instant;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::corpus::dataset::{self, Exam};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
-use noetaryn_learn::model::Layout;
+use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::model::ngram::NGram;
 use noetaryn_learn::evaluation::stats::Spread;
 use noetaryn_learn::corpus::synth::{Corpus, SplitSeeds};
@@ -47,8 +47,9 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
             super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
         }
-        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, out } => {
-            let report = gpu_check::run(seed, batch, steps, &bench_batches, bench_steps, device)?;
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, shape, vocab, out } => {
+            let model = ModelConfig { vocab, ..shape.model() };
+            let report = gpu_check::run(model, seed, (batch, steps), &bench_batches, bench_steps, device)?;
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
@@ -61,6 +62,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
                 let ck = load_checkpoint(&bytes)?;
+                ck.config.require_tokenizer_v1()?;
                 let metrics = score(&ck.layout, &ck.state.params)?;
                 let candidate = json!({
                     "kind": "transformer",

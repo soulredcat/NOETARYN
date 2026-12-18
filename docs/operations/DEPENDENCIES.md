@@ -2,7 +2,7 @@
 
 Generated offline from `cargo metadata` over the exact versions pinned in `Cargo.lock`. Every crate was resolved from the local Cargo cache; nothing was downloaded. Regenerate after any `Cargo.lock` change. `python3 -I tools/checks/licenses.py` fails while this inventory is out of date, or when any package's license is not on the compatible list.
 
-Total third-party packages: 102. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
+Total third-party packages: 103. All licenses are permissive (MIT, Apache-2.0, BSD-style, ISC, Zlib, Unicode-3.0, BSL-1.0, Unlicense); no copyleft license is present.
 
 ## Direct dependencies
 
@@ -12,6 +12,7 @@ Total third-party packages: 102. All licenses are permissive (MIT, Apache-2.0, B
 | cudarc | 0.19.10 | MIT OR Apache-2.0 | CUDA driver, NVRTC, cuBLAS and cuBLASLt bindings (libraries loaded at run time) |
 | getrandom | 0.4.4 | MIT OR Apache-2.0 | operating-system randomness for the evaluator's exam seeds |
 | libc | 0.2.191 | MIT OR Apache-2.0 | renameat2, flock, posix_fadvise, getrusage, umask, geteuid |
+| memmap2 | 0.9.11 | MIT OR Apache-2.0 | read-only mappings of verified CAS objects (token shards read by training) |
 | serde | 1.0.230 | MIT OR Apache-2.0 | serialization framework |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON parsing and output |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 | SHA-256 (RustCrypto; SHA-NI detected at runtime) |
@@ -79,6 +80,7 @@ Total third-party packages: 102. All licenses are permissive (MIT, Apache-2.0, B
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | md-5 | 0.11.0 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
+| memmap2 | 0.9.11 | MIT OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.5 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |

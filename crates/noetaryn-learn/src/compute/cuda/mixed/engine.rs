@@ -36,7 +36,7 @@ const VALIDATION_SHARE: f64 = 0.1;
 /// a device with `total` bytes (at least 1).
 fn micro_batch(layout: &Layout, batch: usize, vp: usize, total: usize) -> usize {
     let c = layout.config;
-    let fixed = 22 * layout.total + 2 * (vp - c.vocab) * c.d_model + LOGIT_BYTES + (64 << 20);
+    let fixed = 19 * layout.total + 2 * (vp - c.vocab) * c.d_model + LOGIT_BYTES + (64 << 20);
     let budget = (total as f64 * MEMORY_SHARE) as usize;
     let fits = |m: usize| fixed + m * bytes_per_sequence(layout) <= budget;
     (1..=batch).rev().find(|&m| batch.is_multiple_of(m) && fits(m)).unwrap_or(1)
@@ -82,7 +82,7 @@ impl MixedEngine {
     }
 
     /// As [`MixedEngine::new`], with micro-batches of `micro` sequences when given.
-    pub(super) fn build(layout: &Layout, (batch, micro): (usize, Option<usize>), state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
+    pub fn build(layout: &Layout, (batch, micro): (usize, Option<usize>), state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
         libraries_present()?;
         let c = layout.config;
         if batch == 0 || state.params.len() != layout.total || layout.tok() != 0 {

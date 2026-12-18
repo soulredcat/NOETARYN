@@ -11,9 +11,11 @@
 mod checkpoint;
 mod run;
 mod state;
+mod stream;
 #[cfg(test)]
 mod tests;
 
 pub use checkpoint::*;
 pub use run::*;
 pub use state::*;
+pub use stream::*;

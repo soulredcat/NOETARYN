@@ -98,12 +98,29 @@ pub struct LanguageMetrics {
     pub bits_per_byte: f64,
 }
 
+/// Tokenized documents (`[BOS, ...]`) and the bytes of text they encode.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenDocs {
+    pub docs: Vec<Vec<u32>>,
+    pub bytes: u64,
+}
+
+impl TokenDocs {
+    /// Texts encoded with tokenizer v1, where every byte is a token.
+    pub fn bytes_v1(texts: &[String]) -> Self {
+        Self { docs: texts.iter().map(|t| encode_document(t)).collect(), bytes: texts.iter().map(|t| t.len() as u64).sum() }
+    }
+}
+
+/// Bits per byte of text over every prediction in `set`, whatever the tokenizer.
+pub fn language_tokens<S: Scorer>(scorer: &mut S, set: &TokenDocs, threads: usize) -> io::Result<LanguageMetrics> {
+    let bits: f64 = scorer.doc_bits(&set.docs, threads)?.iter().map(|r| r.0).sum();
+    Ok(LanguageMetrics { documents: set.docs.len(), bytes: set.bytes, bits_per_byte: bits / set.bytes.max(1) as f64 })
+}
+
+/// [`language_tokens`] of texts in tokenizer v1.
 pub fn language<S: Scorer>(scorer: &mut S, docs: &[String], threads: usize) -> io::Result<LanguageMetrics> {
-    let encoded: Vec<Vec<u32>> = docs.iter().map(|d| encode_document(d)).collect();
-    let results = scorer.doc_bits(&encoded, threads)?;
-    let bits: f64 = results.iter().map(|r| r.0).sum();
-    let bytes: u64 = results.iter().map(|r| r.1 as u64).sum();
-    Ok(LanguageMetrics { documents: docs.len(), bytes, bits_per_byte: bits / bytes.max(1) as f64 })
+    language_tokens(scorer, &TokenDocs::bytes_v1(docs), threads)
 }
 
 /// Minimal-pair accuracy: the grammatical sentence must receive strictly
@@ -249,50 +266,4 @@ pub fn condition_names() -> Vec<String> {
         .iter()
         .filter_map(|c| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::ModelConfig;
-
-    #[test]
-    fn sliding_window_scores_every_token_once() {
-        let config = ModelConfig { vocab: 257, ctx: 8, d_model: 8, n_layer: 1, n_head: 2, d_ff: 16 };
-        let layout = Layout::new(config);
-        let params = layout.init(1);
-        let mut scorer = ModelScorer { layout: &layout, params: &params };
-        for len in [2usize, 9, 10, 31] {
-            let doc: Vec<u32> = std::iter::once(BOS).chain((1..len as u32).map(|i| i % 200)).collect();
-            assert_eq!(scorer.doc_bits(&[doc], 1).unwrap()[0].1, len - 1, "{len}");
-            let windows = sliding_windows(config.ctx, len);
-            let scored: usize = windows.iter().map(|w| w.end - w.start - w.score_from).sum();
-            assert_eq!(scored, len - 1, "{len}: {windows:?}");
-            assert!(windows.iter().all(|w| w.end - w.start <= config.ctx + 1 && w.score_from >= 1));
-        }
-        // Untrained model: close to uniform, about log2(257) bits per byte.
-        let m = language(&mut scorer, &["The cat sleeps.".to_owned()], 2).unwrap();
-        assert!((m.bits_per_byte - 257f64.log2()).abs() < 0.2, "{}", m.bits_per_byte);
-    }
-
-    #[test]
-    fn interface_maps_outputs_to_canonical_answers() {
-        let plain = AnswerInterface { add_answer_order: DigitOrder::MostSignificantFirst, answer_after: None };
-        let lsd_trace = AnswerInterface { add_answer_order: DigitOrder::LeastSignificantFirst, answer_after: Some(',') };
-        assert_eq!(plain.canonical(Family::Add, "136"), "136");
-        assert_eq!(lsd_trace.canonical(Family::Add, "631"), "136");
-        assert_eq!(lsd_trace.canonical(Family::Chain, "c,a,7"), "7");
-        assert_eq!(lsd_trace.canonical(Family::Chain, "7"), "7");
-        assert_eq!(lsd_trace.canonical(Family::Reverse, "cba"), "cba");
-        assert_eq!(plain.canonical(Family::Chain, "c,a,7"), "c,a,7");
-    }
-
-    #[test]
-    fn majority_and_names() {
-        let ex = |a: &str| Example { family: Family::Chain, prompt: format!("chain:{a}"), answer: a.to_owned() };
-        let train = vec![ex("3"), ex("3"), ex("4")];
-        let m = majority(&train, &[ex("3"), ex("5")]);
-        assert_eq!((m["chain"].successes, m["chain"].trials), (1, 2));
-        assert_eq!(condition_names(), ["simple", "prepositional_attractor", "relative_clause_attractor"]);
-    }
 }

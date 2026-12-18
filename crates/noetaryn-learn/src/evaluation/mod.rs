@@ -6,3 +6,5 @@
 pub mod scoring;
 pub mod stats;
 pub mod verdict;
+#[cfg(test)]
+mod tests;

@@ -8,6 +8,8 @@ mod open;
 mod read;
 mod scan;
 
+pub use read::MappedObject;
+
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};

@@ -138,11 +138,12 @@ impl Layout {
         self.lnf_g
     }
 
-    /// Per-parameter weight-decay factor: 1 for matrices and embeddings.
-    pub fn decay_mask(&self) -> Vec<f32> {
-        let mut mask = vec![0f32; self.total];
+    /// Per-parameter weight-decay factor, one byte each: 1 for matrices and
+    /// embeddings, 0 otherwise.
+    pub fn decay_mask(&self) -> Vec<u8> {
+        let mut mask = vec![0u8; self.total];
         for t in self.tensors.iter().filter(|t| t.decay) {
-            mask[t.offset..t.offset + t.len()].fill(1.0);
+            mask[t.offset..t.offset + t.len()].fill(1);
         }
         mask
     }

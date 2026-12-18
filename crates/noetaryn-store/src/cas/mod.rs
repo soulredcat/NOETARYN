@@ -23,4 +23,4 @@ mod api;
 mod local;
 
 pub use api::*;
-pub use local::{LocalCas, CAS_FORMAT_FILE};
+pub use local::{LocalCas, MappedObject, CAS_FORMAT_FILE};

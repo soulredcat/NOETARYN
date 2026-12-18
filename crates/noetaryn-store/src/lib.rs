@@ -25,7 +25,7 @@ pub mod platform;
 pub mod testdata;
 
 pub use cas::{
-    CasError, CasOptions, FaultPoint, FsckReport, LocalCas, ObjectStore, PutOutcome, PutReceipt,
+    CasError, CasOptions, FaultPoint, FsckReport, LocalCas, MappedObject, ObjectStore, PutOutcome, PutReceipt,
     RecoveryReport, ScanEntry, VerifyOutcome,
 };
 pub use identity::digest::{Digest, DigestParseError, StreamHasher};
