@@ -59,6 +59,9 @@ impl TrainConfig {
         if self.tokenizer == Some(tokenizer::digest()) {
             return Err("tokenizer v1 is recorded by its absence".into());
         }
+        if !self.model.steps.is_shared() && self.tokenizer.is_some() {
+            return Err("isolated trace steps read the bytes of tokenizer v1".into());
+        }
         Ok(())
     }
 

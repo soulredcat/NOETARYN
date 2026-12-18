@@ -5,6 +5,7 @@
 use std::io;
 
 use super::*;
+use crate::model::Slot;
 
 impl InferEngine {
     /// After [`InferEngine::pass`]: the logits of row `rows[s]`, per s, a
@@ -33,7 +34,11 @@ impl InferEngine {
         if tokens.is_empty() || pos + tokens.len() > ctx {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} tokens after {pos} do not fit the context of {ctx}", tokens.len())));
         }
-        self.pass(tokens, &[0], &[pos as u32], tokens.len()).map_err(io::Error::other)?;
+        if !self.layout.config.steps.is_shared() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "isolated trace steps need the whole sequence; extend serves shared steps"));
+        }
+        let at: Vec<Slot> = (pos..pos + tokens.len()).map(|i| Slot { pos: i as u32, hole: [0, 0] }).collect();
+        self.pass(tokens, &[0], &[pos as u32], tokens.len(), &at).map_err(io::Error::other)?;
         self.row_logits(&[tokens.len() as u32 - 1], |_, _| Ok(())).map_err(io::Error::other)?;
         self.download(&self.b.logits, self.layout.config.vocab).map_err(io::Error::other)
     }

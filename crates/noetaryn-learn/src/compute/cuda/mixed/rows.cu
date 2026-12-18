@@ -37,10 +37,10 @@ __device__ __forceinline__ float block_max(float v, float* sh) {
   float r = sh[0]; __syncthreads(); return r;
 }
 
-// x[n] = tok[ids[n]] + pos[n % T]; one block per row.
-extern "C" __global__ void embed(float* x, const float* tok, const float* pos, const unsigned* ids, int T, int d) {
+// x[n] = tok[ids[n]] + pos[pos_ids[n]]; one block per row.
+extern "C" __global__ void embed(float* x, const float* tok, const float* pos, const unsigned* ids, const unsigned* pos_ids, int d) {
   size_t n = blockIdx.x;
-  for (int j = threadIdx.x; j < d; j += blockDim.x) x[n * d + j] = tok[(size_t)ids[n] * d + j] + pos[(n % T) * d + j];
+  for (int j = threadIdx.x; j < d; j += blockDim.x) x[n * d + j] = tok[(size_t)ids[n] * d + j] + pos[(size_t)pos_ids[n] * d + j];
 }
 
 // One warp per row (d a multiple of 4): y = (x - mean) * rstd * g + b in BF16;
@@ -143,21 +143,14 @@ extern "C" __global__ void xent(bf16* dl, float* loss, const float* logits, cons
   }
 }
 
-// Token-embedding gradient: one block per vocabulary entry sums the rows of
-// its occurrences (host-built index, ascending positions): O(N*d), ordered.
-extern "C" __global__ void embed_bwd_tok(float* gtok, const float* dx, const unsigned* start, const unsigned* order, int d) {
+// Embedding gradient: one block per embedding row (vocabulary entry or
+// position) sums the rows of dx that use it (host-built index, ascending
+// rows): O(N*d), ordered.
+extern "C" __global__ void embed_bwd(float* gtok, const float* dx, const unsigned* start, const unsigned* order, int d) {
   unsigned v = blockIdx.x; unsigned s = start[v], e = start[v + 1];
   if (s == e) return;
   for (int j = threadIdx.x; j < d; j += blockDim.x) {
     float a = 0.f; for (unsigned i = s; i < e; i++) a += dx[(size_t)order[i] * d + j];
     gtok[(size_t)v * d + j] += a;
-  }
-}
-
-extern "C" __global__ void embed_bwd_pos(float* gpos, const float* dx, int B, int T, int d) {
-  int t = blockIdx.x;
-  for (int j = threadIdx.x; j < d; j += blockDim.x) {
-    float a = 0.f; for (int b = 0; b < B; b++) a += dx[((size_t)b * T + t) * d + j];
-    gpos[(size_t)t * d + j] += a;
   }
 }

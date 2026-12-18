@@ -30,7 +30,7 @@ extern "C" __global__ void attn_delta(const bf16* y, const bf16* dy, float* delt
 // stay in registers as A fragments; keys stay in shared memory. Query,
 // output-gradient, log-sum-exp and delta tiles are double-buffered. On the
 // diagonal tile a warp skips 16-query groups that lie wholly before its keys.
-extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_kv(const bf16* qkv, const bf16* dy, const float* lse, const float* delta, bf16* dqkv, int T, int H, float c, float scale) {
+extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_kv(const bf16* qkv, const bf16* dy, const float* lse, const float* delta, const uint2* holes, bf16* dqkv, int T, int H, float c, float scale) {
   // Keys, then buffer i (query tile, output-gradient tile) at shm + (1 + 2i) * TILE * LD,
   // then buffer i's log-sum-exp and delta rows at rows + 2i * TILE.
   extern __shared__ __align__(16) bf16 shm[];
@@ -103,7 +103,8 @@ extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_kv(const bf16* qk
       }
     }
 
-    // P^T and dS^T; column i is a query, row j a key; i < T and j <= i are kept.
+    // P^T and dS^T; column i is a query, row j a key; i < T and j <= i are
+    // kept, unless j is in the hole of query i.
     const bool edge = diag || q0 + TILE > T;
 #pragma unroll
     for (int n = 0; n < TILE / 8; ++n) {
@@ -111,9 +112,15 @@ extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_kv(const bf16* qk
       for (int e = 0; e < 2; ++e) {
         const int ci = n * 8 + 2 * t + e;
         const float L = sl[ci], Dl = sdl[ci];
+#if HOLES
+        const uint2 hq = holes[(long long)b * T + min(q0 + ci, T - 1)];
+#endif
 #pragma unroll
         for (int r = 0; r < 2; ++r) {
-          const bool ok = !edge || (q0 + ci < T && k0 + row + 8 * r <= q0 + ci);
+          bool ok = !edge || (q0 + ci < T && k0 + row + 8 * r <= q0 + ci);
+#if HOLES
+          ok = ok && !(k0 + row + 8 * r >= (int)hq.x && k0 + row + 8 * r < (int)hq.y);
+#endif
           const float p = ok ? ex2(s[n][2 * r + e] * c - L) : 0.f;
           s[n][2 * r + e] = p;
           dp[n][2 * r + e] = p * (dp[n][2 * r + e] - Dl);
@@ -161,7 +168,7 @@ extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_kv(const bf16* qk
 // walks the key tiles up to the diagonal. Key and value tiles are
 // double-buffered. On the diagonal tile a warp skips 16-key groups that lie
 // wholly after its queries.
-extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_q(const bf16* qkv, const bf16* dy, const float* lse, const float* delta, bf16* dqkv, int T, int H, float c, float scale) {
+extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_q(const bf16* qkv, const bf16* dy, const float* lse, const float* delta, const uint2* holes, bf16* dqkv, int T, int H, float c, float scale) {
   // Buffer i: key tile at shm + 2i * TILE * LD, its value tile right after.
   extern __shared__ __align__(16) bf16 shm[];
   const int qb = gridDim.x - 1 - blockIdx.x, h = blockIdx.y, b = blockIdx.z;
@@ -194,6 +201,9 @@ extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_q(const bf16* qkv
     Dl[r] = i < T ? delta[at] : 0.f;
   }
 
+#if HOLES
+  const uint2 hole[2] = {holes[(long long)b * T + min(q0 + row, T - 1)], holes[(long long)b * T + min(q0 + row + 8, T - 1)]};
+#endif
   float dq[HD / 8][4];
 #pragma unroll
   for (int n = 0; n < HD / 8; ++n) dq[n][0] = dq[n][1] = dq[n][2] = dq[n][3] = 0.f;
@@ -229,14 +239,19 @@ extern "C" __global__ void __launch_bounds__(THREADS) attn_bwd_q(const bf16* qkv
       }
     }
 
-    // dS = P o (dP - delta); on the diagonal tile, key j > query i is masked.
+    // dS = P o (dP - delta); on the diagonal tile, key j > query i is masked,
+    // and on every tile a key in the query's hole.
 #pragma unroll
     for (int n = 0; n < TILE / 8; ++n) {
 #pragma unroll
       for (int r = 0; r < 2; ++r) {
 #pragma unroll
         for (int e = 0; e < 2; ++e) {
-          const bool ok = !diag || n * 8 + 2 * t + e <= row + 8 * r;
+          bool ok = !diag || n * 8 + 2 * t + e <= row + 8 * r;
+#if HOLES
+          const int j = kb * TILE + n * 8 + 2 * t + e;
+          ok = ok && !(j >= (int)hole[r].x && j < (int)hole[r].y);
+#endif
           const float p = ok ? ex2(s[n][2 * r + e] * c - L[r]) : 0.f;
           s[n][2 * r + e] = p * (dp[n][2 * r + e] - Dl[r]);
         }

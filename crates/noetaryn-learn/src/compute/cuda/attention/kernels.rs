@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Compiles the attention kernels for one head dimension and launches them.
+//! Compiles the attention kernels for one head dimension, with or without
+//! attention holes (isolated trace steps, model/steps.rs), and launches them.
 
 use std::sync::Arc;
 
@@ -30,10 +31,13 @@ pub struct Shape {
 
 /// Device addresses of one layer's attention tensors. BF16, row-major:
 /// `qkv` and `dqkv` `[B·T, 3D]` (queries, keys, values), `y` and `dy`
-/// `[B·T, D]`. FP32: `lse` and `delta` `[B, H, T]`.
+/// `[B·T, D]`. FP32: `lse` and `delta` `[B, H, T]`. With holes, `holes`
+/// holds `[B·T]` pairs of u32: the first key a query skips and the key after
+/// the last, as window indices, with the first at least 1; otherwise 0.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tensors {
     pub qkv: u64,
+    pub holes: u64,
     pub y: u64,
     pub lse: u64,
     pub dy: u64,
@@ -45,6 +49,7 @@ pub struct Tensors {
 pub struct Attention {
     stream: Arc<CudaStream>,
     head_dim: usize,
+    holes: bool,
     forward: CudaFunction,
     delta: CudaFunction,
     keys_values: CudaFunction,
@@ -53,7 +58,7 @@ pub struct Attention {
 
 impl std::fmt::Debug for Attention {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Attention").field("head_dim", &self.head_dim).finish_non_exhaustive()
+        f.debug_struct("Attention").field("head_dim", &self.head_dim).field("holes", &self.holes).finish_non_exhaustive()
     }
 }
 
@@ -69,8 +74,9 @@ fn keys_values_bytes(head_dim: usize) -> usize {
 
 impl Attention {
     /// Compiles the kernels for `head_dim` (a multiple of 16, at most 128)
-    /// on the device of `stream`; they need BF16 tensor cores (compute capability 8.0 or newer).
-    pub fn new(stream: Arc<CudaStream>, head_dim: usize) -> Result<Self, GpuError> {
+    /// on the device of `stream`, masking each query's hole when `holes`;
+    /// they need BF16 tensor cores (compute capability 8.0 or newer).
+    pub fn new(stream: Arc<CudaStream>, head_dim: usize, holes: bool) -> Result<Self, GpuError> {
         if head_dim == 0 || !head_dim.is_multiple_of(16) || head_dim > 128 {
             return Err(GpuError(format!("attention head dimension {head_dim} is not a multiple of 16 in 16..=128")));
         }
@@ -90,7 +96,7 @@ impl Attention {
                 prec_div: Some(true),
                 prec_sqrt: Some(true),
                 ftz: Some(false),
-                options: vec![format!("--gpu-architecture=compute_{major}{minor}"), format!("-DHD={head_dim}")],
+                options: vec![format!("--gpu-architecture=compute_{major}{minor}"), format!("-DHD={head_dim}"), format!("-DHOLES={}", u8::from(holes))],
                 ..Default::default()
             },
         )
@@ -101,7 +107,7 @@ impl Attention {
         for (f, bytes) in [(&forward, 4 * tile_bytes(head_dim)), (&keys_values, keys_values_bytes(head_dim)), (&queries, 4 * tile_bytes(head_dim))] {
             f.set_attribute(CUfunction_attribute::CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, bytes as i32).map_err(err)?;
         }
-        Ok(Self { stream, head_dim, forward, delta, keys_values, queries })
+        Ok(Self { stream, head_dim, holes, forward, delta, keys_values, queries })
     }
 
     /// One block of `threads` per (tile of `rows` positions, head, sequence).
@@ -124,7 +130,7 @@ impl Attention {
     pub unsafe fn forward(&self, s: Shape, x: &Tensors) -> Result<(), GpuError> {
         let (t, h, c, _) = self.scalars(s);
         let mut b = self.stream.launch_builder(&self.forward);
-        b.arg(&x.qkv).arg(&x.y).arg(&x.lse).arg(&t).arg(&h).arg(&c);
+        b.arg(&x.qkv).arg(&x.y).arg(&x.lse).arg(&x.holes).arg(&t).arg(&h).arg(&c);
         let rows = FWD_THREADS as usize / 2;
         // SAFETY: the parameter list matches attn_fwd; the caller guarantees the buffers.
         unsafe { b.launch(self.tiles(s, rows, FWD_THREADS, 4 * tile_bytes(self.head_dim))) }.map_err(err)?;
@@ -148,7 +154,7 @@ impl Attention {
         unsafe { b.launch(cfg) }.map_err(err)?;
         for (f, bytes) in [(&self.keys_values, keys_values_bytes(self.head_dim)), (&self.queries, 4 * tile_bytes(self.head_dim))] {
             let mut b = self.stream.launch_builder(f);
-            b.arg(&x.qkv).arg(&x.dy).arg(&x.lse).arg(&x.delta).arg(&x.dqkv).arg(&t).arg(&h).arg(&c).arg(&scale);
+            b.arg(&x.qkv).arg(&x.dy).arg(&x.lse).arg(&x.delta).arg(&x.holes).arg(&x.dqkv).arg(&t).arg(&h).arg(&c).arg(&scale);
             // SAFETY: the parameter lists of attn_bwd_kv and attn_bwd_q match; the caller guarantees the buffers.
             unsafe { b.launch(self.tiles(s, TILE, THREADS, bytes)) }.map_err(err)?;
         }

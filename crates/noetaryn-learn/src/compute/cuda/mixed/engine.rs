@@ -14,7 +14,7 @@ use crate::training::TrainState;
 
 /// Kernel sources and the kernels each defines.
 const SOURCES: [(&str, &[&str]); 2] = [
-    (include_str!("rows.cu"), &["embed", "ln_fwd", "ln_bwd", "ln_param_partial", "sum_chunks", "add_into", "xent", "embed_bwd_tok", "embed_bwd_pos"]),
+    (include_str!("rows.cu"), &["embed", "ln_fwd", "ln_bwd", "ln_param_partial", "sum_chunks", "add_into", "xent", "embed_bwd"]),
     (include_str!("update.cu"), &["sumsq_partial", "norm_clip", "adamw", "mirror"]),
 ];
 /// The BF16 token embedding is padded to a multiple of this many rows, so
@@ -96,7 +96,7 @@ impl MixedEngine {
         unsafe { ctx.disable_event_tracking() };
         // A stream of its own (not the legacy default stream), so a step can be captured as a graph.
         let stream = ctx.new_stream().map_err(err)?;
-        let attention = Attention::new(stream.clone(), c.head_dim())?;
+        let attention = Attention::new(stream.clone(), c.head_dim(), !c.steps.is_shared())?;
         let kernels = compile(&ctx, &SOURCES, &[])?;
         // Measured algorithms, kept in the algorithm table: the step runs the
         // fastest products and stays reproducible across processes.

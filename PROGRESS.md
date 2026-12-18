@@ -29,6 +29,11 @@
   - Validation and evaluator scoring run on the GPU in FP32.
   - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
 - Experiment lineage: the datasets, token shards, runs, checkpoints and evaluations of G1, G1b, R1, R2 and R3 are published in the private CAS and the PostgreSQL catalog (`tools/experiments/g1/publish.sh PRIVATE_ROOT NAME PROTOCOL`). For R1–R3 this includes one evaluation manifest of the independent evaluator's records, under the dataset and the run checkpoints. `catalog verify` found every cataloged object intact on 2026-12-18.
+- Isolated trace steps (`model/steps.rs`), the step mechanism ISSUES.md names for length generalization, built in the maximal engine before any experiment uses it (ADR-026):
+  - In a chain answer written as a lookup trace, each step attends to the tokens before the trace and to its own tokens only, at the positions of the trace's first step. A step's computation is then the same function of the prompt and the current node at every step.
+  - The CPU model, the GPU training step (attention holes, explicit positions) and GPU evaluation implement it. They agree with the CPU oracle, and a CPU test checks that logits of the same step at steps 1, 4 and 7 of a trace are bitwise identical (and differ with shared steps).
+  - Models with isolated steps are written as checkpoint format version 2, which earlier readers, the installed evaluator included, refuse. Shared-step training is bitwise unchanged.
+  - The mechanism reads tokenizer v1 bytes; a tokenizer v2 configuration with isolated steps is refused.
 - B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
 - B1 tokenizer v2 (`crates/noetaryn-tokenizer`, docs/phases/B1.md step 4): byte-level BPE with special tokens for documents and conversation roles, fitted deterministically. The `fit-tokenizer` and `tokenize` actions of `noetaryn-data` publish it and its u16 token shards to the CAS and catalog. Tested end to end on generated fixtures; not yet fitted on a real corpus.
 - B1 training input (docs/phases/B1.md): `train --tokens <manifest> --cas <store>` trains on published token shards.
@@ -56,7 +61,7 @@ Charter adoption (GOAL.md, ADR-023) started with an audit of what exists. No com
 | Running experiments | R1 training was stopped externally at step 4,450 of seed 1. It resumed from its step-4,000 checkpoint, and the losses at the five steps logged before and after the stop are bitwise identical (deterministic recovery on a real interruption). R1 evaluation: exam sealed (sha256 53b7b1ec…); 5 of the 6 frozen G1/G1b candidates scored before the stop. The interrupted sixth score signed nothing and used no slot. |
 | Model artifacts | All eight G1 and G1b checkpoints (3 seeds + control each) match the SHA-256 recorded by their training runs |
 | Evaluator | Installed binary c23a6022… built from 6b29752. The researcher account cannot list the state directory; the binary is root-owned; sudo permits only that binary as the evaluator account; a state-path override is ignored |
-| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 52, eval 9, data 7, tokenizer 7, catalog 3, noetaryn 2; workspace clippy clean |
+| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 58, eval 9, data 7, tokenizer 7, catalog 3, noetaryn 2; workspace clippy clean |
 | Compatibility with the charter | Rust, native CUDA and cuBLAS, Safetensors, token shards, SHA-256 and the CAS/PostgreSQL catalog are in place. The gaps are listed in ISSUES.md under "Open after B0". |
 
 ## G0-D evidence (2026-12-17)

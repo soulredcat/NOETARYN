@@ -57,7 +57,7 @@ impl MixedEngine {
             self.weight_gradient((d, d), a.y.at(l * nd), a.dxmid16.ptr, (o.w_o, o.b_o))?;
             let gy = Gemm { out: Elem::Bf16, ..Gemm::new(n, d, d, false, true) };
             self.mm(gy, Operands { a: a.dxmid16.ptr, b: self.w16(o.w_o), d: a.dy.ptr, ..Default::default() })?;
-            let t = Tensors { qkv: a.qkv.at(3 * l * nd), y: a.y.at(l * nd), lse: a.lse.at(l * heads), dy: a.dy.ptr, delta: a.delta.ptr, dqkv: a.dqkv.ptr };
+            let t = Tensors { qkv: a.qkv.at(3 * l * nd), holes: self.holes(i), y: a.y.at(l * nd), lse: a.lse.at(l * heads), dy: a.dy.ptr, delta: a.delta.ptr, dqkv: a.dqkv.ptr };
             // SAFETY: this layer's saved forward buffers and the step's scratch, sized for the step.
             unsafe { self.attention.backward(self.attention_shape(), &t) }?;
             self.weight_gradient((d, 3 * d), a.ln1.at(l * nd), a.dqkv.ptr, (o.w_qkv, o.b_qkv))?;
@@ -65,8 +65,9 @@ impl MixedEngine {
             self.layernorm_backward((dx, a.dx16.ptr), dxmid, dln, a.x.at(l * nd), o.ln1_g, (a.mean1.at(l * n), a.rstd1.at(l * n)))?;
         }
         let (tok, pos) = (lay.tok(), lay.pos());
-        let (start, order) = (a.tok_start.ptr + 4 * (i * (c.vocab + 1)) as u64, a.tok_order.ptr + 4 * (i * n) as u64);
-        self.launch("embed_bwd_tok", per_row(c.vocab), &[A::P(g(tok)), A::P(dx), A::P(start), A::P(order), int(d)])?;
-        self.launch("embed_bwd_pos", per_row(c.ctx), &[A::P(g(pos)), A::P(dx), int(self.micro), int(c.ctx), int(d)])
+        let (start, order) = (a.tok_start.at(i * (c.vocab + 1)), a.tok_order.at(i * n));
+        self.launch("embed_bwd", per_row(c.vocab), &[A::P(g(tok)), A::P(dx), A::P(start), A::P(order), int(d)])?;
+        let (start, order) = (a.pos_start.at(i * (c.ctx + 1)), a.pos_order.at(i * n));
+        self.launch("embed_bwd", per_row(c.ctx), &[A::P(g(pos)), A::P(dx), A::P(start), A::P(order), int(d)])
     }
 }

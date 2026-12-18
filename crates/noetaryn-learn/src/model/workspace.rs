@@ -32,6 +32,8 @@ pub struct Workspace {
     pub(super) dqkv: Vec<f32>,
     pub(super) dfc: Vec<f32>,
     pub(super) dp: Vec<f32>,
+    /// Position and attention hole of each token (steps.rs).
+    pub(super) slots: Vec<Slot>,
 }
 
 impl Workspace {
@@ -63,6 +65,7 @@ impl Workspace {
             dqkv: z(t * 3 * d),
             dfc: z(t * ff),
             dp: z(t),
+            slots: vec![Slot::default(); t],
         }
     }
 }

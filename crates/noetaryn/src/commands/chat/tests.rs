@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use noetaryn_learn::compute::cuda::infer::InferEngine;
-use noetaryn_learn::model::{generate_greedy, Layout, ModelConfig, Workspace};
+use noetaryn_learn::model::{generate_greedy, Layout, ModelConfig, Steps, Workspace};
 use noetaryn_learn::training::{save_checkpoint, TrainConfig, TrainState};
 use noetaryn_store::{CasOptions, LocalCas, ObjectStore};
 use noetaryn_tokenizer::bpe::{fit, Bpe, ChunkCounts, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
@@ -43,7 +43,7 @@ fn fixture(dir: &Path, tokenizer: bool) -> (Bpe, Layout, Vec<f32>) {
     let bpe = fit(&counts, 300).unwrap();
     cas.put_bytes(&bpe.spec_bytes()).unwrap();
     cas.put_bytes(&bpe.merges_bytes()).unwrap();
-    let model = ModelConfig { vocab: bpe.vocab_size() as usize, ctx: 48, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64 };
+    let model = ModelConfig { vocab: bpe.vocab_size() as usize, ctx: 48, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64, steps: Steps::Shared };
     let cfg = TrainConfig {
         model,
         seed: 3,

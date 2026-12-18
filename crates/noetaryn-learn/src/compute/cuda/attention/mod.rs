@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! NOETARYN's causal attention kernels: exact attention computed tile by
+//! NOETARYN's causal attention kernels, optionally with a hole of skipped
+//! keys per query (isolated trace steps): exact attention computed tile by
 //! tile in on-chip memory with an online softmax, on BF16 tensor cores with
 //! FP32 accumulation, and a deterministic backward pass (ADR-026).
 //!

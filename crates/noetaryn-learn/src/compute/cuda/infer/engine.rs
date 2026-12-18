@@ -10,7 +10,7 @@ use std::sync::Arc;
 use cudarc::driver::{result as drv, CudaContext, CudaFunction, CudaStream, DeviceRepr, LaunchConfig, ValidAsZeroBits};
 
 use super::*;
-use crate::model::Layout;
+use crate::model::{Layout, Slot};
 
 const SOURCES: [(&str, &[&str]); 2] = [
     (include_str!("rows.cu"), &["embed", "layernorm", "kv_store", "gather", "nll", "argmax"]),
@@ -43,6 +43,9 @@ pub(super) struct Buffers {
     targets: Buf<i32>,
     slot: Buf<u32>,
     pos0: Buf<u32>,
+    /// Embedding position and attention hole of each row (model/steps.rs).
+    pos: Buf<u32>,
+    holes: Buf<u32>,
     pub(super) rows: Buf<u32>,
     pub(super) next: Buf<u32>,
 }
@@ -152,7 +155,8 @@ impl InferEngine {
         if !c.d_model.is_multiple_of(4) || !c.d_ff.is_multiple_of(4) || hd > 128 {
             return Err(GpuError(format!("GPU evaluation needs d_model and d_ff divisible by 4 and a head dimension of at most 128, got {c:?}")));
         }
-        let kernels = compile(&ctx, &SOURCES, &[format!("-DHD={hd}")])?;
+        let holes = !c.steps.is_shared();
+        let kernels = compile(&ctx, &SOURCES, &[format!("-DHD={hd}"), format!("-DHOLES={}", u8::from(holes))])?;
         let lt = Lt::new(stream.clone())?;
         let ldv = c.vocab.next_multiple_of(4);
         let chunk = (LOGIT_BYTES / (4 * ldv)).max(1);
@@ -174,6 +178,8 @@ impl InferEngine {
             targets: alloc(&stream, n)?,
             slot: alloc(&stream, seqs)?,
             pos0: alloc(&stream, seqs)?,
+            pos: alloc(&stream, n)?,
+            holes: alloc(&stream, if holes { 2 * n } else { 0 })?,
             rows: alloc(&stream, seqs)?,
             next: alloc(&stream, seqs)?,
         };
@@ -203,17 +209,22 @@ impl InferEngine {
     }
 
     /// Runs `ids.len() / nq` sequences of `nq` rows through every block:
-    /// sequence s holds `ids[s * nq..][..nq]` at positions `pos0[s]..` and
-    /// keeps its keys and values in cache slot `slot[s]`.
-    pub(super) fn pass(&self, ids: &[u32], slot: &[u32], pos0: &[u32], nq: usize) -> Result<(), GpuError> {
+    /// sequence s holds `ids[s * nq..][..nq]` at cache positions `pos0[s]..`
+    /// and keeps its keys and values in cache slot `slot[s]`; row r adds the
+    /// embedding of position `at[r].pos` and skips the keys of `at[r].hole`.
+    pub(super) fn pass(&self, ids: &[u32], slot: &[u32], pos0: &[u32], nq: usize, at: &[Slot]) -> Result<(), GpuError> {
         let (lay, b) = (&self.layout, &self.b);
         let c = lay.config;
         let (n, d, ff, rows) = (slot.len(), c.d_model, c.d_ff, ids.len());
-        assert!(n <= self.seqs && rows == n * nq && pos0.len() == n && nq > 0, "pass outside the engine's plan");
+        assert!(n <= self.seqs && rows == n * nq && pos0.len() == n && at.len() == rows && nq > 0, "pass outside the engine's plan");
         self.upload(&b.ids, ids)?;
         self.upload(&b.slot, slot)?;
         self.upload(&b.pos0, pos0)?;
-        self.launch("embed", per_row(rows), &[A::P(b.x.ptr), A::P(self.w(lay.tok())), A::P(self.w(lay.pos())), A::P(b.ids.ptr), A::P(b.pos0.ptr), int(nq), int(d)])?;
+        self.upload(&b.pos, &at.iter().map(|s| s.pos).collect::<Vec<_>>())?;
+        if !c.steps.is_shared() {
+            self.upload(&b.holes, &at.iter().flat_map(|s| s.hole).collect::<Vec<_>>())?;
+        }
+        self.launch("embed", per_row(rows), &[A::P(b.x.ptr), A::P(self.w(lay.tok())), A::P(self.w(lay.pos())), A::P(b.ids.ptr), A::P(b.pos.ptr), int(d)])?;
         let fp32 = |m: usize, n: usize, k: usize| Gemm { input: Elem::F32, epilogue: Epilogue::Bias, ..Gemm::new(m, n, k, false, false) };
         let scale = 1.0 / (c.head_dim() as f32).sqrt();
         let attend = LaunchConfig { grid_dim: (nq.div_ceil(QUERY_TILE) as u32, c.n_head as u32, n as u32), block_dim: (ATTEND_THREADS, 1, 1), shared_mem_bytes: 0 };
@@ -224,7 +235,7 @@ impl InferEngine {
             self.layernorm(b.ln.ptr, b.x.ptr, o.ln1_g, rows)?;
             self.mm(fp32(rows, 3 * d, d), Operands { a: b.ln.ptr, b: self.w(o.w_qkv), d: b.qkv.ptr, bias: self.w(o.b_qkv), ..Default::default() })?;
             self.launch("kv_store", per_row(rows), &[cache[0], cache[1], A::P(b.qkv.ptr), seqs[0], seqs[1], seqs[2], seqs[3], seqs[4], int(c.head_dim())])?;
-            self.launch("attend", attend, &[A::P(b.y.ptr), A::P(b.qkv.ptr), cache[0], cache[1], seqs[0], seqs[1], seqs[2], seqs[3], seqs[4], A::F(scale)])?;
+            self.launch("attend", attend, &[A::P(b.y.ptr), A::P(b.qkv.ptr), cache[0], cache[1], seqs[0], seqs[1], seqs[2], seqs[3], seqs[4], A::P(b.holes.ptr), A::F(scale)])?;
             let ops = Operands { a: b.y.ptr, b: self.w(o.w_o), c: b.x.ptr, d: b.xmid.ptr, bias: self.w(o.b_o), aux: 0 };
             self.mm(Gemm { accumulate: true, ..fp32(rows, d, d) }, ops)?;
             self.layernorm(b.ln.ptr, b.xmid.ptr, o.ln2_g, rows)?;

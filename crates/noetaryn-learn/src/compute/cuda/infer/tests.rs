@@ -7,16 +7,21 @@ use super::*;
 use crate::compute::cpu::reference::ReferenceStepper;
 use crate::corpus::tokenizer::{encode, encode_document, BOS};
 use crate::evaluation::scoring::{ModelScorer, Scorer, TokenDocs};
-use crate::model::{Layout, ModelConfig};
+use crate::corpus::synth::{chain_trace, chain_with, Example};
+use crate::model::{Layout, ModelConfig, Steps};
 use crate::training::{train, TokenStream, TrainConfig, TrainState};
 
-const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 32, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64 };
+const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 32, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64, steps: Steps::Shared };
 
 /// A model trained briefly on the CPU, so its logits are far from uniform
 /// and greedy choices are not near-ties.
 fn trained() -> (Layout, Vec<f32>) {
+    trained_on(MODEL, (0..200).map(|i| encode_document(&format!("the cat {} sleeps. the dogs sleep.", i % 7))).collect())
+}
+
+fn trained_on(model: ModelConfig, docs: Vec<Vec<u32>>) -> (Layout, Vec<f32>) {
     let cfg = TrainConfig {
-        model: MODEL,
+        model,
         seed: 5,
         steps: 60,
         batch_sequences: 8,
@@ -34,8 +39,7 @@ fn trained() -> (Layout, Vec<f32>) {
         tokenizer: None,
         micro_batch: None,
     };
-    let layout = Layout::new(MODEL);
-    let docs: Vec<Vec<u32>> = (0..200).map(|i| encode_document(&format!("the cat {} sleeps. the dogs sleep.", i % 7))).collect();
+    let layout = Layout::new(model);
     let mut state = TrainState::fresh(&layout, cfg.seed);
     train(&cfg, &layout, &TokenStream::pack(docs, 5), &TokenDocs::default(), &mut state, &mut ReferenceStepper::new(&cfg, &layout), 2, u64::MAX, None, |_| Ok(())).unwrap();
     (layout, state.params)
@@ -111,12 +115,38 @@ fn untrained_models_of_every_head_width_score_like_the_cpu_scorer() {
     }
 }
 
+/// Isolated trace steps: chain documents with lookup traces, one past
+/// several windows, and their prompts, scored and decoded as the CPU model does.
+#[test]
+fn isolated_steps_score_and_decode_like_the_cpu_scorer() {
+    let _device = device_lock();
+    let model = ModelConfig { ctx: 48, steps: Steps::Isolated, ..MODEL };
+    let mut rng = crate::support::rng::Rng::new(31);
+    let examples: Vec<Example> = (0..300).filter_map(|i| chain_with(&mut rng, 1 + i % 4, &[1 + i % 2])).collect();
+    let docs: Vec<Vec<u32>> = examples.iter().map(|e| encode_document(&format!("{}{}", e.prompt, chain_trace(&e.prompt).unwrap()))).collect();
+    let (layout, params) = trained_on(model, docs[12..].to_vec());
+    let prompts: Vec<Vec<u32>> = examples[..12].iter().map(|e| encode_document(&e.prompt)).collect();
+    // The last document joins four, so its windows begin inside traces.
+    let mut scored = docs[..12].to_vec();
+    scored.push(docs[..4].concat());
+    assert!(scored[12].len() > 2 * model.ctx);
+    let mut cpu = ModelScorer { layout: &layout, params: &params };
+    let (want_bits, want_text) = (cpu.doc_bits(&scored, 4).unwrap(), cpu.greedy(&prompts, 12, 4).unwrap());
+    let Some(mut gpu) = engine_or_skip(&layout, &params, Some(5)) else { return };
+    for (i, (g, w)) in gpu.doc_bits(&scored, 1).unwrap().iter().zip(&want_bits).enumerate() {
+        let rel = (g.0 - w.0).abs() / w.0.abs().max(1e-12);
+        assert!(g.1 == w.1 && rel < 1e-5, "document {i}: {g:?} vs {w:?}");
+    }
+    assert_eq!(gpu.greedy(&prompts, 12, 1).unwrap(), want_text);
+    assert!(gpu.extend(&prompts[0], 0).is_err(), "extend serves shared steps only");
+}
+
 /// The B1 shape: the vocabulary of tokenizer v2 and a context of 1,024,
 /// documents up to past two windows.
 #[test]
 fn b1_shape_scores_like_the_cpu_scorer() {
     let _device = device_lock();
-    let model = ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128 };
+    let model = ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128, steps: Steps::Shared };
     let layout = Layout::new(model);
     let params = layout.init(21);
     let mut rng = crate::support::rng::Rng::new(22);

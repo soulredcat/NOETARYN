@@ -26,10 +26,10 @@ Open after B0 (GOAL.md, ADR-023):
   - E006 (exploratory) locates the break. R2 performs the lookup at the four answer positions it was trained on, plus one more. From the fifth step it writes an early digit, at any prompt length. Restating each step as its own query does not move the boundary.
   - G1b's chain accuracy comes from picking one of the values in the prompt: 100% with one value, about 1/k with k values.
   - R3 (E007) trained lookup steps at answer positions up to 12 by querying several chains per item; the boundary stayed at 4–5 steps per trace. Training data shaped this way does not make the step repeatable.
-  - The step limit is counted from the start of each trace. The remaining lever is a step mechanism whose computation cannot depend on its position within the trace, tested as a registered, bounded experiment against the Transformer baseline. Its pilot trains three seeds (ADR-028).
+  - The step limit is counted from the start of each trace. The remaining lever is a step mechanism whose computation cannot depend on its position within the trace. Isolated trace steps (`model/steps.rs`, PROGRESS.md) are built in the maximal engine; R4 tests them as a registered, bounded experiment against the Transformer baseline, after a three-seed pilot (ADR-028). Its independent evaluation needs the evaluator rebuilt and reinstalled by the owner, because the installed evaluator refuses checkpoint format version 2.
   - Reversal collapses at 11–12 letters, and addition does not reach 4 or more digits, for every candidate (E004, E005).
   - Each change aimed at these goes through a registered, bounded experiment against the Transformer baseline (ADR-027).
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
 - Tokenizer v1 is byte-level (257 symbols). Tokenizer v2 (byte-level BPE, its own identity) is built, but it can be fitted only once the corpus is acquired and the evaluator has held out its documents.
 - Training uses one GPU. Data-parallel and then tensor-parallel training, with a deterministic collective order, come when more than one device is available.
-- There is no inference interface (`noetaryn chat`), no conversational evaluation protocol, and no memory, routing or metacognitive component yet.
+- `noetaryn chat` is built but has no dialogue checkpoint to serve. There is no conversational evaluation protocol, and no memory, routing or metacognitive component yet.

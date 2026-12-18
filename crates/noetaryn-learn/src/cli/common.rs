@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use noetaryn_learn::corpus::dataset::{self, Exam};
 use noetaryn_learn::evaluation::scoring::{ExamSplits, Metrics};
-use noetaryn_learn::model::ModelConfig;
+use noetaryn_learn::model::{ModelConfig, Steps};
 use noetaryn_learn::evaluation::stats::Proportion;
 use noetaryn_learn::corpus::synth::SynthConfig;
 use noetaryn_learn::training::{peak_rss_bytes, write_atomic};
@@ -36,7 +36,7 @@ pub const DEFAULT_SYNTH: SynthConfig = SynthConfig {
 };
 
 /// Pre-registered model shape (docs/experiments/G1.md).
-pub const DEFAULT_MODEL: ModelConfig = ModelConfig { vocab: tokenizer::VOCAB_SIZE, ctx: 128, d_model: 128, n_layer: 4, n_head: 4, d_ff: 512 };
+pub const DEFAULT_MODEL: ModelConfig = ModelConfig { vocab: tokenizer::VOCAB_SIZE, ctx: 128, d_model: 128, n_layer: 4, n_head: 4, d_ff: 512, steps: Steps::Shared };
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

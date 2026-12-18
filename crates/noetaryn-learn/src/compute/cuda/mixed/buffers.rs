@@ -11,13 +11,6 @@ use super::*;
 use crate::model::Layout;
 use crate::training::TrainState;
 
-impl Buf<u16> {
-    /// Address of BF16 element `offset`.
-    pub(super) fn at(&self, offset: usize) -> u64 {
-        self.ptr + 2 * offset as u64
-    }
-}
-
 /// Allocates zeroed device buffers on one stream and counts their bytes.
 pub(super) struct Alloc<'a> {
     stream: &'a Arc<CudaStream>,
@@ -111,6 +104,18 @@ pub(super) struct Activations {
     pub(super) targets: Buf<u32>,
     pub(super) tok_start: Buf<u32>,
     pub(super) tok_order: Buf<u32>,
+    /// Position of each input row, and its rows grouped by position.
+    pub(super) pos_ids: Buf<u32>,
+    pub(super) pos_start: Buf<u32>,
+    pub(super) pos_order: Buf<u32>,
+    /// Attention hole of each input row, isolated trace steps only (model/steps.rs).
+    pub(super) holes: Buf<u32>,
+}
+
+/// Elements of the hole buffers for `rows` input rows: two per row with
+/// isolated trace steps, none otherwise.
+fn hole_len(layout: &Layout, rows: usize) -> usize {
+    if layout.config.steps.is_shared() { 0 } else { 2 * rows }
 }
 
 /// Device bytes, per sequence of a micro-batch, of the saved activations and
@@ -174,6 +179,10 @@ impl Activations {
             targets: alloc.zeros(all)?,
             tok_start: alloc.zeros(batch / micro * (c.vocab + 1))?,
             tok_order: alloc.zeros(all)?,
+            pos_ids: alloc.zeros(all)?,
+            pos_start: alloc.zeros(batch / micro * (c.ctx + 1))?,
+            pos_order: alloc.zeros(all)?,
+            holes: alloc.zeros(hole_len(layout, all))?,
         })
     }
 }
@@ -227,8 +236,12 @@ impl<T> Drop for Pinned<T> {
 pub(super) struct HostBatch {
     pub(super) ids: Pinned<u32>,
     pub(super) targets: Pinned<u32>,
-    pub(super) start: Pinned<u32>,
-    pub(super) order: Pinned<u32>,
+    pub(super) tok_start: Pinned<u32>,
+    pub(super) tok_order: Pinned<u32>,
+    pub(super) pos_ids: Pinned<u32>,
+    pub(super) pos_start: Pinned<u32>,
+    pub(super) pos_order: Pinned<u32>,
+    pub(super) holes: Pinned<u32>,
     /// Learning rate and the two AdamW bias corrections.
     pub(super) scalars: Pinned<f32>,
     pub(super) losses: Pinned<f32>,
@@ -241,8 +254,12 @@ impl HostBatch {
         Ok(Self {
             ids: Pinned::new(ctx, all)?,
             targets: Pinned::new(ctx, all)?,
-            start: Pinned::new(ctx, batch / micro * (layout.config.vocab + 1))?,
-            order: Pinned::new(ctx, all)?,
+            tok_start: Pinned::new(ctx, batch / micro * (layout.config.vocab + 1))?,
+            tok_order: Pinned::new(ctx, all)?,
+            pos_ids: Pinned::new(ctx, all)?,
+            pos_start: Pinned::new(ctx, batch / micro * (layout.config.ctx + 1))?,
+            pos_order: Pinned::new(ctx, all)?,
+            holes: Pinned::new(ctx, hole_len(layout, all))?,
             scalars: Pinned::new(ctx, 3)?,
             losses: Pinned::new(ctx, all)?,
             norm: Pinned::new(ctx, 1)?,

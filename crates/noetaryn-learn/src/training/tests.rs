@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
-use crate::model::ModelConfig;
+use crate::model::{ModelConfig, Steps};
 
-#[test]
-fn lr_schedule_shape() {
-    let model = ModelConfig { vocab: 257, ctx: 16, d_model: 16, n_layer: 2, n_head: 2, d_ff: 32 };
-    let cfg = TrainConfig {
-        model,
+fn config(steps: Steps) -> TrainConfig {
+    TrainConfig {
+        model: ModelConfig { vocab: 257, ctx: 16, d_model: 16, n_layer: 2, n_head: 2, d_ff: 32, steps },
         seed: 5,
         steps: 100,
         batch_sequences: 8,
@@ -23,7 +21,12 @@ fn lr_schedule_shape() {
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
-    };
+    }
+}
+
+#[test]
+fn lr_schedule_shape() {
+    let cfg = config(Steps::Shared);
     assert!(cfg.lr_at(0) < cfg.lr_at(4));
     assert!((cfg.lr_at(4) - cfg.lr).abs() < 1e-9);
     assert!((cfg.lr_at(100) - cfg.min_lr).abs() < 1e-7);
@@ -49,4 +52,22 @@ fn stream_windows_are_the_shuffled_documents_concatenated() {
         }
     }
     assert!(TokenStream::pack(vec![], 1).is_empty());
+}
+
+#[test]
+fn isolated_steps_are_checkpoint_version_2_and_need_tokenizer_v1() {
+    for (steps, version) in [(Steps::Shared, "\"format_version\":\"1\""), (Steps::Isolated, "\"format_version\":\"2\"")] {
+        let cfg = config(steps);
+        let layout = crate::model::Layout::new(cfg.model);
+        let params = layout.init(1);
+        let state = TrainState { step: 3, m: vec![0.0; params.len()], v: vec![0.0; params.len()], params, sampler: crate::support::rng::Rng::new(2) };
+        let mut bytes = checkpoint_bytes(&cfg, &layout, &state).unwrap();
+        assert_eq!(load_checkpoint(&bytes).unwrap().config, cfg);
+        // The version is in the header; relabelling either way is refused.
+        let at = bytes.windows(version.len()).position(|w| w == version.as_bytes()).unwrap();
+        bytes[at + version.len() - 2] = if steps == Steps::Shared { b'2' } else { b'1' };
+        assert!(load_checkpoint(&bytes).unwrap_err().to_string().contains("does not match its trace steps"));
+    }
+    let cfg = TrainConfig { tokenizer: Some(noetaryn_store::Digest::of(b"tokenizer v2")), ..config(Steps::Isolated) };
+    assert!(cfg.validate().unwrap_err().contains("tokenizer v1"));
 }

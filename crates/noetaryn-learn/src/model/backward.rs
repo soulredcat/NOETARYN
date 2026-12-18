@@ -121,7 +121,7 @@ pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Work
     for (t, &tok) in tokens.iter().enumerate() {
         let row = &ws.dx[t * d..(t + 1) * d];
         axpy(&mut g[layout.tok + tok as usize * d..][..d], 1.0, row);
-        axpy(&mut g[layout.pos + t * d..][..d], 1.0, row);
+        axpy(&mut g[layout.pos + ws.slots[t].pos as usize * d..][..d], 1.0, row);
     }
     (nll, n)
 }

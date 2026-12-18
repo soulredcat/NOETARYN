@@ -21,11 +21,10 @@ impl<T> Buf<T> {
         };
         Self { _slice: slice, ptr }
     }
-}
 
-impl Buf<f32> {
+    /// Address of element `offset`.
     pub(super) fn at(&self, offset: usize) -> u64 {
-        self.ptr + 4 * offset as u64
+        self.ptr + (size_of::<T>() * offset) as u64
     }
 }
 

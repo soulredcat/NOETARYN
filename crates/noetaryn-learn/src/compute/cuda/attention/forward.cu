@@ -13,11 +13,13 @@
 // sum l) across key tiles. Key and value tiles are double-buffered: the next
 // pair loads while the current one is used. A warp skips key tiles and
 // 16-key groups that lie wholly after its rows. No atomics, fixed reduction
-// order: bitwise reproducible.
+// order: bitwise reproducible. Compiled with -DHOLES=1, query i also skips
+// the keys holes[i].x .. holes[i].y - 1 (isolated trace steps; key 0 is never
+// skipped, so every row has a visible key in its first tile).
 
 #define FWD_ROWS (16 * FWD_WARPS)
 
-extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* qkv, bf16* y, float* lse, int T, int H, float c) {
+extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* qkv, bf16* y, float* lse, const uint2* holes, int T, int H, float c) {
   // Buffer i: key tile at shm + 2i * TILE * LD, its value tile right after.
   extern __shared__ __align__(16) bf16 shm[];
   const int qb = gridDim.x - 1 - blockIdx.x, h = blockIdx.y, b = blockIdx.z;
@@ -43,6 +45,9 @@ extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* q
 #pragma unroll
   for (int n = 0; n < HD / 8; ++n) o[n][0] = o[n][1] = o[n][2] = o[n][3] = 0.f;
   float m[2] = {NEG_INF, NEG_INF}, l[2] = {0.f, 0.f};
+#if HOLES
+  const uint2 hole[2] = {holes[(long long)b * T + min(w0 + g, T - 1)], holes[(long long)b * T + min(w0 + g + 8, T - 1)]};
+#endif
 
   for (int kb = 0; kb <= last; ++kb) {
     const bf16* kt = shm + (kb & 1) * 2 * TILE * LD;
@@ -74,7 +79,7 @@ extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* q
         }
       }
 
-      // Online softmax; key j > query i is masked.
+      // Online softmax; key j > query i, and a key in the query's hole, is masked.
 #pragma unroll
       for (int r = 0; r < 2; ++r) {
         const int i = w0 + g + 8 * r;
@@ -84,7 +89,11 @@ extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* q
 #pragma unroll
           for (int e = 0; e < 2; ++e) {
             float v = s[n][2 * r + e] * c;
-            if (diag && k0 + n * 8 + 2 * t + e > i) v = NEG_INF;
+            const int j = k0 + n * 8 + 2 * t + e;
+            if (diag && j > i) v = NEG_INF;
+#if HOLES
+            if (j >= (int)hole[r].x && j < (int)hole[r].y) v = NEG_INF;
+#endif
             s[n][2 * r + e] = v;
             mx = fmaxf(mx, v);
           }

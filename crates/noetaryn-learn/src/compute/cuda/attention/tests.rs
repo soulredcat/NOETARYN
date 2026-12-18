@@ -37,14 +37,16 @@ struct Run {
     dqkv: Vec<u16>,
 }
 
-fn run(stream: &Arc<CudaStream>, att: &Attention, s: Shape, d: usize, qkv: &[u16], dy: &[u16]) -> Run {
+fn run(stream: &Arc<CudaStream>, att: &Attention, s: Shape, d: usize, qkv: &[u16], dy: &[u16], holes: &[u32]) -> Run {
     let n = s.batch * s.ctx;
     let rows = s.batch * s.heads * s.ctx;
     let up = |v: &[u16]| stream.clone_htod(v).unwrap();
     let (qkv_d, dy_d, y_d, dqkv_d) = (up(qkv), up(dy), up(&vec![UNSET; n * d]), up(&vec![UNSET; n * 3 * d]));
     let (lse_d, delta_d): (CudaSlice<f32>, CudaSlice<f32>) = (stream.alloc_zeros(rows).unwrap(), stream.alloc_zeros(rows).unwrap());
+    let holes_d: Option<CudaSlice<u32>> = (!holes.is_empty()).then(|| stream.clone_htod(holes).unwrap());
     let p = |b: &CudaSlice<u16>| b.device_ptr(stream).0;
-    let x = Tensors { qkv: p(&qkv_d), y: p(&y_d), lse: lse_d.device_ptr(stream).0, dy: p(&dy_d), delta: delta_d.device_ptr(stream).0, dqkv: p(&dqkv_d) };
+    let holes = holes_d.as_ref().map_or(0, |h| h.device_ptr(stream).0);
+    let x = Tensors { qkv: p(&qkv_d), holes, y: p(&y_d), lse: lse_d.device_ptr(stream).0, dy: p(&dy_d), delta: delta_d.device_ptr(stream).0, dqkv: p(&dqkv_d) };
     // SAFETY: every buffer above has the documented size for `s` and `d`.
     unsafe {
         att.forward(s, &x).unwrap();
@@ -53,8 +55,9 @@ fn run(stream: &Arc<CudaStream>, att: &Attention, s: Shape, d: usize, qkv: &[u16
     Run { y: stream.clone_dtoh(&y_d).unwrap(), lse: stream.clone_dtoh(&lse_d).unwrap(), dqkv: stream.clone_dtoh(&dqkv_d).unwrap() }
 }
 
-/// FP64 causal attention and its gradients: `y`, base-2 `lse` and `dqkv`.
-fn reference(s: Shape, hd: usize, qkv: &[f64], dy: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+/// FP64 causal attention and its gradients: `y`, base-2 `lse` and `dqkv`;
+/// query `i` of sequence `b` skips the keys of its hole when `holes` is not empty.
+fn reference(s: Shape, hd: usize, qkv: &[f64], dy: &[f64], holes: &[u32]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let (t, h) = (s.ctx, s.heads);
     let d = h * hd;
     let scale = 1.0 / (hd as f64).sqrt();
@@ -64,7 +67,8 @@ fn reference(s: Shape, hd: usize, qkv: &[f64], dy: &[f64]) -> (Vec<f64>, Vec<f64
             let at = |i: usize, part: usize, e: usize| (b * t + i) * 3 * d + part * d + hh * hd + e;
             let dot = |x: &dyn Fn(usize) -> f64, z: &dyn Fn(usize) -> f64| (0..hd).map(|e| x(e) * z(e)).sum::<f64>();
             for i in 0..t {
-                let sc: Vec<f64> = (0..=i).map(|j| scale * dot(&|e| qkv[at(i, 0, e)], &|e| qkv[at(j, 1, e)])).collect();
+                let hole = |j: usize| !holes.is_empty() && (holes[2 * (b * t + i)] as usize..holes[2 * (b * t + i) + 1] as usize).contains(&j);
+                let sc: Vec<f64> = (0..=i).map(|j| if hole(j) { f64::NEG_INFINITY } else { scale * dot(&|e| qkv[at(i, 0, e)], &|e| qkv[at(j, 1, e)]) }).collect();
                 let m = sc.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
                 let sum: f64 = sc.iter().map(|v| (v - m).exp()).sum();
                 let p: Vec<f64> = sc.iter().map(|v| (v - m).exp() / sum).collect();
@@ -112,19 +116,36 @@ fn inputs(rng: &mut Rng, s: Shape, d: usize, sharp: f64) -> (Vec<u16>, Vec<f64>,
     (qkv, qv, dy, dv)
 }
 
-/// Runs one case and checks every output against the FP64 reference.
-fn check(stream: &Arc<CudaStream>, hd: usize, s: Shape, sharp: f64, seed: u64) {
+/// Random holes: half the queries skip a run of keys inside `1..i`.
+fn random_holes(rng: &mut Rng, s: Shape) -> Vec<u32> {
+    let mut holes = Vec::with_capacity(2 * s.batch * s.ctx);
+    for _ in 0..s.batch {
+        for i in 0..s.ctx as u64 {
+            let (lo, hi) = if i < 2 || rng.below(2) == 0 { (0, 0) } else {
+                let lo = 1 + rng.below(i - 1);
+                (lo, lo + rng.below(i - lo + 1))
+            };
+            holes.extend([lo as u32, hi as u32]);
+        }
+    }
+    holes
+}
+
+/// Runs one case, with random holes when `holes`, and checks every output
+/// against the FP64 reference.
+fn check(stream: &Arc<CudaStream>, hd: usize, s: Shape, sharp: f64, seed: u64, holes: bool) {
     let d = s.heads * hd;
-    let att = Attention::new(stream.clone(), hd).unwrap();
+    let att = Attention::new(stream.clone(), hd, holes).unwrap();
     let mut rng = Rng::new(seed);
     let (qkv, qv, dy, dv) = inputs(&mut rng, s, d, sharp);
-    let r = run(stream, &att, s, d, &qkv, &dy);
-    let (y, lse, dqkv) = reference(s, hd, &qv, &dv);
+    let holes = if holes { random_holes(&mut rng, s) } else { Vec::new() };
+    let r = run(stream, &att, s, d, &qkv, &dy, &holes);
+    let (y, lse, dqkv) = reference(s, hd, &qv, &dv, &holes);
     let ey = max_rel(&r.y, &y, |_| true);
     let el = r.lse.iter().zip(&lse).map(|(g, w)| (f64::from(*g) - w).abs()).fold(0.0, f64::max);
     let part = |p: usize| max_rel(&r.dqkv, &dqkv, |i| (i % (3 * d)) / d == p);
     let (eq, ek, ev) = (part(0), part(1), part(2));
-    eprintln!("hd {hd} {s:?} sharp {sharp}: y {ey:.2e} lse {el:.2e} dq {eq:.2e} dk {ek:.2e} dv {ev:.2e}");
+    eprintln!("hd {hd} {s:?} sharp {sharp} holes {}: y {ey:.2e} lse {el:.2e} dq {eq:.2e} dk {ek:.2e} dv {ev:.2e}", !holes.is_empty());
     assert!(ey < 1e-2, "y error {ey}");
     assert!(el < 1e-4, "lse error {el}");
     for (name, e) in [("dq", eq), ("dk", ek), ("dv", ev)] {
@@ -137,7 +158,7 @@ fn every_head_dimension_matches_fp64_attention() {
     let _device = device_lock();
     let Some(stream) = stream() else { return };
     for (i, hd) in [16, 32, 64, 128].into_iter().enumerate() {
-        check(&stream, hd, Shape { batch: 2, ctx: 150, heads: 3 }, 1.0, 7 + i as u64);
+        check(&stream, hd, Shape { batch: 2, ctx: 150, heads: 3 }, 1.0, 7 + i as u64, false);
     }
 }
 
@@ -145,9 +166,19 @@ fn every_head_dimension_matches_fp64_attention() {
 fn whole_tiles_sharp_scores_and_one_position_match_fp64_attention() {
     let _device = device_lock();
     let Some(stream) = stream() else { return };
-    check(&stream, 64, Shape { batch: 1, ctx: 256, heads: 2 }, 6.0, 11);
-    check(&stream, 64, Shape { batch: 3, ctx: 1, heads: 4 }, 1.0, 13);
-    check(&stream, 32, Shape { batch: 2, ctx: 65, heads: 1 }, 3.0, 17);
+    check(&stream, 64, Shape { batch: 1, ctx: 256, heads: 2 }, 6.0, 11, false);
+    check(&stream, 64, Shape { batch: 3, ctx: 1, heads: 4 }, 1.0, 13, false);
+    check(&stream, 32, Shape { batch: 2, ctx: 65, heads: 1 }, 3.0, 17, false);
+}
+
+#[test]
+fn attention_holes_match_fp64_attention() {
+    let _device = device_lock();
+    let Some(stream) = stream() else { return };
+    for (i, hd) in [32, 64].into_iter().enumerate() {
+        check(&stream, hd, Shape { batch: 2, ctx: 150, heads: 3 }, 2.0, 23 + i as u64, true);
+    }
+    check(&stream, 64, Shape { batch: 1, ctx: 256, heads: 2 }, 6.0, 29, true);
 }
 
 #[test]
@@ -156,9 +187,9 @@ fn forward_and_backward_are_bitwise_reproducible() {
     let Some(stream) = stream() else { return };
     let (hd, s) = (64, Shape { batch: 4, ctx: 512, heads: 12 });
     let d = s.heads * hd;
-    let att = Attention::new(stream.clone(), hd).unwrap();
+    let att = Attention::new(stream.clone(), hd, false).unwrap();
     let (qkv, _, dy, _) = inputs(&mut Rng::new(19), s, d, 2.0);
-    let (a, b) = (run(&stream, &att, s, d, &qkv, &dy), run(&stream, &att, s, d, &qkv, &dy));
+    let (a, b) = (run(&stream, &att, s, d, &qkv, &dy, &[]), run(&stream, &att, s, d, &qkv, &dy, &[]));
     assert!(a.y == b.y && a.dqkv == b.dqkv);
     assert!(a.lse.iter().zip(&b.lse).all(|(x, y)| x.to_bits() == y.to_bits()));
     assert!(!a.dqkv.contains(&UNSET) && !a.y.contains(&UNSET));

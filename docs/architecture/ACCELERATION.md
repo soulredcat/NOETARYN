@@ -54,6 +54,8 @@ No experiment runs until this engine is built, validated against the oracle and 
    - The forward pass keeps each query's base-2 log-sum-exp, from which the backward pass rebuilds the probabilities.
    - The backward pass reduces key and value gradients in one kernel per key tile and query gradients in one kernel per query tile. It recomputes scores instead of using atomics, so gradients are bitwise reproducible.
    - Tests compare outputs and gradients with FP64 attention of the same BF16 inputs for head dimensions 16 to 128, partial tiles, sharp softmaxes and a single position: errors stay within BF16 rounding.
+   - Isolated trace steps (`model/steps.rs`) compile the kernels a second way, with `-DHOLES=1`. Each query then also skips one run of keys, its hole, read per row. The baseline build contains no hole test, so it runs at the same speed and gives bitwise the same results. Holes are tested against FP64 attention with random holes per query.
+   - Every engine adds the embedding of an explicit position per row, so a trace step can sit at the positions of the trace's first step. The position gradient reuses the token gradient's index of rows grouped by key, summed in row order: bitwise the same as summing over sequences.
 3. **Mixed-precision training step: built** (`compute/cuda/mixed/`).
    - FP32 master weights and AdamW moments. The fused AdamW kernel also writes a BF16 copy of the weights, which every product reads; the copy pads the token embedding to a multiple of 64 rows.
    - FP32 residual stream. The residual additions, biases, GELU and its derivative, and bias gradients run in product epilogues.

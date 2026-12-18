@@ -2,11 +2,11 @@
 use super::scoring::*;
 use crate::corpus::synth::{Example, Family};
 use crate::corpus::tokenizer::BOS;
-use crate::model::{Layout, ModelConfig};
+use crate::model::{Layout, ModelConfig, Steps};
 
 #[test]
 fn sliding_window_scores_every_token_once() {
-    let config = ModelConfig { vocab: 257, ctx: 8, d_model: 8, n_layer: 1, n_head: 2, d_ff: 16 };
+    let config = ModelConfig { vocab: 257, ctx: 8, d_model: 8, n_layer: 1, n_head: 2, d_ff: 16, steps: Steps::Shared };
     let layout = Layout::new(config);
     let params = layout.init(1);
     let mut scorer = ModelScorer { layout: &layout, params: &params };
@@ -46,7 +46,7 @@ fn majority_and_names() {
 
 #[test]
 fn bits_per_byte_counts_text_bytes_whatever_the_tokens() {
-    let config = ModelConfig { vocab: 300, ctx: 8, d_model: 8, n_layer: 1, n_head: 2, d_ff: 16 };
+    let config = ModelConfig { vocab: 300, ctx: 8, d_model: 8, n_layer: 1, n_head: 2, d_ff: 16, steps: Steps::Shared };
     let layout = Layout::new(config);
     let params = layout.init(3);
     let mut scorer = ModelScorer { layout: &layout, params: &params };

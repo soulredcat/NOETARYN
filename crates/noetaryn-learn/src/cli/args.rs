@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use noetaryn_learn::model::ModelConfig;
+use noetaryn_learn::model::{ModelConfig, Steps};
 use noetaryn_store::Digest;
 
 use super::*;
@@ -147,11 +147,14 @@ pub(super) struct ShapeArgs {
     pub(super) heads: usize,
     #[arg(long, default_value_t = 512)]
     pub(super) d_ff: usize,
+    /// What the steps of a lookup trace attend to: shared or isolated (model/steps.rs).
+    #[arg(long, default_value = "shared")]
+    pub(super) trace_steps: Steps,
 }
 
 impl ShapeArgs {
     pub(super) fn model(&self) -> ModelConfig {
-        ModelConfig { ctx: self.ctx, d_model: self.d_model, n_layer: self.layers, n_head: self.heads, d_ff: self.d_ff, ..DEFAULT_MODEL }
+        ModelConfig { ctx: self.ctx, d_model: self.d_model, n_layer: self.layers, n_head: self.heads, d_ff: self.d_ff, steps: self.trace_steps, ..DEFAULT_MODEL }
     }
 }
 

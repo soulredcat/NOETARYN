@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::support::rng::Rng;
 
+use super::Steps;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelConfig {
     pub vocab: usize,
@@ -13,6 +15,8 @@ pub struct ModelConfig {
     pub n_layer: usize,
     pub n_head: usize,
     pub d_ff: usize,
+    #[serde(default, skip_serializing_if = "Steps::is_shared")]
+    pub steps: Steps,
 }
 
 impl ModelConfig {

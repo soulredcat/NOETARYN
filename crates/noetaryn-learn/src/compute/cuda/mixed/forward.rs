@@ -2,11 +2,13 @@
 //! A step's inputs and the forward pass through the blocks.
 
 use super::*;
+use crate::model::Tracer;
 
 impl MixedEngine {
     /// Writes the inputs and targets of `windows` (`batch` windows of
-    /// `ctx + 1` tokens) and, per micro-batch, the token → positions index of
-    /// the embedding gradient (a counting sort) into the host batch.
+    /// `ctx + 1` tokens), their positions and attention holes
+    /// (model/steps.rs) and, per micro-batch, the indices of the embedding
+    /// gradients (rows grouped by token and by position) into the host batch.
     pub(super) fn stage(&mut self, windows: &[u32]) -> Result<(), GpuError> {
         let c = self.layout.config;
         let (t, vocab, n) = (c.ctx, c.vocab, self.rows());
@@ -22,22 +24,29 @@ impl MixedEngine {
             ids.copy_from_slice(&w[..t]);
             targets.copy_from_slice(&w[1..]);
         }
-        let mut fill = vec![0u32; vocab];
-        for ((ids, start), order) in ids.chunks(n).zip(h.start.slice_mut().chunks_mut(vocab + 1)).zip(h.order.slice_mut().chunks_mut(n)) {
-            start.fill(0);
-            for &id in ids {
-                start[id as usize + 1] += 1;
-            }
-            for i in 0..vocab {
-                start[i + 1] += start[i];
-            }
-            fill.copy_from_slice(&start[..vocab]);
-            for (pos, &id) in ids.iter().enumerate() {
-                order[fill[id as usize] as usize] = pos as u32;
-                fill[id as usize] += 1;
+        let isolated = !c.steps.is_shared();
+        for (k, w) in windows.chunks(t + 1).enumerate() {
+            let mut tracer = Tracer::new(c.steps);
+            for (j, &id) in w[..t].iter().enumerate() {
+                let slot = tracer.push(id);
+                h.pos_ids.slice_mut()[k * t + j] = slot.pos;
+                if isolated {
+                    h.holes.slice_mut()[2 * (k * t + j)..][..2].copy_from_slice(&slot.hole);
+                }
             }
         }
+        let mut fill = Vec::new();
+        for (i, ids) in h.ids.slice().chunks(n).enumerate() {
+            group_rows(ids, &mut h.tok_start.slice_mut()[i * (vocab + 1)..][..vocab + 1], &mut h.tok_order.slice_mut()[i * n..][..n], &mut fill);
+            let pos = &h.pos_ids.slice()[i * n..][..n];
+            group_rows(pos, &mut h.pos_start.slice_mut()[i * (t + 1)..][..t + 1], &mut h.pos_order.slice_mut()[i * n..][..n], &mut fill);
+        }
         Ok(())
+    }
+
+    /// Device address of micro-batch `i`'s attention holes; 0 without holes.
+    pub(super) fn holes(&self, i: usize) -> u64 {
+        if self.layout.config.steps.is_shared() { 0 } else { self.a.holes.at(2 * i * self.rows()) }
     }
 
     /// Queues the copies of the staged batch and step scalars to the device.
@@ -45,8 +54,14 @@ impl MixedEngine {
         let (a, h) = (&self.a, &self.host);
         self.copy_in(&a.ids, &h.ids)?;
         self.copy_in(&a.targets, &h.targets)?;
-        self.copy_in(&a.tok_start, &h.start)?;
-        self.copy_in(&a.tok_order, &h.order)?;
+        self.copy_in(&a.tok_start, &h.tok_start)?;
+        self.copy_in(&a.tok_order, &h.tok_order)?;
+        self.copy_in(&a.pos_ids, &h.pos_ids)?;
+        self.copy_in(&a.pos_start, &h.pos_start)?;
+        self.copy_in(&a.pos_order, &h.pos_order)?;
+        if !self.layout.config.steps.is_shared() {
+            self.copy_in(&a.holes, &h.holes)?;
+        }
         self.copy_in(&a.scalars, &h.scalars)
     }
 
@@ -73,15 +88,14 @@ impl MixedEngine {
         let c = lay.config;
         let (n, d, ff) = (self.rows(), c.d_model, c.d_ff);
         let (nd, nff, heads) = (n * d, n * ff, self.micro * c.n_head * c.ctx);
-        let ids = a.ids.ptr + 4 * (i * n) as u64;
-        self.launch("embed", per_row(n), &[A::P(a.x.at(0)), A::P(w.p.at(lay.tok())), A::P(w.p.at(lay.pos())), A::P(ids), int(c.ctx), int(d)])?;
+        self.launch("embed", per_row(n), &[A::P(a.x.at(0)), A::P(w.p.at(lay.tok())), A::P(w.p.at(lay.pos())), A::P(a.ids.at(i * n)), A::P(a.pos_ids.at(i * n)), int(d)])?;
         for (l, o) in lay.layers().iter().enumerate() {
             let (x, xmid, xout) = (a.x.at(l * nd), a.xmid.at(l * nd), a.x.at((l + 1) * nd));
             let (ln1, ln2, qkv, y) = (a.ln1.at(l * nd), a.ln2.at(l * nd), a.qkv.at(3 * l * nd), a.y.at(l * nd));
             self.layernorm(ln1, a.mean1.at(l * n), a.rstd1.at(l * n), x, o.ln1_g)?;
             let g = Gemm { out: Elem::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(n, 3 * d, d, false, false) };
             self.mm(g, Operands { a: ln1, b: self.w16(o.w_qkv), d: qkv, bias: self.w16(o.b_qkv), ..Default::default() })?;
-            let t = Tensors { qkv, y, lse: a.lse.at(l * heads), ..Default::default() };
+            let t = Tensors { qkv, holes: self.holes(i), y, lse: a.lse.at(l * heads), ..Default::default() };
             // SAFETY: qkv, y and lse are this layer's saved buffers, sized for the step.
             unsafe { self.attention.forward(self.attention_shape(), &t) }?;
             // Residual adds in FP32: xmid = x + y·W_o + b_o, x' = xmid + gelu(..)·W_proj + b_proj.
@@ -94,5 +108,24 @@ impl MixedEngine {
             self.mm(g, Operands { a: a.fcact.at(l * nff), b: self.w16(o.w_proj), c: xmid, d: xout, bias: w.p.at(o.b_proj), ..Default::default() })?;
         }
         self.layernorm(a.lnf.at(0), a.meanf.at(0), a.rstdf.at(0), a.x.at(c.n_layer * nd), lay.lnf_g())
+    }
+}
+
+/// Counting sort of the rows of `keys` by key: the rows of key `k` are
+/// `order[start[k]..start[k + 1]]`, ascending; `start` has one entry per key
+/// and one more. `fill` is scratch.
+fn group_rows(keys: &[u32], start: &mut [u32], order: &mut [u32], fill: &mut Vec<u32>) {
+    start.fill(0);
+    for &k in keys {
+        start[k as usize + 1] += 1;
+    }
+    for i in 1..start.len() {
+        start[i] += start[i - 1];
+    }
+    fill.clear();
+    fill.extend_from_slice(&start[..start.len() - 1]);
+    for (row, &k) in keys.iter().enumerate() {
+        order[fill[k as usize] as usize] = row as u32;
+        fill[k as usize] += 1;
     }
 }

@@ -4,8 +4,9 @@
 // and argmax of logits. Header-free for NVRTC.
 //
 // A pass holds `seqs` sequences of `nq` rows each: row r = s * nq + i is
-// position pos0[s] + i of sequence s, whose keys and values live in cache
-// slot slot[s] ([slot][head][ctx][head_dim]).
+// cache position pos0[s] + i of sequence s, whose keys and values live in
+// cache slot slot[s] ([slot][head][ctx][head_dim]), and adds the embedding
+// of position pos_ids[r] (model/steps.rs).
 
 #define LN_EPS 1e-5f
 #define NEG_INF (-__int_as_float(0x7f800000))
@@ -17,10 +18,10 @@ __device__ __forceinline__ float warp_sum(float v) {
   return v;
 }
 
-extern "C" __global__ void embed(float* x, const float* tok, const float* pos, const unsigned* ids, const unsigned* pos0, int nq, int d) {
+extern "C" __global__ void embed(float* x, const float* tok, const float* pos, const unsigned* ids, const unsigned* pos_ids, int d) {
   int r = blockIdx.x;
   const float* e = tok + (size_t)ids[r] * d;
-  const float* p = pos + (size_t)(pos0[r / nq] + r % nq) * d;
+  const float* p = pos + (size_t)pos_ids[r] * d;
   for (int j = threadIdx.x; j < d; j += blockDim.x) x[(size_t)r * d + j] = e[j] + p[j];
 }
 

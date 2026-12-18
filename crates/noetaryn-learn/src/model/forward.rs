@@ -14,9 +14,11 @@ pub fn forward(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32]) {
     assert!(n > 0 && n <= c.ctx, "sequence length {n} outside 1..={}", c.ctx);
     let (td, d3) = (n * d, 3 * d);
     let scale = 1.0 / (hd as f32).sqrt();
+    let mut tracer = Tracer::new(c.steps);
     for (t, &tok) in tokens.iter().enumerate() {
+        ws.slots[t] = tracer.push(tok);
         let e = &p[layout.tok + tok as usize * d..][..d];
-        let pe = &p[layout.pos + t * d..][..d];
+        let pe = &p[layout.pos + ws.slots[t].pos as usize * d..][..d];
         for j in 0..d {
             ws.x[t * d + j] = e[j] + pe[j];
         }
@@ -41,16 +43,21 @@ pub fn forward(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32]) {
             for i in 0..n {
                 let q = &qkv[i * d3 + head * hd..][..hd];
                 let row = &mut att[(head * n + i) * n..][..n];
+                let slot = ws.slots[i];
                 let mut max = f32::NEG_INFINITY;
-                for j in 0..=i {
+                for j in (0..=i).filter(|&j| slot.sees(j)) {
                     let s = dot(q, &qkv[j * d3 + d + head * hd..][..hd]) * scale;
                     row[j] = s;
                     max = max.max(s);
                 }
                 let mut sum = 0f32;
-                for r in &mut row[..=i] {
-                    *r = (*r - max).exp();
-                    sum += *r;
+                for (j, r) in row[..=i].iter_mut().enumerate() {
+                    if slot.sees(j) {
+                        *r = (*r - max).exp();
+                        sum += *r;
+                    } else {
+                        *r = 0.0;
+                    }
                 }
                 let inv = 1.0 / sum;
                 for r in &mut row[..=i] {
@@ -58,7 +65,7 @@ pub fn forward(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32]) {
                 }
                 row[i + 1..].fill(0.0);
                 let yi = &mut y[i * d + head * hd..][..hd];
-                for j in 0..=i {
+                for j in (0..=i).filter(|&j| slot.sees(j)) {
                     axpy(yi, row[j], &qkv[j * d3 + 2 * d + head * hd..][..hd]);
                 }
             }

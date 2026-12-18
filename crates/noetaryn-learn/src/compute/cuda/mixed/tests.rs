@@ -8,7 +8,8 @@ use super::*;
 use crate::compute::cpu::reference::{self, ReferenceStepper};
 use crate::evaluation::scoring::{language, ModelScorer, TokenDocs};
 use crate::corpus::tokenizer::encode_document;
-use crate::model::{Layout, ModelConfig};
+use crate::model::{Layout, ModelConfig, Steps};
+use crate::corpus::synth::{chain_trace, chain_with, Example};
 use crate::support::rng::Rng;
 use crate::training::{load_checkpoint, train, Event, Stepper, TokenStream, TrainConfig, TrainState};
 
@@ -31,16 +32,22 @@ fn engine_or_skip(layout: &Layout, batch: usize, state: &TrainState) -> Option<M
 
 /// Two layers, head dimension 32, a context that leaves a partial attention
 /// tile and a vocabulary that needs padding.
-const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 80, d_model: 64, n_layer: 2, n_head: 2, d_ff: 128 };
+const MODEL: ModelConfig = ModelConfig { vocab: 257, ctx: 80, d_model: 64, n_layer: 2, n_head: 2, d_ff: 128, steps: Steps::Shared };
 
-/// One batch of random windows: the device gradient against the CPU oracle.
+/// One batch of windows, random tokens or, with isolated trace steps, chain
+/// documents with lookup traces: the device gradient against the CPU oracle.
 fn gradients_match_the_oracle(model: ModelConfig, batch: usize, seed: u64) {
     let _device = device_lock();
     let layout = Layout::new(model);
     let state = TrainState::fresh(&layout, seed);
     let Some(mut engine) = engine_or_skip(&layout, batch, &state) else { return };
     let mut rng = Rng::new(seed + 4);
-    let windows: Vec<u32> = (0..batch * (model.ctx + 1)).map(|_| rng.below(model.vocab as u64 - 1) as u32).collect();
+    let windows: Vec<u32> = if model.steps.is_shared() {
+        (0..batch * (model.ctx + 1)).map(|_| rng.below(model.vocab as u64 - 1) as u32).collect()
+    } else {
+        let docs: Vec<Example> = (0..40).filter_map(|i| chain_with(&mut rng, 1 + i % 6, &[1])).collect();
+        docs.iter().flat_map(|e| encode_document(&format!("{}{}", e.prompt, chain_trace(&e.prompt).unwrap()))).cycle().take(batch * (model.ctx + 1)).collect()
+    };
     let scale = 1.0 / (batch * model.ctx) as f32;
     let (cpu_nll, cpu_grad) = reference::batch_gradient(&layout, &state.params, &windows, scale);
     let nll = engine.gradients(&windows, scale).unwrap();
@@ -68,10 +75,15 @@ fn gradients_match_the_oracle_within_bf16_rounding() {
     gradients_match_the_oracle(MODEL, 3, 7);
 }
 
+#[test]
+fn isolated_trace_steps_match_the_oracle() {
+    gradients_match_the_oracle(ModelConfig { steps: Steps::Isolated, ..MODEL }, 3, 8);
+}
+
 /// The B1 shape: the vocabulary of tokenizer v2 and a context of 1,024.
 #[test]
 fn b1_shape_gradients_match_the_oracle() {
-    gradients_match_the_oracle(ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128 }, 2, 17);
+    gradients_match_the_oracle(ModelConfig { vocab: 32_768, ctx: 1024, d_model: 64, n_layer: 1, n_head: 1, d_ff: 128, steps: Steps::Shared }, 2, 17);
 }
 
 #[test]
@@ -102,7 +114,7 @@ fn micro_batches_accumulate_the_whole_batch_gradient() {
 
 fn config(steps: u64) -> TrainConfig {
     TrainConfig {
-        model: ModelConfig { vocab: 257, ctx: 32, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64 },
+        model: ModelConfig { vocab: 257, ctx: 32, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64, steps: Steps::Shared },
         seed: 5,
         steps,
         batch_sequences: 8,

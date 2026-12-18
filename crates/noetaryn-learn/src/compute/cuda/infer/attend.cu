@@ -4,7 +4,9 @@
 // 0..=pos0[s] + i of cache slot slot[s]. One block of 4 warps per (16
 // queries, head, sequence); keys and values pass through shared memory 32
 // positions at a time and each query keeps an online softmax. Compiled with
-// -DHD=<head dimension> (at most 128). Header-free for NVRTC.
+// -DHD=<head dimension> (at most 128) and -DHOLES=1 when row r also skips
+// the keys holes[r].x .. holes[r].y - 1 (isolated trace steps; key 0 is never
+// skipped). Header-free for NVRTC.
 
 #define QT 16
 #define KT 32
@@ -15,7 +17,7 @@
 #define NEG_INF (-__int_as_float(0x7f800000))
 
 extern "C" __global__ void __launch_bounds__(WARPS * 32) attend(float* y, const float* qkv, const float* kc, const float* vc, const unsigned* slot,
-                                                                const unsigned* pos0, int nq, int ctx, int heads, float scale) {
+                                                                const unsigned* pos0, int nq, int ctx, int heads, const uint2* holes, float scale) {
   __shared__ float sq[QT][HD];
   __shared__ float sk[KT][HD + 1];
   __shared__ float sv[KT][HD];
@@ -50,8 +52,13 @@ extern "C" __global__ void __launch_bounds__(WARPS * 32) attend(float* y, const 
       int r = warp * RPW + rr, qp = first + r;
       if (r >= rows || k0 > qp) continue;
       int kp = k0 + lane;
+      bool live = kp <= qp;
+#if HOLES
+      const uint2 hole = holes[(size_t)s * nq + q0 + r];
+      live = live && !(kp >= (int)hole.x && kp < (int)hole.y);
+#endif
       float sc = NEG_INF;
-      if (kp <= qp) {
+      if (live) {
         float a = 0.f;
 #pragma unroll 16
         for (int c = 0; c < HD; c++) a = fmaf(sq[r][c], sk[lane][c], a);
@@ -60,7 +67,7 @@ extern "C" __global__ void __launch_bounds__(WARPS * 32) attend(float* y, const 
       float tm = sc;
       for (int o = 16; o > 0; o >>= 1) tm = fmaxf(tm, __shfl_xor_sync(FULL, tm, o));
       float mn = fmaxf(m[rr], tm), corr = expf(m[rr] - mn);
-      float p = kp <= qp ? expf(sc - mn) : 0.f, ps = p;
+      float p = live ? expf(sc - mn) : 0.f, ps = p;
       for (int o = 16; o > 0; o >>= 1) ps += __shfl_xor_sync(FULL, ps, o);
       l[rr] = l[rr] * corr + ps;
       m[rr] = mn;

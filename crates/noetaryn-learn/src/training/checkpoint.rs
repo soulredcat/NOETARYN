@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Resumable Safetensors checkpoints: parameters, AdamW moments, step and sampler state.
+//! Resumable Safetensors checkpoints: parameters, AdamW moments, step and
+//! sampler state. Format version 2 marks a model with isolated trace steps
+//! (model/steps.rs), which readers of version 1 refuse rather than misread;
+//! every other model is written as version 1.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -50,7 +53,7 @@ pub fn checkpoint_bytes(cfg: &TrainConfig, layout: &Layout, state: &TrainState) 
         .collect();
     let metadata = BTreeMap::from([
         ("format".to_owned(), CHECKPOINT_FORMAT.to_owned()),
-        ("format_version".to_owned(), "1".to_owned()),
+        ("format_version".to_owned(), format_version(cfg).to_owned()),
         ("step".to_owned(), state.step.to_string()),
         ("sampler_state".to_owned(), rng_hex(&state.sampler)),
         ("train_config".to_owned(), serde_json::to_string(cfg).map_err(io::Error::other)?),
@@ -84,6 +87,10 @@ pub struct LoadedCheckpoint {
     pub state: TrainState,
 }
 
+fn format_version(cfg: &TrainConfig) -> &'static str {
+    if cfg.model.steps.is_shared() { "1" } else { "2" }
+}
+
 pub(super) fn bad(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
@@ -91,11 +98,15 @@ pub(super) fn bad(msg: impl Into<String>) -> io::Error {
 pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
     let st = Safetensors::parse(bytes).map_err(|e| bad(e.to_string()))?;
     let meta = |k: &str| st.metadata.get(k).cloned().ok_or_else(|| bad(format!("checkpoint lacks metadata {k}")));
-    if meta("format")? != CHECKPOINT_FORMAT || meta("format_version")? != "1" {
-        return Err(bad("not a noetaryn.g1-checkpoint v1"));
+    let version = meta("format_version")?;
+    if meta("format")? != CHECKPOINT_FORMAT || !["1", "2"].contains(&version.as_str()) {
+        return Err(bad("not a noetaryn.g1-checkpoint v1 or v2"));
     }
     let config: TrainConfig = serde_json::from_str(&meta("train_config")?).map_err(|e| bad(e.to_string()))?;
     config.validate().map_err(bad)?;
+    if version != format_version(&config) {
+        return Err(bad(format!("checkpoint version {version} does not match its trace steps")));
+    }
     let layout = Layout::new(config.model);
     let step: u64 = meta("step")?.parse().map_err(|_| bad("invalid step"))?;
     let sampler = rng_from_hex(&meta("sampler_state")?).ok_or_else(|| bad("invalid sampler state"))?;
