@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use std::collections::HashSet;
+
 use crate::support::rng::Rng;
 
 fn small() -> SynthConfig {
@@ -44,10 +46,57 @@ fn english_is_ascii_and_agrees() {
         assert!(d.is_ascii() && d.ends_with('.'), "{d}");
         assert!(!d.contains(" a a") && !d.contains(" a o") && !d.contains("A a"), "article agreement: {d}");
     }
-    let mut g = Grammar { rng: &mut rng };
+    let mut g = Grammar::new(&mut rng);
     let (good, bad) = g.agreement_pair(AgreementCondition::PrepositionalAttractor);
     assert_ne!(good, bad);
     assert_eq!(good.split(' ').count(), bad.split(' ').count());
+}
+
+/// SHA-256 of every split a configuration generates.
+fn corpus_digest(c: &Corpus) -> String {
+    let parts = (&c.english_train, &c.english_valid, &c.english_test, &c.reasoning_train, &c.reasoning_test, &c.reasoning_ood, &c.agreement);
+    noetaryn_store::Digest::of(&serde_json::to_vec(&parts).unwrap()).to_hex()
+}
+
+/// Registered experiments regenerate their data byte for byte (AGENTS.md
+/// section 4): the generators' outputs are pinned.
+#[test]
+fn generated_corpora_are_pinned() {
+    let trace = SynthConfig { chain_answer_trace: true, chain_extra_queries: 2, add_answer_lsd_first: true, ..small() };
+    assert_eq!(corpus_digest(&Corpus::generate(&small(), &SEEDS)), "0cf87e74a13e71919c6ffe0acbba0c8fe9a2845cf75b0b8ae154df33300b7d9b");
+    assert_eq!(corpus_digest(&Corpus::generate(&trace, &SEEDS)), "45f8d161ec898eb89087b8a44b18824865e2d1dba43605ca02e8a22c1f50d07f");
+}
+
+#[test]
+fn harder_agreement_conditions_hold_their_structure() {
+    use AgreementCondition::*;
+    for c in [Simple, PrepositionalAttractor, RelativeClauseAttractor, NestedAttractors, LongDistance, UnseenNouns] {
+        assert_eq!(serde_json::to_value(c).unwrap(), c.name());
+    }
+    let forms = |nouns: &[Noun]| -> HashSet<&'static str> { nouns.iter().flat_map(|n| [n.sg, n.pl]).collect() };
+    let (seen, unseen) = (forms(NOUNS), forms(UNSEEN_NOUNS));
+    assert!(seen.is_disjoint(&unseen));
+    let plural: HashSet<&str> = NOUNS.iter().chain(UNSEEN_NOUNS).map(|n| n.pl).collect();
+    let mut rng = Rng::new(17);
+    for _ in 0..300 {
+        for c in [NestedAttractors, LongDistance, UnseenNouns] {
+            let (good, bad) = agreement_pair(&mut rng, c);
+            let (g, b): (Vec<&str>, Vec<&str>) = (good.split(' ').collect(), bad.split(' ').collect());
+            let differ: Vec<usize> = (0..g.len().min(b.len())).filter(|&i| g[i] != b[i]).collect();
+            assert!(g.len() == b.len() && differ.len() == 1, "only the main verb differs: {good} / {bad}");
+            let before = &g[..differ[0]];
+            let nouns: Vec<&str> = before.iter().copied().filter(|w| seen.contains(w) || unseen.contains(w)).collect();
+            let prepositions = before.iter().filter(|w| PREPOSITIONS.contains(w)).count();
+            let expected = match c {
+                NestedAttractors => (3, 2, false),
+                LongDistance => (3, 1, true),
+                _ => (2, 1, false),
+            };
+            assert_eq!((nouns.len(), prepositions, before.contains(&"that")), expected, "{good}");
+            assert!(nouns[1..].iter().all(|n| plural.contains(n) != plural.contains(&nouns[0])), "attractors of the opposite number: {good}");
+            assert_eq!(c == UnseenNouns, nouns.iter().all(|n| unseen.contains(n)), "{good}");
+        }
+    }
 }
 
 #[test]

@@ -46,6 +46,25 @@ pub(super) const NOUNS: &[Noun] = &[
     n("boat", "boats", false),
 ];
 
+/// Animate nouns with regular plurals that no training generator uses: only
+/// the `unseen_nouns` agreement condition draws them.
+pub(super) const UNSEEN_NOUNS: &[Noun] = &[
+    n("pilot", "pilots", true),
+    n("dancer", "dancers", true),
+    n("tailor", "tailors", true),
+    n("hunter", "hunters", true),
+    n("plumber", "plumbers", true),
+    n("lawyer", "lawyers", true),
+    n("poet", "poets", true),
+    n("miner", "miners", true),
+    n("knight", "knights", true),
+    n("pirate", "pirates", true),
+    n("rabbit", "rabbits", true),
+    n("parrot", "parrots", true),
+    n("camel", "camels", true),
+    n("tiger", "tigers", true),
+];
+
 pub(super) const ADJECTIVES: &[&str] = &[
     "small", "old", "quiet", "bright", "careful", "tall", "young", "gentle", "strange", "busy", "clever", "tired",
     "happy", "brave", "red", "green", "heavy", "distant", "ancient", "calm",

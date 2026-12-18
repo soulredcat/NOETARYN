@@ -41,7 +41,6 @@ fn majority_and_names() {
     let train = vec![ex("3"), ex("3"), ex("4")];
     let m = majority(&train, &[ex("3"), ex("5")]);
     assert_eq!((m["chain"].successes, m["chain"].trials), (1, 2));
-    assert_eq!(condition_names(), ["simple", "prepositional_attractor", "relative_clause_attractor"]);
 }
 
 #[test]

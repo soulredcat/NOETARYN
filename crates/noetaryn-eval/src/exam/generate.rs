@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::io;
 
 use noetaryn_learn::support::rng::Rng;
-use noetaryn_learn::corpus::synth::{agreement_pair, english_document, example_at, semantic_key, sentences, AgreementCondition, AgreementPair, Example, Family};
+use noetaryn_learn::corpus::synth::{agreement_pair, english_document, example_at, semantic_key, sentences, AgreementPair, Example, Family};
 use serde::{Deserialize, Serialize};
 
 use crate::custody::invalid;
@@ -33,9 +33,6 @@ pub struct ExamAudit {
     pub reasoning_rejected_exposed: u64,
     pub reasoning_rejected_duplicate: u64,
 }
-
-pub(super) const CONDITIONS: [AgreementCondition; 3] =
-    [AgreementCondition::Simple, AgreementCondition::PrepositionalAttractor, AgreementCondition::RelativeClauseAttractor];
 
 /// Consecutive rejections after which a draw is taken to have exhausted its
 /// space.
@@ -89,7 +86,7 @@ impl Exam {
 
         let mut agreement = Vec::new();
         let mut seen_pairs = HashSet::new();
-        for condition in CONDITIONS {
+        for &condition in &spec.agreement_conditions {
             let mut rng = Rng::stream(seed, &format!("agreement/{condition:?}"));
             agreement.extend(draw(spec.agreement_pairs_per_condition, "agreement", || {
                 let (good, bad) = agreement_pair(&mut rng, condition);

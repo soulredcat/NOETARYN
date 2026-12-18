@@ -35,6 +35,7 @@
   - Models with isolated steps are written as checkpoint format version 2, which earlier readers, the installed evaluator included, refuse. Shared-step training is bitwise unchanged.
   - The mechanism reads tokenizer v1 bytes; a tokenizer v2 configuration with isolated steps is refused.
 - B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
+- Harder agreement conditions in the evaluator's exam (ISSUES.md): nested attractors, long-distance dependencies across a relative clause, and nouns no training generator uses. A protocol declares them; protocols that do not keep their exams, which a test pins by digest. The synthetic corpora are pinned by digest too, and match the previous revision byte for byte.
 - B1 evaluation hold-out (docs/phases/B1.md step 3, docs/evaluation/EVALUATOR.md): built and tested on generated pools and end to end with the real binaries; it has not run on a corpus.
   - The evaluator reads a pool as a verified pool stream (`noetaryn-data export-pool`, `crates/noetaryn-text`): every manifest and shard is checked against the tree as it is read.
   - `holdout` selects documents by the SHA-256 of a fresh secret seed and each document's identity, keeps their text, and signs the SHA-256 of their identities. `noetaryn-data split` builds the training pool from the rest.
@@ -66,7 +67,7 @@ Charter adoption (GOAL.md, ADR-023) started with an audit of what exists. No com
 | Running experiments | R1 training was stopped externally at step 4,450 of seed 1. It resumed from its step-4,000 checkpoint, and the losses at the five steps logged before and after the stop are bitwise identical (deterministic recovery on a real interruption). R1 evaluation: exam sealed (sha256 53b7b1ec…); 5 of the 6 frozen G1/G1b candidates scored before the stop. The interrupted sixth score signed nothing and used no slot. |
 | Model artifacts | All eight G1 and G1b checkpoints (3 seeds + control each) match the SHA-256 recorded by their training runs |
 | Evaluator | Installed binary c23a6022… built from 6b29752. The researcher account cannot list the state directory; the binary is root-owned; sudo permits only that binary as the evaluator account; a state-path override is ignored |
-| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 58, eval 11, data 6, text 4, tokenizer 7, catalog 3, noetaryn 2; workspace clippy clean |
+| Tests | `cargo test --offline --workspace` passed on 2026-12-18, GPU tests and the PostgreSQL integration suites included: library tests store 25, learn 60, eval 13, data 6, text 4, tokenizer 7, catalog 3, noetaryn 2; workspace clippy clean |
 | Compatibility with the charter | Rust, native CUDA and cuBLAS, Safetensors, token shards, SHA-256 and the CAS/PostgreSQL catalog are in place. The gaps are listed in ISSUES.md under "Open after B0". |
 
 ## G0-D evidence (2026-12-17)

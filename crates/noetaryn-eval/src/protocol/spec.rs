@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use noetaryn_learn::evaluation::scoring::AnswerInterface;
-use noetaryn_learn::corpus::synth::{Difficulty, Family, MAX_CHAIN_HOPS};
+use noetaryn_learn::corpus::synth::{AgreementCondition, Difficulty, Family, MAX_CHAIN_HOPS};
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -26,6 +26,10 @@ pub struct Protocol {
 pub struct ExamSpec {
     pub english_test_documents: usize,
     pub agreement_pairs_per_condition: usize,
+    /// Agreement conditions, in exam order. Absent from protocols declared
+    /// before the harder conditions existed, which use the three base ones.
+    #[serde(default = "base_conditions", skip_serializing_if = "is_base")]
+    pub agreement_conditions: Vec<AgreementCondition>,
     /// Greedy decoding stops after this many answer tokens.
     pub max_answer_tokens: usize,
     pub reasoning: Vec<SplitSpec>,
@@ -118,7 +122,13 @@ pub(super) fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-pub(super) const CONDITIONS: [&str; 4] = ["simple", "prepositional_attractor", "relative_clause_attractor", "all"];
+fn base_conditions() -> Vec<AgreementCondition> {
+    AgreementCondition::BASE.to_vec()
+}
+
+fn is_base(conditions: &[AgreementCondition]) -> bool {
+    conditions == AgreementCondition::BASE
+}
 
 /// Kind of a metric path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +145,11 @@ impl ExamSpec {
         let parts: Vec<&str> = path.split('.').collect();
         match parts.as_slice() {
             ["english_test", "bits_per_byte"] if self.english_test_documents > 0 => Ok(MetricKind::LowerIsBetter),
-            ["agreement", c] if self.agreement_pairs_per_condition > 0 && CONDITIONS.contains(c) => Ok(MetricKind::Proportion),
+            ["agreement", c]
+                if self.agreement_pairs_per_condition > 0 && (*c == "all" || self.agreement_conditions.iter().any(|a| a.name() == *c)) =>
+            {
+                Ok(MetricKind::Proportion)
+            }
             ["reasoning", split, family]
                 if self.reasoning.iter().any(|s| s.split == *split) && (*family == "all" || Family::from_name(family).is_some()) =>
             {
@@ -148,6 +162,13 @@ impl ExamSpec {
     pub fn validate(&self) -> Result<(), String> {
         if self.english_test_documents > MAX_DOCUMENTS || self.agreement_pairs_per_condition > MAX_DOCUMENTS {
             return Err(format!("at most {MAX_DOCUMENTS} English documents and agreement pairs per condition"));
+        }
+        if self.agreement_conditions.is_empty() {
+            return Err("declare at least one agreement condition".into());
+        }
+        let conditions = &self.agreement_conditions;
+        if conditions.iter().enumerate().any(|(i, c)| conditions[..i].contains(c)) {
+            return Err("an agreement condition is declared twice".into());
         }
         if self.max_answer_tokens == 0 || self.max_answer_tokens > MAX_ANSWER_TOKENS {
             return Err(format!("max_answer_tokens must be 1..={MAX_ANSWER_TOKENS}"));

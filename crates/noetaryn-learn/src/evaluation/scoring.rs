@@ -13,7 +13,7 @@ use crate::model::{generate_greedy, sequence_nll, Layout, Workspace};
 use crate::model::ngram::NGram;
 use crate::compute::cpu::parallel::par_map;
 use crate::evaluation::stats::Proportion;
-use crate::corpus::synth::{AgreementCondition, AgreementPair, Example, Family};
+use crate::corpus::synth::{AgreementPair, Example, Family};
 use crate::corpus::tokenizer::{decode, encode, encode_document, BOS};
 
 /// A language model that scores documents and decodes greedily, a batch at
@@ -131,9 +131,8 @@ pub fn agreement<S: Scorer>(scorer: &mut S, pairs: &[AgreementPair], threads: us
     let correct: Vec<bool> = bits.chunks(2).map(|b| b[0].0 < b[1].0).collect();
     let mut tally: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for (p, ok) in pairs.iter().zip(correct) {
-        let name = serde_json::to_value(p.condition).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-        for key in [name, "all".to_owned()] {
-            let e = tally.entry(key).or_default();
+        for key in [p.condition.name(), "all"] {
+            let e = tally.entry(key.to_owned()).or_default();
             e.0 += u64::from(ok);
             e.1 += 1;
         }
@@ -260,10 +259,3 @@ pub fn evaluate<S: Scorer>(scorer: &mut S, exam: &ExamSplits<'_>, threads: usize
     })
 }
 
-/// Condition names as serialized (for report readers).
-pub fn condition_names() -> Vec<String> {
-    [AgreementCondition::Simple, AgreementCondition::PrepositionalAttractor, AgreementCondition::RelativeClauseAttractor]
-        .iter()
-        .filter_map(|c| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)))
-        .collect()
-}

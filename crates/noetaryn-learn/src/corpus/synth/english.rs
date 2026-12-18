@@ -45,6 +45,35 @@ pub enum AgreementCondition {
     PrepositionalAttractor,
     /// Object relative clause whose subject has the opposite number.
     RelativeClauseAttractor,
+    /// A prepositional phrase nested in another; both nouns have the
+    /// opposite number.
+    NestedAttractors,
+    /// An object relative clause whose subject carries a prepositional
+    /// phrase: two attractors of the opposite number and the clause's own
+    /// verb stand between the subject and its verb.
+    LongDistance,
+    /// A prepositional attractor whose nouns no training generator uses
+    /// (`UNSEEN_NOUNS`): agreement must follow number marking, not
+    /// memorized words.
+    UnseenNouns,
+}
+
+impl AgreementCondition {
+    /// The conditions of every exam declared before the harder ones existed,
+    /// and of the candidate-side harness.
+    pub const BASE: [Self; 3] = [Self::Simple, Self::PrepositionalAttractor, Self::RelativeClauseAttractor];
+
+    /// The name protocols and reports use (the serialized form).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::PrepositionalAttractor => "prepositional_attractor",
+            Self::RelativeClauseAttractor => "relative_clause_attractor",
+            Self::NestedAttractors => "nested_attractors",
+            Self::LongDistance => "long_distance",
+            Self::UnseenNouns => "unseen_nouns",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -53,16 +82,23 @@ pub(super) enum Modifier {
     Pp(Num),
     SubjectRc,
     ObjectRc(Num),
+    NestedPp(Num),
+    LongRc(Num),
 }
 
 pub(super) struct Grammar<'r> {
     pub(super) rng: &'r mut Rng,
+    nouns: &'static [Noun],
 }
 
-impl Grammar<'_> {
+impl<'r> Grammar<'r> {
+    pub(super) fn new(rng: &'r mut Rng) -> Self {
+        Self { rng, nouns: NOUNS }
+    }
+
     pub(super) fn noun(&mut self, animate: Option<bool>) -> &'static Noun {
         loop {
-            let n = self.rng.pick(NOUNS);
+            let n = self.rng.pick(self.nouns);
             if animate.is_none_or(|a| a == n.animate) {
                 return n;
             }
@@ -96,6 +132,15 @@ impl Grammar<'_> {
                 out.push("that");
                 let m = self.random_modifier(depth + 1, Some(true));
                 self.np_with(inner, Some(true), depth + 1, m, out);
+                out.push(inner.pick(self.rng.pick(TRANSITIVE)));
+            }
+            Modifier::NestedPp(inner) => {
+                out.push(self.rng.pick(PREPOSITIONS));
+                self.np_with(inner, None, depth + 1, Modifier::Pp(inner), out);
+            }
+            Modifier::LongRc(inner) => {
+                out.push("that");
+                self.np_with(inner, Some(true), depth + 1, Modifier::Pp(inner), out);
                 out.push(inner.pick(self.rng.pick(TRANSITIVE)));
             }
         }
@@ -149,9 +194,14 @@ impl Grammar<'_> {
         let num = Num::random(self.rng);
         let modifier = match condition {
             AgreementCondition::Simple => Modifier::None,
-            AgreementCondition::PrepositionalAttractor => Modifier::Pp(num.flip()),
+            AgreementCondition::PrepositionalAttractor | AgreementCondition::UnseenNouns => Modifier::Pp(num.flip()),
             AgreementCondition::RelativeClauseAttractor => Modifier::ObjectRc(num.flip()),
+            AgreementCondition::NestedAttractors => Modifier::NestedPp(num.flip()),
+            AgreementCondition::LongDistance => Modifier::LongRc(num.flip()),
         };
+        if condition == AgreementCondition::UnseenNouns {
+            self.nouns = UNSEEN_NOUNS;
+        }
         let mut words = Vec::with_capacity(24);
         // Depth 1 keeps the attractor phrase itself unmodified and short.
         self.np_with(num, Some(true), 1, modifier, &mut words);
@@ -185,13 +235,13 @@ pub fn sentences(doc: &str) -> impl Iterator<Item = &str> {
 
 pub fn english_document(rng: &mut Rng) -> String {
     let count = rng.range(2, 6) as usize;
-    let mut g = Grammar { rng };
+    let mut g = Grammar::new(rng);
     (0..count).map(|_| g.sentence()).collect::<Vec<_>>().join(" ")
 }
 
 /// A grammatical sentence and its number-flipped twin for `condition`.
 pub fn agreement_pair(rng: &mut Rng, condition: AgreementCondition) -> (String, String) {
-    Grammar { rng }.agreement_pair(condition)
+    Grammar::new(rng).agreement_pair(condition)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

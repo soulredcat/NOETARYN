@@ -7,7 +7,7 @@ use noetaryn_learn::corpus::tokenizer;
 
 use crate::protocol::ExamSpec;
 use crate::protocol::{Scoring, SplitSpec};
-use noetaryn_learn::corpus::synth::Difficulty;
+use noetaryn_learn::corpus::synth::{AgreementCondition, Difficulty};
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
 
 fn shard(docs: &[&str]) -> Vec<u8> {
@@ -43,6 +43,7 @@ fn exam_excludes_exposure_and_is_deterministic() {
             SplitSpec { split: "iid".into(), per_family: 300, difficulty: Difficulty { reverse_length: [3, 3], add_digits: [1, 2], chain_hops: [1, 2] } },
             SplitSpec { split: "ood".into(), per_family: 50, difficulty: Difficulty { reverse_length: [4, 4], add_digits: [3, 3], chain_hops: [3, 3] } },
         ],
+        agreement_conditions: AgreementCondition::BASE.to_vec(),
         scoring: Scoring::Cpu,
     };
     // Expose every 1- and 2-digit addition with a first operand below 50.
@@ -76,4 +77,28 @@ fn exam_excludes_exposure_and_is_deterministic() {
     // A space too small for the request fails instead of looping.
     let tiny = ExamSpec { reasoning: vec![SplitSpec { split: "x".into(), per_family: 30_000, difficulty: Difficulty { reverse_length: [1, 1], add_digits: [1, 1], chain_hops: [1, 1] } }], ..spec };
     assert!(Exam::generate(&tiny, 1, &ExposureSet::default()).is_err());
+}
+
+/// Exams of protocols declared before the harder agreement conditions are
+/// unchanged, and adding conditions appends items without changing others.
+#[test]
+fn harder_conditions_extend_exams_without_changing_them() {
+    let spec = ExamSpec {
+        english_test_documents: 40,
+        agreement_pairs_per_condition: 50,
+        max_answer_tokens: 16,
+        reasoning: vec![SplitSpec { split: "iid".into(), per_family: 40, difficulty: Difficulty { reverse_length: [3, 8], add_digits: [1, 3], chain_hops: [1, 4] } }],
+        agreement_conditions: AgreementCondition::BASE.to_vec(),
+        scoring: Scoring::Cpu,
+    };
+    let (base, _) = Exam::generate(&spec, 7, &ExposureSet::default()).unwrap();
+    let digest = noetaryn_store::Digest::of(&base.to_bytes().unwrap()).to_hex();
+    assert_eq!(digest, "a864a4f2c7ee506b9f5550e03dbc19b25df60674351e9ce1d0a7044dd7bf408c");
+    let mut conditions = AgreementCondition::BASE.to_vec();
+    conditions.extend([AgreementCondition::NestedAttractors, AgreementCondition::LongDistance, AgreementCondition::UnseenNouns]);
+    let (hard, _) = Exam::generate(&ExamSpec { agreement_conditions: conditions, ..spec }, 7, &ExposureSet::default()).unwrap();
+    assert_eq!((&hard.english_test, &hard.reasoning), (&base.english_test, &base.reasoning));
+    assert_eq!(hard.agreement[..150], base.agreement[..]);
+    assert_eq!(hard.agreement.len(), 300);
+    assert!(hard.agreement[150..].iter().all(|p| !AgreementCondition::BASE.contains(&p.condition)));
 }

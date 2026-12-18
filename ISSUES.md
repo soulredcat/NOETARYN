@@ -17,7 +17,7 @@ Open after G0-D:
 
 Open after G1 (EXPERIMENTS.md E002):
 - Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/experiments/R1.md) tests lookup traces for chains. G1b changed three things at once; an ablation is needed to attribute the gain.
-- The agreement test is at ceiling for every trained model; harder agreement items (deeper nesting, longer distances, unseen vocabulary) are needed to rank neural models.
+- The agreement test is at ceiling for every trained model. Harder agreement conditions (nested attractors, long-distance dependencies across a relative clause, unseen nouns) are built into the evaluator's exam (docs/evaluation/EVALUATOR.md); a protocol declares them, and none has yet. They take effect with the next evaluator installation.
 - The independent evaluator is installed (contracts/evaluator/installs.md). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
 
 Open after B0 (GOAL.md, ADR-023):

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use noetaryn_learn::evaluation::scoring::AnswerInterface;
 use noetaryn_learn::evaluation::stats::Proportion;
-use noetaryn_learn::corpus::synth::Difficulty;
+use noetaryn_learn::corpus::synth::{AgreementCondition, Difficulty};
 
 use crate::exam::ExamMetrics;
 use noetaryn_learn::evaluation::scoring::{DigitOrder, LanguageMetrics};
@@ -19,6 +19,7 @@ fn spec() -> ExamSpec {
             per_family: 10,
             difficulty: Difficulty { reverse_length: [3, 8], add_digits: [1, 3], chain_hops: [1, 3] },
         }],
+        agreement_conditions: AgreementCondition::BASE.to_vec(),
         scoring: Scoring::Cpu,
     }
 }
@@ -32,6 +33,24 @@ fn protocols_without_a_scoring_device_score_on_the_cpu() {
     assert_eq!(serde_json::from_value::<ExamSpec>(value.clone()).unwrap().scoring, Scoring::Cuda);
     value["scoring"] = "tpu".into();
     assert!(serde_json::from_value::<ExamSpec>(value).is_err());
+}
+
+#[test]
+fn harder_agreement_conditions_are_declared_per_protocol() {
+    let value = serde_json::to_value(spec()).unwrap();
+    assert!(value.get("agreement_conditions").is_none(), "base conditions serialize as before");
+    assert_eq!(serde_json::from_value::<ExamSpec>(value).unwrap().agreement_conditions, AgreementCondition::BASE);
+    assert!(spec().metric_kind("agreement.long_distance").is_err());
+    let mut hard = spec();
+    hard.agreement_conditions = vec![AgreementCondition::LongDistance, AgreementCondition::UnseenNouns];
+    assert_eq!(hard.metric_kind("agreement.long_distance"), Ok(MetricKind::Proportion));
+    assert_eq!(hard.metric_kind("agreement.all"), Ok(MetricKind::Proportion));
+    assert!(hard.metric_kind("agreement.simple").is_err());
+    assert!(hard.validate().is_ok());
+    hard.agreement_conditions.push(AgreementCondition::UnseenNouns);
+    assert!(hard.validate().is_err(), "a condition declared twice");
+    hard.agreement_conditions.clear();
+    assert!(hard.validate().is_err(), "no condition");
 }
 
 fn role(slots: u32) -> Role {

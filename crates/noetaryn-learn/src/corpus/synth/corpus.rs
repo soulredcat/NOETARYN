@@ -175,13 +175,9 @@ impl Corpus {
 
         let mut agreement = Vec::new();
         let mut seen_pairs = HashSet::new();
-        for condition in [
-            AgreementCondition::Simple,
-            AgreementCondition::PrepositionalAttractor,
-            AgreementCondition::RelativeClauseAttractor,
-        ] {
+        for condition in AgreementCondition::BASE {
             let mut rng = Rng::stream(seeds.test, &format!("agreement/{condition:?}"));
-            let mut g = Grammar { rng: &mut rng };
+            let mut g = Grammar::new(&mut rng);
             let mut made = 0;
             while made < config.agreement_pairs_per_condition {
                 let (good, bad) = g.agreement_pair(condition);

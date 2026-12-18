@@ -51,6 +51,12 @@ ssh-keygen -Y verify -f allowed_signers -I noetaryn-evaluator -n noetaryn-evalua
 A protocol (`format: noetaryn.evaluation-protocol`) is declared once and can never change. It contains:
 - **Exam specification.**
   - English test documents, agreement pairs per condition, the answer-token limit, and reasoning splits. Each split has items per family and difficulty ranges: string length for `reverse`, operand digits for `add`, hops for `chain`.
+  - Agreement conditions (`agreement_conditions`, in exam order). Protocols that omit the field use the three base conditions, `simple`, `prepositional_attractor` and `relative_clause_attractor`, and their exams are unchanged. Three harder conditions can follow them:
+    - `nested_attractors`: a prepositional phrase nested in another, both nouns of the opposite number;
+    - `long_distance`: an object relative clause whose subject carries a prepositional phrase, so two attractors and the clause's own verb stand between the subject and its verb;
+    - `unseen_nouns`: a prepositional attractor built only from nouns that no training generator uses, so agreement must follow number marking rather than memorized words.
+
+    Each condition has its own random stream, so adding conditions appends items and leaves the others unchanged. Each declared condition, and `all`, is a metric (`agreement.<condition>`).
   - Where candidates are scored: `scoring` is `cpu` (the default, and the only option for protocols declared before GPU scoring existed) or `cuda` (the first CUDA device). Both compute the candidate's FP32 model and agree to FP32 rounding (docs/architecture/ACCELERATION.md, step 5), and every candidate of a protocol is scored the same way.
 - **Roles.**
   - Each role has a fixed number of slots. The evaluator scores exactly that many candidates and refuses more, so the researcher cannot submit until a good result appears.
