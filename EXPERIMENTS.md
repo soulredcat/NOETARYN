@@ -340,3 +340,59 @@ Implications for the next experiment (ISSUES.md):
   - a mechanism whose step computation cannot depend on how many steps came before.
 - Either one is a pre-registered, bounded experiment against the Transformer baseline (ADR-027). The independent evaluator would need to exclude the new item shapes before it seals its exam.
 - The first option was piloted once (one model, fresh seeds) and is pre-registered as R3 (docs/experiments/R3.md, where the pilot is disclosed). The installed evaluator already excludes its item shapes.
+
+## E007 — R3 several queries per training chain item (protocol r3)
+Purpose: test once whether training items that query one to three chains at once, answered as consecutive lookup traces, let the lookup reach chains of 5–8 hops while no trained chain is longer than 3 hops. The question, candidates, exam and rules were pre-registered in docs/experiments/R3.md (commit 68c6700) before any R3 data existed, with both pilots disclosed. The binding protocol `contracts/evaluation/r3.json` (sha256 `7d08150a…`, commit 0381106) was committed before it was declared. The decision is the independent evaluator's.
+
+Status: **completed; valid. K1–K5 are accepted; H1 and H2 are rejected.**
+- **Data.** Generated from fresh private seeds with R2's configuration plus `chain_extra_queries: 2`: 0 split collisions. A third of the training chain items query one chain, a third two, a third three.
+- **Training.** Seeds 1–3 and the label-shuffled control ran 8,000 steps each on the maximal engine from revision 68c6700, as R2.
+- **Candidate-side check.** It first stopped with an out-of-memory error: it planned its batches for half of a device that other programs share. It now uses the evaluator's plan, a quarter of the device (commit e4d7d8b). Rescoring R2 seed 1 with that plan reproduces every accuracy metric; English bits per byte moves by 1.4e-9.
+- **Evaluator.** The installed evaluator (binary `cdb7bbb3…`, unchanged) declared the protocol, excluded the G1b, R2, R3 and R3-control training shards by semantic key, sealed a new 10,500-item exam (`986eba13…`), scored all ten candidates in FP32 on the GPU, and decided.
+- **Signed statements.** The 17 signed statements are in `contracts/evaluation/statements/r3.jsonl`. All of them verify against the evaluator's published key.
+
+Decision (each hypothesis needs at least 2 of 3 R3 seeds with a Wilson 95% lower bound above the highest G1b and R2 upper bound):
+
+| Rule | Metric | Bar | R3 seeds 1, 2, 3 | Outcome |
+|---|---|---|---|---|
+| H1 | OOD 2 chain (5–6 hops) | 59.7 | 53.4, 21.4, 46.8 | rejected (0/3) |
+| H2 | OOD 3 chain (7–8 hops) | 57.1 | 28.6, 21.0, 15.4 | rejected (0/3) |
+| K1–K4 | IID chain, add, reverse; agreement | floor 99.0 | lowest 100.0 each | accepted |
+| K5 | English test bits/byte | at most 0.7709 | 0.7610, 0.7600, 0.7620 | accepted |
+| V1–V3 | Control: IID reverse, add, chain | at most 5, 5, 15 | 0.0, 0.0, 9.8 | valid |
+| V4 | G1b IID add | floor 95.0 | lowest 100.0 | valid |
+
+Independent results, in percent. The bar is set by G1b, which picks one of the two values in a prompt (E006).
+
+| Candidate | IID chain | OOD 1 chain (4 hops) | OOD 2 chain (5–6) | OOD 3 chain (7–8) | OOD 1 reverse | OOD 1 add | English bits/byte |
+|---|---|---|---|---|---|---|---|
+| G1b seed 1 | 57.0 | 58.8 | 52.6 | 52.2 | 69.0 | 0.4 | 0.7614 |
+| G1b seed 2 | 60.5 | 50.2 | 53.6 | 52.8 | 75.4 | 0.4 | 0.7612 |
+| G1b seed 3 | 55.4 | 56.0 | 55.4 | 52.8 | 51.4 | 0.6 | 0.7609 |
+| R2 seed 1 | 100.0 | 100.0 | 40.0 | 20.6 | 54.2 | 1.6 | 0.7617 |
+| R2 seed 2 | 100.0 | 99.2 | 26.8 | 20.0 | 77.8 | 0.0 | 0.7611 |
+| R2 seed 3 | 100.0 | 92.4 | 40.8 | 37.0 | 84.6 | 0.0 | 0.7606 |
+| R3 seed 1 | 100.0 | 99.0 | 53.4 | 28.6 | 58.2 | 3.8 | 0.7610 |
+| R3 seed 2 | 100.0 | 98.0 | 21.4 | 21.0 | 59.6 | 0.0 | 0.7600 |
+| R3 seed 3 | 100.0 | 99.8 | 46.8 | 15.4 | 89.6 | 0.4 | 0.7620 |
+| R3 control | 9.8 | 8.6 | 11.0 | 10.6 | 0.0 | 0.0 | 0.7605 |
+
+Every candidate other than the control scores 100% on IID addition, reversal and agreement. Reversal at 11–14 letters and addition at 5–8 digits stay at 0–5.2% for all.
+
+Exploratory: `noetaryn-learn probe-chains`, 400 chains per condition, whole traces scored (stricter than the evaluator, which reads only the final answer).
+
+| Chain | Pilot 2 | R3 seed 1 | R3 seed 2 | R3 seed 3 |
+|---|---|---|---|---|
+| 4 hops | 100.0 | 99.0 | 99.0 | 98.5 |
+| 5 hops | 100.0 | 58.0 | 0.0 | 70.8 |
+| 6 hops | 94.0 | 6.2 | 0.0 | 8.5 |
+| 7 hops | 63.0 | 0.2 | 0.0 | 1.0 |
+| 8 hops | 26.5 | 0.0 | 0.0 | 0.0 |
+| 3 hops, 4 distractor chains | 94.5 | 100.0 | 96.2 | 100.0 |
+
+Findings:
+- **The pilot did not replicate.** The one pilot model looked values up through 6 hops. Of the three pre-registered seeds, one stops exactly where R2 stops (5 hops: 0%), and two reach 58% and 71% at 5 hops and fail beyond.
+- **The boundary is counted from the start of each trace.** As in R2, the errors are early digits at path index 4, the fifth element of the trace. In R3 a trace can start after a `;`, at answer positions up to 12. The step limit followed the trace, not the answer. E006 could not tell these readings apart, because there every trace started at the answer.
+- **Several queries did not make the lookup step repeatable.** The model again learned a step for each position within a trace that training showed, plus at most one more.
+- Distractors stay harmless: with four distractor chains R3 scores 96–100%.
+- Process: one pilot seed gave a false positive. ADR-028 now requires three seeds for any pilot that motivates a pre-registration.

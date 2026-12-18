@@ -111,3 +111,7 @@
   - **Where the design comes from.** The model's design comes from GOAL.md (brain-inspired principles, computational neuron architecture, neural architecture research) and from NOETARYN's own measurements.
   - **The baseline stays.** The existing Transformer stays the validated experimental baseline (GOAL.md section 4). Alternatives enter only through registered, bounded experiments.
   - **The maximal engine.** The engine of ADR-026 is built for that baseline first and validated against its CPU reference, as NOETARYN's own kernels in this repository's structure.
+- ADR-028 (2026-12-18): **a pilot that motivates a pre-registration trains three seeds.**
+  - **Why.** R3 was pre-registered on one pilot model, which looked values up through 6 hops. None of the three registered seeds did (EXPERIMENTS.md E007). One seed showed a property that the training recipe does not produce reliably.
+  - **The rule.** A pilot that is cited as the reason for an experiment trains seeds 1–3 on fresh private data, as the experiment would. The pre-registration reports all three. A pilot that only tests that a pipeline runs may use one seed, and it is not cited as evidence.
+  - **Cost.** Two more pilot runs, about the length of one experiment arm, against an experiment that would otherwise test a chance result.
