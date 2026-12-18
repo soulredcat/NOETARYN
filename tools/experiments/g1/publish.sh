@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Records the lineage of an experiment on the synthetic data (G1, G1b, R1,
-# R2, R3) in the PostgreSQL catalog after its protocol script:
+# R2, R3, R4) in the PostgreSQL catalog after its protocol script:
 #   dataset -> tokens -> experiment (per run) -> checkpoint -> evaluation
 # and, when the independent evaluator decided it, one evaluation of its
 # records (DATA/evaluation) under the dataset and the run checkpoints. The
@@ -12,7 +12,7 @@
 #
 #   tools/experiments/g1/publish.sh PRIVATE_ROOT [NAME PROTOCOL]
 #
-# Defaults: NAME g1, PROTOCOL g1-prereg-1 (R1-R3: r1 r1, r2 r2, r3 r3).
+# Defaults: NAME g1, PROTOCOL g1-prereg-1 (R1-R4: use the protocol name twice).
 # The catalog connection is read by noetaryn-store from PRIVATE_ROOT/.env.
 set -eu
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -84,10 +84,20 @@ if [ -n "$(entries "$runs" baselines.json random-init-eval.json summary-candidat
   publish "$base"
   echo "baselines $base"
 fi
+if [ "$name" = r4 ]; then
+  # Training lineage can be published while independent scoring is in progress.
+  [ -f "$g1/evaluation/decision.json" ] || exit 0
+  cmp "$g1/evaluation/allowed_signers" "$repo/contracts/evaluator/allowed_signers"
+  /usr/local/libexec/noetaryn/noetaryn-evaluator verify --allowed-signers "$repo/contracts/evaluator/allowed_signers" "$g1/evaluation/log.jsonl" > /dev/null
+  contract_sha=$(sha256sum "$repo/contracts/evaluation/r4.json" | cut -d' ' -f1)
+  python3 "$repo/tools/evaluator/receipts.py" "$g1/evaluation/log.jsonl" decision --field "protocol.sha256=$contract_sha" | cmp - "$g1/evaluation/decision.json"
+fi
 if [ -d "$g1/evaluation" ]; then
   # shellcheck disable=SC2046,SC2086
   independent=$(build --kind evaluation --parent "$dataset" $checkpoints --attr protocol="$protocol" --attr evaluator=independent \
-    $(cd "$g1/evaluation" && for f in *; do [ -f "$f" ] && printf 'evaluation/%s=%s\n' "$f" "$g1/evaluation/$f"; done))
+    $(cd "$g1/evaluation" && for f in *; do
+      case "$f" in *.json|*.jsonl|allowed_signers) [ -f "$f" ] && printf 'evaluation/%s=%s\n' "$f" "$g1/evaluation/$f";; esac
+    done))
   publish "$independent"
   echo "independent evaluation $independent"
 fi
