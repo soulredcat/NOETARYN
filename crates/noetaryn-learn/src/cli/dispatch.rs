@@ -6,8 +6,9 @@ use std::fs;
 use std::io::{self, Write};
 use std::time::Instant;
 
+use noetaryn_learn::compute::cuda::infer::InferEngine;
 use noetaryn_learn::corpus::dataset::{self, Exam};
-use noetaryn_learn::evaluation::scoring::{evaluate, majority, ModelScorer};
+use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::Layout;
 use noetaryn_learn::model::ngram::NGram;
 use noetaryn_learn::evaluation::stats::Spread;
@@ -17,6 +18,9 @@ use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::*;
+
+/// Share of device memory a candidate-side evaluation plans to use.
+const SCORING_SHARE: f64 = 0.5;
 
 pub(crate) fn run(cli: Cli) -> io::Result<()> {
     match cli.cmd {
@@ -47,16 +51,19 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
-        Cmd::Evaluate { exam, checkpoint, init_seed, shape, out, threads } => {
+        Cmd::Evaluate { exam, checkpoint, init_seed, shape, out, threads, device } => {
             let threads = threads_or_default(threads);
             let started = Instant::now();
             let loaded = Exam::load(&exam)?;
+            // In FP32 on the device, agreeing with the CPU scorer to FP32 rounding.
+            let score = |layout: &Layout, params: &[f32]| evaluate(&mut InferEngine::new(layout, params, device, SCORING_SHARE)?, &splits(&loaded), threads);
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
                 let ck = load_checkpoint(&bytes)?;
-                let metrics = evaluate(&mut ModelScorer { layout: &ck.layout, params: &ck.state.params }, &splits(&loaded), threads)?;
+                let metrics = score(&ck.layout, &ck.state.params)?;
                 let candidate = json!({
                     "kind": "transformer",
+                    "scoring": "cuda",
                     "checkpoint_sha256": Digest::of(&bytes).to_hex(),
                     "step": ck.state.step,
                     "parameters": ck.layout.total,
@@ -69,8 +76,8 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 model.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
                 let layout = Layout::new(model);
                 let params = layout.init(seed);
-                let metrics = evaluate(&mut ModelScorer { layout: &layout, params: &params }, &splits(&loaded), threads)?;
-                (json!({"kind": "random_init", "init_seed": seed, "parameters": layout.total, "model": model}), metrics)
+                let metrics = score(&layout, &params)?;
+                (json!({"kind": "random_init", "scoring": "cuda", "init_seed": seed, "parameters": layout.total, "model": model}), metrics)
             };
             let report = exam_report(&exam, candidate, metrics, threads, started, loaded)?;
             write_json(&out, &report)?;

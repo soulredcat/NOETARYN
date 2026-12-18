@@ -12,7 +12,7 @@
 # model and optimizer. Other protocols call this with their registered values
 # (tools/experiments/g1b/protocol.sh). PRIVATE_ROOT must hold data/private/NAME/train
 # (from `noetaryn-learn generate`) and restricted/NAME/exam. Training runs on
-# the CUDA backend: the CUDA driver, NVRTC and cuBLAS must be loadable
+# the CUDA backend: the CUDA driver, NVRTC and cuBLASLt must be loadable
 # (docs/architecture/ACCELERATION.md). NOETARYN_LEARN overrides the binary (default: the
 # native release build); NOETARYN_THREADS sets the CPU threads used for scoring.
 set -eu

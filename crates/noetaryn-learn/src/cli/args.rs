@@ -48,6 +48,9 @@ pub(super) enum Cmd {
         out: PathBuf,
         #[arg(long)]
         threads: Option<usize>,
+        /// CUDA device ordinal that scores the model.
+        #[arg(long, default_value_t = 0)]
+        device: usize,
     },
     /// Majority-answer and n-gram baselines on the exam.
     Baselines {
