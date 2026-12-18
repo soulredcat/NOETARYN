@@ -29,7 +29,6 @@ Open after B0 (GOAL.md, ADR-023):
   - The step limit is counted from the start of each trace. The remaining lever is a step mechanism whose computation cannot depend on its position within the trace, tested as a registered, bounded experiment against the Transformer baseline. Its pilot trains three seeds (ADR-028).
   - Reversal collapses at 11–12 letters, and addition does not reach 4 or more digits, for every candidate (E004, E005).
   - Each change aimed at these goes through a registered, bounded experiment against the Transformer baseline (ADR-027).
-- Experiment artifacts are outside the permanent metadata authority. Datasets, token shards, checkpoints and evaluation records of G1, G1b and R1 are content-hashed files with JSON lineage in the private workspace. They are not yet published into the CAS and the PostgreSQL catalog.
 - The only natural-language data is the synthetic English grammar. B1 needs reviewed, rights-cleared English corpora and human-written dialogue, and network acquisition needs owner authorization.
 - Tokenizer v1 is byte-level (257 symbols). Tokenizer v2 (byte-level BPE, its own identity) is built, but it can be fitted only once the corpus is acquired and the evaluator has held out its documents.
 - Training uses one GPU. Data-parallel and then tensor-parallel training, with a deterministic collective order, come when more than one device is available.

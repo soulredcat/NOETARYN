@@ -28,6 +28,7 @@
   - It has BF16 tensor-core products with fused epilogues and measured algorithms, NOETARYN's own fused attention, and the whole step as one CUDA graph.
   - Validation and evaluator scoring run on the GPU in FP32.
   - `train` and `gpu-check` run it. The FP32 engine that trained G1, G1b and R1 was deleted, and those experiments reproduce from their recorded revisions.
+- Experiment lineage: the datasets, token shards, runs, checkpoints and evaluations of G1, G1b, R1, R2 and R3 are published in the private CAS and the PostgreSQL catalog (`tools/experiments/g1/publish.sh PRIVATE_ROOT NAME PROTOCOL`). For R1–R3 this includes one evaluation manifest of the independent evaluator's records, under the dataset and the run checkpoints. `catalog verify` found every cataloged object intact on 2026-12-18.
 - B1 ingestion (`crates/noetaryn-data`, docs/phases/B1.md step 2): built and tested on generated fixtures; no real corpus has been ingested.
 - B1 tokenizer v2 (`crates/noetaryn-tokenizer`, docs/phases/B1.md step 4): byte-level BPE with special tokens for documents and conversation roles, fitted deterministically. The `fit-tokenizer` and `tokenize` actions of `noetaryn-data` publish it and its u16 token shards to the CAS and catalog. Tested end to end on generated fixtures; not yet fitted on a real corpus.
 - B1 training input (docs/phases/B1.md): `train --tokens <manifest> --cas <store>` trains on published token shards.

@@ -1,14 +1,18 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Records G1 lineage in the PostgreSQL catalog after tools/experiments/g1/protocol.sh:
+# Records the lineage of an experiment on the synthetic data (G1, G1b, R1,
+# R2, R3) in the PostgreSQL catalog after its protocol script:
 #   dataset -> tokens -> experiment (per run) -> checkpoint -> evaluation
+# and, when the independent evaluator decided it, one evaluation of its
+# records (DATA/evaluation) under the dataset and the run checkpoints. The
+# evaluator's scores of earlier experiments' checkpoints name them by SHA-256.
 # Objects go into the private CAS; manifests are published with full
 # verification; dataset objects get a rights record (generated locally, no
 # third-party content). Idempotent: re-running republishes nothing new.
 #
 #   tools/experiments/g1/publish.sh PRIVATE_ROOT [NAME PROTOCOL]
 #
-# Defaults: NAME g1, PROTOCOL g1-prereg-1.
+# Defaults: NAME g1, PROTOCOL g1-prereg-1 (R1-R3: r1 r1, r2 r2, r3 r3).
 # The catalog connection is read by noetaryn-store from PRIVATE_ROOT/.env.
 set -eu
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -54,6 +58,7 @@ tokens=$(build --kind tokens --parent "$dataset" --attr tokenizer=bytes-v1 --att
   $(entries "$g1/train" train.ntks control-train.ntks))
 publish "$tokens"
 
+checkpoints=""
 for r in seed1 seed2 seed3 control1; do
   d=$runs/$r
   [ -f "$d/checkpoint.safetensors" ] || continue
@@ -63,16 +68,26 @@ for r in seed1 seed2 seed3 control1; do
   publish "$exp"
   ck=$(build --kind checkpoint --parent "$exp" --attr run="$r" "checkpoint.safetensors=$d/checkpoint.safetensors")
   publish "$ck"
+  checkpoints="$checkpoints --parent $ck"
   if [ -f "$d/eval.json" ]; then
     ev=$(build --kind evaluation --parent "$ck" --parent "$dataset" --attr protocol="$protocol" --attr run="$r" "eval.json=$d/eval.json")
     publish "$ev"
     echo "$r evaluation $ev"
   fi
 done
-# shellcheck disable=SC2046
-base=$(build --kind evaluation --parent "$tokens" --parent "$dataset" --attr protocol="$protocol" --attr run=baselines \
-  $(entries "$runs" baselines.json random-init-eval.json summary-candidates.json))
-publish "$base"
 echo "dataset $dataset"
 echo "tokens $tokens"
-echo "baselines $base"
+if [ -n "$(entries "$runs" baselines.json random-init-eval.json summary-candidates.json)" ]; then
+  # shellcheck disable=SC2046
+  base=$(build --kind evaluation --parent "$tokens" --parent "$dataset" --attr protocol="$protocol" --attr run=baselines \
+    $(entries "$runs" baselines.json random-init-eval.json summary-candidates.json))
+  publish "$base"
+  echo "baselines $base"
+fi
+if [ -d "$g1/evaluation" ]; then
+  # shellcheck disable=SC2046,SC2086
+  independent=$(build --kind evaluation --parent "$dataset" $checkpoints --attr protocol="$protocol" --attr evaluator=independent \
+    $(cd "$g1/evaluation" && for f in *; do [ -f "$f" ] && printf 'evaluation/%s=%s\n' "$f" "$g1/evaluation/$f"; done))
+  publish "$independent"
+  echo "independent evaluation $independent"
+fi
