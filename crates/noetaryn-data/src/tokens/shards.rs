@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use noetaryn_catalog::{Catalog, Verification};
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
@@ -76,7 +77,16 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
     let (store, identity) = (cas.clone(), bpe.digest());
     let encoded = tokio::task::spawn_blocking(move || -> Result<Vec<(ObjectRef, u64, u64)>> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
-        workers.install(|| shards.par_iter().map(|s| encode(&store, &bpe, identity, s)).collect())
+        eprintln!("tokenize: encoding {} document shards", shards.len());
+        let completed = AtomicUsize::new(0);
+        workers.install(|| shards.par_iter().map(|s| {
+            let encoded = encode(&store, &bpe, identity, s)?;
+            let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+            if done.is_multiple_of(100) || done == shards.len() {
+                eprintln!("tokenize: encoded {done} of {} shards", shards.len());
+            }
+            Ok(encoded)
+        }).collect())
     })
     .await??;
     let (documents, tokens) = encoded.iter().fold((0, 0), |(d, t), e| (d + e.1, t + e.2));
@@ -98,6 +108,7 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
     let objects: Vec<Digest> = encoded.iter().map(|e| e.0.sha256).collect();
     derive(db, &cas, &objects, pool, TRANSFORM).await?;
     require_admitted(db, &[pool, tokenizer]).await?;
+    eprintln!("tokenize: publishing verified token manifest");
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
         "manifest": root, "tokenizer": identity, "shards": encoded.len(), "documents": documents, "tokens": tokens,

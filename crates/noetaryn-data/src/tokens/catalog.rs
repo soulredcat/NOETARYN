@@ -23,7 +23,10 @@ pub(super) async fn require_admitted(db: &Catalog, inputs: &[Digest]) -> Result<
 /// Registers derived objects with rights inherited from the pool they come from.
 pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Digest], pool: Digest, transform: &str) -> Result<()> {
     require_admitted(db, &[pool]).await?;
-    for &object in objects {
+    for (index, &object) in objects.iter().enumerate() {
+        if objects.len() >= 100 && index.is_multiple_of(100) {
+            eprintln!("{transform}: cataloging object {} of {}", index + 1, objects.len());
+        }
         db.register_object(cas.clone(), object).await?;
         db.ensure_provenance(&ProvenanceRecord {
             object,

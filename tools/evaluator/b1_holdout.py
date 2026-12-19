@@ -113,6 +113,7 @@ def main():
     log = verified_log()
     holdout = select_receipt(log, "holdout", subject)
     if holdout is None:
+        print("B1: independent evaluator is drawing the hold-out", flush=True)
         pipe_pool(cas, args.pool, [EVALUATOR, "holdout", "--name", args.name, "--pool", args.pool,
                                   "--articles-per-million", args.articles_per_million,
                                   "--dialogues-per-million", args.dialogues_per_million], out / "holdout.log")

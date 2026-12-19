@@ -60,6 +60,7 @@ pub async fn fit_tokenizer(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o
     let store = cas.clone();
     let (bpe, counts, documents) = tokio::task::spawn_blocking(move || -> Result<_> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
+        eprintln!("fit-tokenizer: sampling {} document shards", shards.len());
         let (counts, documents) = workers.install(|| {
             shards.par_iter().map(|s| count(&store, s, o)).try_reduce(
                 || (ChunkCounts::default(), 0),
@@ -72,6 +73,7 @@ pub async fn fit_tokenizer(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o
         if documents == 0 {
             return Err("the sample holds no document".into());
         }
+        eprintln!("fit-tokenizer: fitting {} entries from {documents} sampled documents and {} bytes", o.vocab_size, counts.bytes());
         Ok((fit(&counts, o.vocab_size)?, counts, documents))
     })
     .await??;

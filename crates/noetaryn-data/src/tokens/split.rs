@@ -55,7 +55,8 @@ fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str
         buffer.1.clear();
         Ok(())
     };
-    for batch in shards.chunks(jobs) {
+    eprintln!("split: filtering {} document shards", shards.len());
+    for (batch_index, batch) in shards.chunks(jobs).enumerate() {
         let filtered: Vec<_> = workers.install(|| batch.par_iter().map(|s| filter(cas, s, ids)).collect::<Result<_>>())?;
         for (shard, (lines, n)) in batch.iter().zip(filtered) {
             removed += n;
@@ -71,6 +72,11 @@ fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str
                 buffer.1.push(b'\n');
                 kept += 1;
             }
+        }
+        let previous = batch_index * jobs;
+        let processed = previous + batch.len();
+        if processed / 100 != previous / 100 || processed == shards.len() {
+            eprintln!("split: filtered {processed} of {} shards, {kept} retained, {removed} held out", shards.len());
         }
     }
     flush(&mut buffer, &mut out, &mut written)?;
@@ -118,6 +124,7 @@ pub async fn split(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, held_out:
     })
     .await??;
     derive(db, &cas, &written, pool, TRANSFORM).await?;
+    eprintln!("split: publishing verified training pool");
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
         "manifest": root, "pool": pool, "documents": kept, "held_out_documents": count,
