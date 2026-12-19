@@ -38,6 +38,7 @@ fn trained_on(model: ModelConfig, docs: Vec<Vec<u32>>) -> (Layout, Vec<f32>) {
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
+        validation_sequences: None,
         corpus: None,
         dialogue_base: None,
     };

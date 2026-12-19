@@ -44,6 +44,13 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             println!("{}", serde_json::to_string_pretty(&out).map_err(io::Error::other)?);
         }
         Cmd::Train(a) => run_train(a)?,
+        Cmd::InspectCheckpoint { checkpoint } => {
+            let bytes = fs::read(checkpoint)?;
+            let ck = load_frozen_checkpoint(&bytes)?;
+            let report = json!({"sha256": Digest::of(&bytes).to_hex(), "step": ck.step,
+                "parameters": ck.layout.total, "tokenizer": ck.config.tokenizer, "corpus": ck.config.corpus});
+            println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
+        }
         Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
             super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
         }

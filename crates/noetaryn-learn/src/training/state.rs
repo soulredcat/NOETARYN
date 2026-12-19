@@ -47,6 +47,10 @@ pub struct TrainConfig {
     /// device's free memory decided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub micro_batch: Option<usize>,
+    /// Fixed number of simultaneous document-validation sequences, when
+    /// the experiment pins a workspace smaller than the default plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_sequences: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corpus: Option<CorpusInput>,
     /// The base checkpoint of an assistant-answer fine-tuning run.
@@ -68,6 +72,9 @@ impl TrainConfig {
         }
         if self.micro_batch.is_some_and(|m| m == 0 || !self.batch_sequences.is_multiple_of(m)) {
             return Err("the micro-batch must divide the batch".into());
+        }
+        if self.validation_sequences.is_some_and(|n| n == 0 || n > 4096) {
+            return Err("validation sequences must be in 1..=4096".into());
         }
         if self.tokenizer == Some(tokenizer::digest()) {
             return Err("tokenizer v1 is recorded by its absence".into());

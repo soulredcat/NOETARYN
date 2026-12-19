@@ -78,6 +78,9 @@ pub fn train(
         let scored = target_count(&windows, mask, cfg.model.ctx)? as u64;
         supervised += scored;
         let loss = nll / scored as f64;
+        if !loss.is_finite() || !grad_norm.is_finite() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "nonfinite training metric"));
+        }
 
         state.step += 1;
         last_loss = loss;
@@ -99,6 +102,9 @@ pub fn train(
         if (cfg.eval_every > 0 && step.is_multiple_of(cfg.eval_every)) || step == target {
             stepper.sync(state)?;
             let metrics = stepper.language(layout, state, valid_docs, threads, dialogue.is_some())?;
+            if !metrics.bits_per_byte.is_finite() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "nonfinite validation metric"));
+            }
             on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
             final_valid = Some(metrics);
         }

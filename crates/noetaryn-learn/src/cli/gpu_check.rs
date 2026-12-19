@@ -45,6 +45,7 @@ fn config(model: ModelConfig, seed: u64, batch: usize, steps: u64) -> TrainConfi
         checkpoint_every: 0,
         tokenizer: None,
         micro_batch: None,
+        validation_sequences: None,
         corpus: None,
         dialogue_base: None,
     }
@@ -166,16 +167,21 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
 
     // 4. Throughput and memory over increasing batch sizes, each with the
     // largest micro-batch that fits: the planned one, else the largest
-    // smaller divisor of the batch that the free memory holds.
+    // smaller divisor of the batch that holds both training and validation.
     let mut bench = Vec::new();
     for &b in bench_batches {
         let mut state = TrainState::fresh(&layout, seed);
         let candidates = std::iter::once(None).chain((1..b).rev().filter(|d| b.is_multiple_of(*d)).map(Some));
         let mut fitted = Err(String::new());
         for micro in candidates {
-            match MixedEngine::build(&layout, (b, micro), &state, device) {
-                Ok(engine) => {
-                    fitted = Ok(engine.micro_batch());
+            let cfg_candidate = TrainConfig { micro_batch: micro, ..config(model, seed, b, bench_steps + 3) };
+            let fit = MixedStepper::new(&cfg_candidate, &layout, &state, device).and_then(|mut stepper| {
+                stepper.prepare_validation()?;
+                Ok(stepper.engine().micro_batch())
+            });
+            match fit {
+                Ok(micro) => {
+                    fitted = Ok(micro);
                     break;
                 }
                 Err(e) => fitted = Err(e.to_string()),
@@ -190,6 +196,8 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
         };
         let mut stepper = MixedStepper::new(&cfg_b, &layout, &state, device)?;
         let memory = stepper.engine().memory()?;
+        stepper.prepare_validation()?;
+        let validation_memory = stepper.engine().memory()?;
         let batch_windows = tokens(&mut data, b * span, model.vocab);
         let mut timed = 0f64;
         let mut supervised = 0u64;
@@ -213,6 +221,7 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
             "model_tflops_per_second": step_flops(&layout, b) / per_step / 1e12,
             "engine_bytes": memory.engine_bytes,
             "device_free_bytes_after_alloc": memory.device_free_bytes,
+            "device_free_bytes_after_validation_alloc": validation_memory.device_free_bytes,
         });
         if masked_targets {
             entry["supervised_tokens_per_second"] = json!(supervised as f64 / timed);

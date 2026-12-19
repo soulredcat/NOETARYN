@@ -63,6 +63,7 @@ fn fixture(dir: &Path, tokenizer: bool) -> (Bpe, Layout, Vec<f32>) {
         checkpoint_every: 0,
         tokenizer: tokenizer.then(|| bpe.digest()),
         micro_batch: None,
+        validation_sequences: None,
         corpus: None,
         dialogue_base: None,
     };

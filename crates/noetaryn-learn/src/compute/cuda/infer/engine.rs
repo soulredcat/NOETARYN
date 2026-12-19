@@ -123,9 +123,13 @@ impl InferEngine {
     /// `params` must hold the layout's weights on `stream`'s device and stay
     /// allocated while the engine lives; work that changes them must run on
     /// `stream`.
-    pub(crate) unsafe fn sharing(stream: Arc<CudaStream>, layout: &Layout, params: u64, share: f64) -> Result<Self, GpuError> {
+    pub(crate) unsafe fn sharing(stream: Arc<CudaStream>, layout: &Layout, params: u64, share: f64, pinned: Option<usize>) -> Result<Self, GpuError> {
         let ctx = stream.context().clone();
-        let seqs = sequences(layout, ctx.mem_get_info().map_err(err)?.1, share, 0);
+        let seqs = match pinned {
+            Some(n) if (1..=MAX_SEQS).contains(&n) => n,
+            Some(_) => return Err(GpuError("invalid pinned validation sequence count".into())),
+            None => sequences(layout, ctx.mem_get_info().map_err(err)?.1, share, 0),
+        };
         Self::build(ctx, stream, layout, (params, None), seqs)
     }
 

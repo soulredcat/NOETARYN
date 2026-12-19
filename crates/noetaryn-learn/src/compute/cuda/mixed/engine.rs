@@ -133,10 +133,10 @@ impl MixedEngine {
     }
 
     /// FP32 evaluation of the master weights in place, on the engine's stream.
-    pub(super) fn scorer(&self) -> Result<InferEngine, GpuError> {
+    pub(super) fn scorer(&self, sequences: Option<usize>) -> Result<InferEngine, GpuError> {
         // SAFETY: the master weights stay allocated while the engine lives
         // (the stepper drops the scorer first) and change only on its stream.
-        unsafe { InferEngine::sharing(self.stream.clone(), &self.layout, self.w.p.ptr, VALIDATION_SHARE) }
+        unsafe { InferEngine::sharing(self.stream.clone(), &self.layout, self.w.p.ptr, VALIDATION_SHARE, sequences) }
     }
 
     pub fn memory(&self) -> Result<DeviceMemory, GpuError> {

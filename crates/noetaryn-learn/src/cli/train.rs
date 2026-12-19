@@ -120,6 +120,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, v
         checkpoint_every: a.checkpoint_every,
         tokenizer: data.tokenizer,
         micro_batch: a.micro_batch,
+        validation_sequences: a.validation_sequences,
         corpus: a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million }),
         dialogue_base,
     };
@@ -175,6 +176,7 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
         return Err(invalid("the checkpoint was trained with another tokenizer than the data's"));
     }
     let mut backend = MixedStepper::new(&cfg, &layout, &state, a.cuda_device)?;
+    backend.prepare_validation()?;
     let mut run = json!({
         "format": "noetaryn.training-run",
         "format_version": 1,
@@ -186,6 +188,7 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
         "backend": backend.backend(),
         "cublaslt_version": blas::version(),
         "gpu_engine_bytes": backend.engine().memory()?.engine_bytes,
+        "gpu_free_bytes_after_validation_alloc": backend.engine().memory()?.device_free_bytes,
         "build_features": build_features(),
         "resumed_from_step": state.step,
     });

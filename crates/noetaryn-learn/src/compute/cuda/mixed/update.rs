@@ -131,7 +131,7 @@ pub struct MixedStepper<'a> {
     cfg: &'a TrainConfig,
     /// Declared before the engine: dropped before the memory it addresses.
     graph: Option<CudaGraph>,
-    /// Validation in FP32 over the master weights, made at the first use; dropped before the engine.
+    /// Validation in FP32 over the master weights; dropped before the engine.
     scorer: Option<InferEngine>,
     engine: MixedEngine,
     ordinal: usize,
@@ -151,6 +151,14 @@ impl<'a> MixedStepper<'a> {
 
     pub fn engine(&self) -> &MixedEngine {
         &self.engine
+    }
+
+    /// Reserve the shared FP32 validation workspace before any training step.
+    pub fn prepare_validation(&mut self) -> Result<(), GpuError> {
+        if self.scorer.is_none() {
+            self.scorer = Some(self.engine.scorer(self.cfg.validation_sequences)?);
+        }
+        Ok(())
     }
 }
 
@@ -181,10 +189,8 @@ impl Stepper for MixedStepper<'_> {
 
     /// Scores on the device, in FP32, from the master weights in place.
     fn language(&mut self, layout: &Layout, _: &TrainState, docs: &TokenDocs, threads: usize, assistant_only: bool) -> io::Result<LanguageMetrics> {
-        let scorer = match &mut self.scorer {
-            Some(scorer) => scorer,
-            None => self.scorer.insert(self.engine.scorer()?),
-        };
+        self.prepare_validation()?;
+        let scorer = self.scorer.as_mut().expect("validation workspace is prepared");
         if assistant_only {
             dialogue_tokens(scorer, layout.config.ctx, docs, threads)
         } else {

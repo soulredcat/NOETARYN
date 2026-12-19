@@ -33,6 +33,11 @@ pub(super) enum Cmd {
     },
     /// Train a model on the GPU from random initialization (or resume a checkpoint).
     Train(TrainArgs),
+    /// Verify every tensor of a local training checkpoint and report its identity.
+    InspectCheckpoint {
+        #[arg(long)]
+        checkpoint: PathBuf,
+    },
     /// Evaluate a checkpoint, or a random-init model, on the exam.
     Evaluate {
         #[arg(long)]
@@ -205,6 +210,9 @@ pub(super) struct TrainArgs {
     /// from the device's total memory).
     #[arg(long)]
     pub(super) micro_batch: Option<usize>,
+    /// Pin the simultaneous validation sequences (default: fixed device plan).
+    #[arg(long)]
+    pub(super) validation_sequences: Option<usize>,
     #[arg(long, default_value_t = 1e-3)]
     pub(super) lr: f32,
     #[arg(long, default_value_t = 1e-4)]
