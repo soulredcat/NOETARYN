@@ -14,7 +14,7 @@ use noetaryn_eval::conversation::{conversation_decision, prompts, score_conversa
 use noetaryn_eval::custody::{check_name, ensure_dir, invalid, write_new, State};
 use noetaryn_eval::sign::Envelope;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
-use noetaryn_learn::training::load_checkpoint;
+use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use noetaryn_store::formats::safetensors::MAX_HEADER_BYTES;
 use serde_json::{json, Value};
@@ -177,10 +177,12 @@ pub(super) fn score(state: &State, name: &str, role: &str, label: &str) -> io::R
     if scores.iter().any(|s| s["candidate"]["sha256"] == sha) {
         return Err(invalid("checkpoint already scored in this protocol"));
     }
-    let loaded = load_checkpoint(&bytes)?;
+    let loaded = load_frozen_checkpoint(&bytes)?;
+    let candidate_bytes = bytes.len();
+    drop(bytes);
     let cfg = &loaded.config;
     if cfg.tokenizer != Some(p.tokenizer) || cfg.corpus.is_none_or(|c| c.token_manifest != p.token_manifest || c.valid_per_million != p.valid_per_million)
-        || cfg.model != r.model || cfg.steps != r.training_steps || loaded.state.step != r.training_steps
+        || cfg.model != r.model || cfg.steps != r.training_steps || loaded.step != r.training_steps
     {
         return Err(invalid("candidate does not match the declared corpus, tokenizer, shape or completed training steps"));
     }
@@ -193,13 +195,13 @@ pub(super) fn score(state: &State, name: &str, role: &str, label: &str) -> io::R
     let exam = d.exam()?;
     let bpe = d.binding.validate()?;
     let started = Instant::now();
-    let mut device = InferEngine::new(&loaded.layout, &loaded.state.params, 0, EVALUATION_SHARE)?;
+    let mut device = InferEngine::new(&loaded.layout, &loaded.params, 0, EVALUATION_SHARE)?;
     let metrics = score_conversation(&mut device, &checked.held, &exam, &bpe, cfg.model.ctx, p.max_answer_tokens, threads())?;
     d.record(state, "score-conversation", json!({
         "role": role, "label": label, "exam": {"sha256": p.questions_sha256},
         "score_receipt_version": CONVERSATION_SCORE_RECEIPT_VERSION,
-        "candidate": {"sha256": digest, "parameters": loaded.layout.total, "bytes": bytes.len(),
-            "model": cfg.model, "training_steps": cfg.steps, "checkpoint_step": loaded.state.step,
+        "candidate": {"sha256": digest, "parameters": loaded.layout.total, "bytes": candidate_bytes,
+            "model": cfg.model, "training_steps": cfg.steps, "checkpoint_step": loaded.step,
             "token_manifest": p.token_manifest, "tokenizer": p.tokenizer, "valid_per_million": p.valid_per_million,
             "base_checkpoint": cfg.dialogue_base, "train_config_sha256": Digest::of(&serde_json::to_vec(cfg).map_err(io::Error::other)?)},
         "training_pool_receipt_sha256": checked.training_receipt, "scoring": "cuda",

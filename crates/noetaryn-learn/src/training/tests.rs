@@ -65,10 +65,15 @@ fn isolated_steps_are_checkpoint_version_2_and_need_tokenizer_v1() {
         let state = TrainState { step: 3, m: vec![0.0; params.len()], v: vec![0.0; params.len()], params, sampler: crate::support::rng::Rng::new(2) };
         let mut bytes = checkpoint_bytes(&cfg, &layout, &state).unwrap();
         assert_eq!(load_checkpoint(&bytes).unwrap().config, cfg);
+        let frozen = load_frozen_checkpoint(&bytes).unwrap();
+        assert_eq!(frozen.config, cfg);
+        assert_eq!(frozen.step, state.step);
+        assert_eq!(frozen.params, state.params);
         // The version is in the header; relabelling either way is refused.
         let at = bytes.windows(version.len()).position(|w| w == version.as_bytes()).unwrap();
         bytes[at + version.len() - 2] = if steps == Steps::Shared { b'2' } else { b'1' };
         assert!(load_checkpoint(&bytes).unwrap_err().to_string().contains("does not match its trace steps"));
+        assert!(load_frozen_checkpoint(&bytes).is_err());
     }
     let cfg = TrainConfig { tokenizer: Some(noetaryn_store::Digest::of(b"tokenizer v2")), ..config(Steps::Isolated) };
     assert!(cfg.validate().unwrap_err().contains("tokenizer v1"));
@@ -90,8 +95,32 @@ fn malformed_checkpoint_dimensions_and_nonfinite_weights_are_refused() {
     altered.extend_from_slice(&header);
     altered.extend_from_slice(&bytes[8 + header_len..]);
     assert!(load_checkpoint(&altered).is_err());
+    assert!(load_frozen_checkpoint(&altered).is_err());
     let mut altered = bytes;
     // The first stored tensor's first F32 value, independent of tensor order.
     altered[8 + header_len..12 + header_len].copy_from_slice(&f32::NAN.to_le_bytes());
     assert!(matches!(load_checkpoint(&altered), Err(e) if e.to_string().contains("non-finite")));
+    assert!(matches!(load_frozen_checkpoint(&altered), Err(e) if e.to_string().contains("non-finite")));
+}
+
+#[test]
+fn frozen_corpus_checkpoint_retains_weights_and_lineage() {
+    let mut cfg = config(Steps::Shared);
+    cfg.model.vocab = 262;
+    cfg.tokenizer = Some(noetaryn_store::Digest::of(b"tokenizer v2"));
+    cfg.corpus = Some(CorpusInput { token_manifest: noetaryn_store::Digest::of(b"token manifest"), valid_per_million: 1000 });
+    let layout = crate::model::Layout::new(cfg.model);
+    let mut state = TrainState::fresh(&layout, cfg.seed);
+    state.step = 7;
+    state.m.fill(0.25);
+    state.v.fill(0.5);
+    let bytes = checkpoint_bytes(&cfg, &layout, &state).unwrap();
+    let resumed = load_checkpoint(&bytes).unwrap();
+    let frozen = load_frozen_checkpoint(&bytes).unwrap();
+    assert_eq!(frozen.config, cfg);
+    assert_eq!(frozen.step, state.step);
+    assert_eq!(frozen.layout.total, layout.total);
+    assert_eq!(frozen.params, resumed.state.params);
+    assert_eq!(resumed.state.m, state.m);
+    assert_eq!(resumed.state.v, state.v);
 }

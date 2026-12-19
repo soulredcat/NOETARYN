@@ -18,7 +18,7 @@ use noetaryn_learn::corpus::tokenizer::{decode, encode_document};
 use noetaryn_learn::evaluation::scoring::Scorer;
 use noetaryn_learn::evaluation::stats::Proportion;
 use noetaryn_learn::support::rng::Rng;
-use noetaryn_learn::training::load_checkpoint;
+use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -74,12 +74,12 @@ pub(super) fn run(
         ));
     }
     let bytes = fs::read(checkpoint)?;
-    let ck = load_checkpoint(&bytes)?;
+    let ck = load_frozen_checkpoint(&bytes)?;
     ck.config.require_tokenizer_v1()?;
     let digest = Digest::of(&bytes).to_hex();
     drop(bytes);
     let ctx = ck.layout.config.ctx;
-    let mut engine = InferEngine::for_prompts(&ck.layout, &ck.state.params, device, items.min(BLOCK))?;
+    let mut engine = InferEngine::for_prompts(&ck.layout, &ck.params, device, items.min(BLOCK))?;
     drop(ck);
     let conditions = measure(&mut engine, answer, items, seed, ctx, super::threads_or_default(None))?;
     let report = json!({

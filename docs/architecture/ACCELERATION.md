@@ -29,6 +29,8 @@ Machine specifications and measurements stay private (ADR-020).
 - It was deleted when the maximal engine replaced it (step 6). Its last revision is `aadaa54`. Registered experiments are reproduced with the binaries of their recorded revisions.
 - G1 ran with NVIDIA's cuBLAS 12.8.4 release, found through `LD_LIBRARY_PATH` before the system package was installed. Later runs used cuBLAS 13.2.1. Every run of that engine records `cublas_version`.
 
+The frozen checkpoint loader used for GPU scoring and chat validates the same complete checkpoint as training resume, including finite optimizer tensors, while retaining only the parameters. Dialogue initialization uses the frozen base parameters and creates its new optimizer. The full checkpoint restoration path preserves the optimizer and sampler for bitwise-identical resume.
+
 ## Requirements to run
 - The CUDA driver, NVRTC 13.1 and cuBLASLt 13 (package `libcublas-13-1`, which holds cuBLASLt 13.2.1), registered with the system loader. No environment variables are needed.
 - **The algorithm table** is kept in `$XDG_CACHE_HOME/noetaryn`, or `~/.cache/noetaryn` when that is unset.

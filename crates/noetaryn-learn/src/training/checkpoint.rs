@@ -13,7 +13,7 @@ use std::path::Path;
 
 use noetaryn_store::formats::safetensors::{self, Dtype, Safetensors, TensorRef};
 
-use crate::model::Layout;
+use crate::model::{Layout, TensorSpec};
 use crate::support::rng::Rng;
 
 use super::*;
@@ -97,7 +97,50 @@ pub(super) fn bad(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
 
-pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
+/// A validated frozen checkpoint containing the inference parameters alone.
+#[derive(Debug, Clone)]
+pub struct FrozenCheckpoint {
+    pub config: TrainConfig,
+    pub layout: Layout,
+    pub step: u64,
+    pub params: Vec<f32>,
+}
+
+struct CheckpointParts {
+    config: TrainConfig,
+    layout: Layout,
+    step: u64,
+    sampler: Rng,
+    params: Vec<f32>,
+    moments: Option<(Vec<f32>, Vec<f32>)>,
+}
+
+/// Validates one tensor, copying to `target` only when its values are needed.
+fn read_tensor(st: &Safetensors<'_>, t: &TensorSpec, prefix: &str, target: Option<&mut [f32]>) -> io::Result<()> {
+    let name = format!("{prefix}/{}", t.name);
+    let info = st.tensors.get(&name).ok_or_else(|| bad(format!("{name}: tensor not found")))?;
+    if info.dtype != Dtype::F32 {
+        return Err(bad(format!("{name}: tensor is not F32")));
+    }
+    if !info.shape.iter().copied().eq(t.shape.iter().map(|&d| d as u64)) {
+        return Err(bad(format!("{name}: shape mismatch")));
+    }
+    let raw = st.bytes(&name).ok_or_else(|| bad(format!("{name}: tensor data is missing")))?;
+    let mut values = raw.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c));
+    if let Some(target) = target {
+        for (slot, v) in target.iter_mut().zip(values) {
+            if !v.is_finite() {
+                return Err(bad(format!("{name}: non-finite tensor values")));
+            }
+            *slot = v;
+        }
+    } else if values.any(|v| !v.is_finite()) {
+        return Err(bad(format!("{name}: non-finite tensor values")));
+    }
+    Ok(())
+}
+
+fn read_checkpoint(bytes: &[u8], optimizer: bool) -> io::Result<CheckpointParts> {
     let st = Safetensors::parse(bytes).map_err(|e| bad(e.to_string()))?;
     let meta = |k: &str| st.metadata.get(k).cloned().ok_or_else(|| bad(format!("checkpoint lacks metadata {k}")));
     let version = meta("format_version")?;
@@ -119,24 +162,35 @@ pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
     let layout = Layout::new(config.model);
     let step: u64 = meta("step")?.parse().map_err(|_| bad("invalid step"))?;
     let sampler = rng_from_hex(&meta("sampler_state")?).ok_or_else(|| bad("invalid sampler state"))?;
-    let mut bufs = [vec![0f32; layout.total], vec![0f32; layout.total], vec![0f32; layout.total]];
+    let mut params = vec![0_f32; layout.total];
+    let mut moments = optimizer.then(|| (vec![0_f32; layout.total], vec![0_f32; layout.total]));
     for t in &layout.tensors {
-        for (prefix, buf) in ["param", "adam_m", "adam_v"].iter().zip(bufs.iter_mut()) {
-            let name = format!("{prefix}/{}", t.name);
-            let values = st.f32(&name).map_err(|e| bad(format!("{name}: {e}")))?;
-            if values.iter().any(|v| !v.is_finite()) {
-                return Err(bad(format!("{name}: non-finite tensor values")));
-            }
-            let info = &st.tensors[&name];
-            if info.shape.iter().map(|&d| d as usize).collect::<Vec<_>>() != t.shape {
-                return Err(bad(format!("{name}: shape mismatch")));
-            }
-            buf[t.offset..t.offset + t.len()].copy_from_slice(&values);
-        }
+        let range = t.offset..t.offset + t.len();
+        read_tensor(&st, t, "param", Some(&mut params[range.clone()]))?;
+        let (m, v) = match moments.as_mut() {
+            Some((m, v)) => (Some(&mut m[range.clone()]), Some(&mut v[range])),
+            None => (None, None),
+        };
+        read_tensor(&st, t, "adam_m", m)?;
+        read_tensor(&st, t, "adam_v", v)?;
     }
     if st.tensors.len() != 3 * layout.tensors.len() {
         return Err(bad("checkpoint has unexpected tensors"));
     }
-    let [params, m, v] = bufs;
-    Ok(LoadedCheckpoint { config, layout, state: TrainState { step, params, m, v, sampler } })
+    Ok(CheckpointParts { config, layout, step, sampler, params, moments })
+}
+
+/// Restores the complete optimizer and sampler state for deterministic resume.
+pub fn load_checkpoint(bytes: &[u8]) -> io::Result<LoadedCheckpoint> {
+    let parts = read_checkpoint(bytes, true)?;
+    let (m, v) = parts.moments.expect("training checkpoints load optimizer moments");
+    Ok(LoadedCheckpoint { config: parts.config, layout: parts.layout,
+        state: TrainState { step: parts.step, params: parts.params, m, v, sampler: parts.sampler } })
+}
+
+/// Validates the same complete checkpoint, retaining only the frozen parameters.
+/// The optimizer tensors are checked in place without allocating their values.
+pub fn load_frozen_checkpoint(bytes: &[u8]) -> io::Result<FrozenCheckpoint> {
+    let parts = read_checkpoint(bytes, false)?;
+    Ok(FrozenCheckpoint { config: parts.config, layout: parts.layout, step: parts.step, params: parts.params })
 }

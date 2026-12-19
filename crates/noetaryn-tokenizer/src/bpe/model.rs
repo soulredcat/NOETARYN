@@ -92,7 +92,11 @@ impl Bpe {
             if !ordinary(l) || !ordinary(r) || ranks.insert(pack(l, r), rank as u32).is_some() {
                 return invalid(format!("merge {rank} ({l}, {r}) is not a new pair of earlier tokens"));
             }
-            tokens.push([&*tokens[l as usize], &*tokens[r as usize]].concat().into());
+            let (left, right) = (&tokens[l as usize], &tokens[r as usize]);
+            if left.len() + right.len() > MAX_CHUNK_BYTES {
+                return invalid(format!("merge {rank} exceeds the pre-split chunk byte limit"));
+            }
+            tokens.push([&**left, &**right].concat().into());
         }
         Ok(Self { merges, ranks, tokens })
     }
@@ -100,6 +104,11 @@ impl Bpe {
     /// Tokens, special tokens included.
     pub fn vocab_size(&self) -> u32 {
         self.tokens.len() as u32
+    }
+
+    /// Largest byte expansion of any token; bounds representable input size.
+    pub fn max_token_bytes(&self) -> usize {
+        self.tokens.iter().map(|t| t.len()).max().expect("the byte vocabulary is nonempty")
     }
 
     pub(super) fn merged(&self, rank: u32) -> (u32, u32) {

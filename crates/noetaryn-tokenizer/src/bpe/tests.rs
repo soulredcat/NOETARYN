@@ -169,3 +169,19 @@ fn merges_join_earlier_ordinary_tokens_once() {
     assert!(Bpe::new(vec![(BOS, 97)]).is_err(), "special token");
     assert!(Bpe::new(vec![(97, 98); (MAX_VOCAB - FIRST_MERGE + 1) as usize]).is_err(), "too many");
 }
+
+#[test]
+fn merge_expansion_cannot_exceed_a_pre_split_chunk() {
+    let mut merges = Vec::new();
+    let mut previous = u32::from(b'a');
+    let mut bytes = 1;
+    while bytes < MAX_CHUNK_BYTES {
+        merges.push((previous, previous));
+        previous = FIRST_MERGE + merges.len() as u32 - 1;
+        bytes *= 2;
+    }
+    let bpe = Bpe::new(merges.clone()).unwrap();
+    assert_eq!(bpe.max_token_bytes(), MAX_CHUNK_BYTES);
+    merges.push((previous, previous));
+    assert!(Bpe::new(merges).is_err());
+}

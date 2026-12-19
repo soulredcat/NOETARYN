@@ -13,7 +13,7 @@ use noetaryn_eval::protocol::{decide, Protocol, Scoring};
 use noetaryn_eval::sign::{self};
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::evaluation::scoring::ModelScorer;
-use noetaryn_learn::training::load_checkpoint;
+use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -142,7 +142,9 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             if scores.iter().any(|st| st["candidate"]["sha256"] == candidate_sha.as_str()) {
                 return Err(invalid("this checkpoint was already scored in this protocol"));
             }
-            let loaded = load_checkpoint(&bytes)?;
+            let loaded = load_frozen_checkpoint(&bytes)?;
+            let candidate_bytes = bytes.len();
+            drop(bytes);
             loaded.config.require_tokenizer_v1()?;
             let (exam, exam_sha) = d.exam()?;
             let ctx = loaded.layout.config.ctx;
@@ -151,7 +153,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 return Err(invalid(format!("the candidate's context ({ctx}) is shorter than the exam needs ({need})")));
             }
             let started = Instant::now();
-            let (spec, params) = (&d.protocol.exam, &loaded.state.params);
+            let (spec, params) = (&d.protocol.exam, &loaded.params);
             let metrics: ExamMetrics = match spec.scoring {
                 Scoring::Cpu => exam::score(&mut ModelScorer { layout: &loaded.layout, params }, &exam, &r.interface, spec.max_answer_tokens, threads())?,
                 Scoring::Cuda => {
@@ -165,12 +167,12 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 "label": label,
                 "candidate": {
                     "sha256": candidate_sha,
-                    "bytes": bytes.len(),
+                    "bytes": candidate_bytes,
                     "parameters": loaded.layout.total,
                     "model": loaded.config.model,
                     "train_seed": loaded.config.seed,
                     "train_steps": loaded.config.steps,
-                    "checkpoint_step": loaded.state.step,
+                    "checkpoint_step": loaded.step,
                 },
                 "interface": r.interface,
                 "scoring": spec.scoring,

@@ -13,7 +13,7 @@ use noetaryn_learn::corpus::dataset::{self, emit};
 use noetaryn_learn::corpus::{tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
 use noetaryn_learn::model::{Layout, ModelConfig};
-use noetaryn_learn::training::{self, load_checkpoint, peak_rss_bytes, CorpusInput, LoadedCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
+use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, FrozenCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
 use noetaryn_store::{Digest, LocalCas};
 use serde_json::{json, Value};
@@ -91,9 +91,9 @@ fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, thre
     })
 }
 
-fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, LoadedCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
+fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
     let (model, dialogue_base) = if let Some((digest, loaded)) = &base {
-        if loaded.state.step == 0 || loaded.config.dialogue_base.is_some() || loaded.config.tokenizer != data.tokenizer
+        if loaded.step == 0 || loaded.config.dialogue_base.is_some() || loaded.config.tokenizer != data.tokenizer
             || loaded.config.model.vocab != data.vocab
         {
             return Err(invalid("dialogue tuning needs a trained base checkpoint using the same tokenizer"));
@@ -126,7 +126,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, LoadedCheckpoint)>, v
     cfg.validate().map_err(|e| invalid(&e))?;
     let layout = Layout::new(cfg.model);
     let state = match base {
-        Some((_, loaded)) => TrainState::initialized(loaded.state.params, cfg.seed),
+        Some((_, loaded)) => TrainState::initialized(loaded.params, cfg.seed),
         None => TrainState::fresh(&layout, cfg.seed),
     };
     Ok((cfg, layout, state))
@@ -151,7 +151,7 @@ pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
     let seed = resumed.as_ref().map_or(a.seed, |l| l.config.seed);
     let base = a.init_from.as_ref().map(|path| -> io::Result<_> {
         let bytes = fs::read(path)?;
-        Ok((Digest::of(&bytes), load_checkpoint(&bytes)?))
+        Ok((Digest::of(&bytes), load_frozen_checkpoint(&bytes)?))
     }).transpose()?;
     let pinned = resumed.as_ref().and_then(|l| l.config.corpus).or_else(|| base.as_ref().and_then(|(_, l)| l.config.corpus));
     if a.init_from.is_some() && pinned.is_none() {

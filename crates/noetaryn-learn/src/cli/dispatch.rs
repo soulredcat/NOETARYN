@@ -13,7 +13,7 @@ use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::model::ngram::NGram;
 use noetaryn_learn::evaluation::stats::Spread;
 use noetaryn_learn::corpus::synth::{Corpus, SplitSeeds};
-use noetaryn_learn::training::load_checkpoint;
+use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -61,14 +61,16 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let score = |layout: &Layout, params: &[f32]| evaluate(&mut InferEngine::new(layout, params, device, EVALUATION_SHARE)?, &splits(&loaded), threads);
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
-                let ck = load_checkpoint(&bytes)?;
+                let ck = load_frozen_checkpoint(&bytes)?;
+                let checkpoint_sha256 = Digest::of(&bytes).to_hex();
+                drop(bytes);
                 ck.config.require_tokenizer_v1()?;
-                let metrics = score(&ck.layout, &ck.state.params)?;
+                let metrics = score(&ck.layout, &ck.params)?;
                 let candidate = json!({
                     "kind": "transformer",
                     "scoring": "cuda",
-                    "checkpoint_sha256": Digest::of(&bytes).to_hex(),
-                    "step": ck.state.step,
+                    "checkpoint_sha256": checkpoint_sha256,
+                    "step": ck.step,
                     "parameters": ck.layout.total,
                     "train_config": ck.config,
                 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::io::Cursor;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use noetaryn_learn::compute::cuda::infer::InferEngine;
@@ -111,6 +112,9 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
     let rows: Vec<serde_json::Value> = record.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(rows.len(), 5, "a header and four turns");
     assert_eq!(rows[0]["tokenizer"], bpe.digest().to_hex());
+    assert!(rows[0]["created_unix_ms"].as_u64().unwrap() > 0);
+    assert!(rows[1..].iter().all(|r| r["recorded_unix_ms"].as_u64().is_some()));
+    assert_eq!(std::fs::metadata(dir.path().join("talk.jsonl")).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!((rows[1]["role"].as_str(), rows[2]["role"].as_str()), (Some("user"), Some("assistant")));
     assert!(rows[2]["tokens"].as_u64().unwrap() <= 6);
 
@@ -119,4 +123,21 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
     assert!(refused(&args(dir.path(), "v2.safetensors", None), &format!("{}\n", "you are ".repeat(40))), "past the context");
     fixture(dir.path(), false);
     assert!(refused(&args(dir.path(), "v1.safetensors", None), "hi\n"), "tokenizer v1 has no roles");
+}
+
+#[test]
+fn turn_reader_bounds_bytes_and_preserves_line_behavior() {
+    use super::command::read_turn;
+    let mut input = Cursor::new(b"abc\r\nz\n");
+    assert_eq!(read_turn(&mut input, 3).unwrap().as_deref(), Some("abc"));
+    assert_eq!(read_turn(&mut input, 3).unwrap().as_deref(), Some("z"));
+    assert!(read_turn(&mut input, 3).unwrap().is_none());
+    let mut oversized = Cursor::new(vec![b'x'; 10_000]);
+    assert!(read_turn(&mut oversized, 3).is_err());
+    assert!(oversized.position() <= 5);
+    assert!(read_turn(&mut Cursor::new([0xff, b'\n']), 3).is_err());
+    let directory = tempfile::tempdir().unwrap();
+    let mut a = args(directory.path(), "absent.safetensors", None);
+    a.max_seconds = f64::INFINITY;
+    assert!(converse(&a, Cursor::new("hello\n"), Vec::new()).unwrap_err().to_string().contains("finite"));
 }

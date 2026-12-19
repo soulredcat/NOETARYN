@@ -5,9 +5,16 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
+
+pub(super) fn unix_ms() -> io::Result<u64> {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?;
+    u64::try_from(time.as_millis()).map_err(io::Error::other)
+}
 
 #[derive(Debug)]
 pub struct Recorder {
@@ -16,15 +23,19 @@ pub struct Recorder {
 
 impl Recorder {
     pub fn create(path: &Path, header: &Value) -> io::Result<Self> {
-        let mut r = Self { out: BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?) };
+        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        let mut r = Self { out: BufWriter::new(file) };
         r.line(header)?;
+        let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        File::open(dir)?.sync_all()?;
         Ok(r)
     }
 
-    /// Appends `value` as one line, flushed to the file.
+    /// Appends and syncs one record line.
     pub fn line(&mut self, value: &Value) -> io::Result<()> {
         serde_json::to_writer(&mut self.out, value).map_err(io::Error::other)?;
         self.out.write_all(b"\n")?;
-        self.out.flush()
+        self.out.flush()?;
+        self.out.get_ref().sync_data()
     }
 }
