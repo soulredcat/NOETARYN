@@ -93,6 +93,7 @@ pub(super) fn declare(state: &State, name: &str) -> io::Result<()> {
     }
     d.record(state, "declare-conversation", json!({
         "binding_sha256": Digest::of(&bytes),
+        "score_receipt_version": CONVERSATION_SCORE_RECEIPT_VERSION,
         "corpus": {"heldout_pool": checked.pool, "training_pool": binding.protocol.training_pool,
             "token_manifest": binding.protocol.token_manifest, "tokenizer": binding.protocol.tokenizer,
             "training_pool_receipt_sha256": checked.training_receipt},
@@ -196,8 +197,11 @@ pub(super) fn score(state: &State, name: &str, role: &str, label: &str) -> io::R
     let metrics = score_conversation(&mut device, &checked.held, &exam, &bpe, cfg.model.ctx, p.max_answer_tokens, threads())?;
     d.record(state, "score-conversation", json!({
         "role": role, "label": label, "exam": {"sha256": p.questions_sha256},
+        "score_receipt_version": CONVERSATION_SCORE_RECEIPT_VERSION,
         "candidate": {"sha256": digest, "parameters": loaded.layout.total, "bytes": bytes.len(),
-            "train_config": cfg, "checkpoint_step": loaded.state.step},
+            "model": cfg.model, "training_steps": cfg.steps, "checkpoint_step": loaded.state.step,
+            "token_manifest": p.token_manifest, "tokenizer": p.tokenizer, "valid_per_million": p.valid_per_million,
+            "base_checkpoint": cfg.dialogue_base, "train_config_sha256": Digest::of(&serde_json::to_vec(cfg).map_err(io::Error::other)?)},
         "training_pool_receipt_sha256": checked.training_receipt, "scoring": "cuda",
         "metrics": metrics, "seconds": started.elapsed().as_secs_f64(),
     }))

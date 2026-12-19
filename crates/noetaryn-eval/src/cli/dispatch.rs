@@ -23,6 +23,9 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
     if let Cmd::Verify { allowed_signers, files } = &cli.cmd {
         return verify(allowed_signers, files);
     }
+    if matches!(&cli.cmd, Cmd::ConversationVersion) {
+        return print_json(&json!({"score_receipt_version": CONVERSATION_SCORE_RECEIPT_VERSION}));
+    }
     let state = State::open()?;
     match cli.cmd {
         Cmd::Init => {
@@ -247,6 +250,6 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         }
         Cmd::HeldoutKeys { name } => pools::heldout_keys(&state, &name),
         Cmd::CheckPool { name, train } => pools::check_pool(&state, &name, train),
-        Cmd::Verify { .. } => unreachable!("handled before opening state"),
+        Cmd::Verify { .. } | Cmd::ConversationVersion => unreachable!("handled before opening state"),
     }
 }

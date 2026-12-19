@@ -121,6 +121,14 @@ Each task has a unique `id` and one of three `kind` values:
 
 Factual and abstention answer comparison folds case and whitespace while retaining punctuation. The seal verifies each article excerpt, all three nonempty task sets, unique tasks and prompts, the questions' hash and that the longest tokenized prompt plus the answer limit fits every declared model. No question text, token sequence or candidate answer is printed in receipts or errors.
 
+The owner can author these tasks in a private interactive terminal using the guided authoring utility. For example, for 20 tasks in each category, a 1,024-token context and a 128-token answer limit:
+
+```sh
+sudo python3 tools/evaluator/author_b1_exam.py --pool b1 --protocol b1 --factual 20 --format 20 --abstention 20 --context-tokens 1024 --max-answer-tokens 128
+```
+
+The examiner writes the questions, accepted answers and format instructions. The tool presents random held-out article excerpts, checks factual answers and the conservative prompt byte budget, and saves interrupted work in an evaluator-owned private worksheet. It installs the finished question file exactly once and prints the question digest and counts for the protocol. The owner retains the private excerpts and tasks in the examiner terminal; the researcher receives the digest and aggregate counts.
+
 ### Scoring and decision
 
 The model is evaluated in FP32 on CUDA, using its frozen tokenizer:
@@ -128,7 +136,7 @@ The model is evaluated in FP32 on CUDA, using its frozen tokenizer:
 - `dialogue.bits_per_byte` scores only the assistant's text and end-of-turn tokens per assistant text byte.
 - `factual`, `format` and `abstention` are exact task proportions with Wilson 95% intervals. Prompts have conversation role tokens. Generation is greedy, bounded by the declared number of tokens and stopped by the end-of-turn token. A generation containing another role or document marker or invalid UTF-8 fails the task.
 
-Each signed score binds the candidate, exam, checked-pool receipt, objective and five metrics. Duplicate labels, duplicate checkpoints, undeclared base lineage and overfilled roles are refused. The decision records the results of the declared rules and the exact score receipts used. A B1 report may establish a baseline; it does not confer the charter's conversational or scientific qualification.
+Each signed score binds the candidate, exam, checked-pool receipt, objective and five metrics. The candidate record includes its configuration digest, model shape, training steps and corpus and base-checkpoint identities. Private initialization seeds stay in the frozen checkpoint. Duplicate labels, duplicate checkpoints, undeclared base lineage and overfilled roles are refused. The decision records the results of the declared rules and the exact score receipts used. A B1 report may establish a baseline; it does not confer the charter's conversational or scientific qualification.
 
 The protocol JSON contains `format`, `format_version`, `name`, `pool` (the hold-out name), `training_pool`, `token_manifest`, `tokenizer_manifest`, `tokenizer`, `valid_per_million`, `questions_sha256`, `max_answer_tokens`, `roles` and `rules`. Each role contains `slots`, `model` (the checkpoint's model configuration), `training_steps` and optionally `base_role`. The rule paths are the five metric names above.
 
@@ -142,6 +150,21 @@ tools/evaluator/run.sh decide-conversation --protocol b1
 tools/evaluator/run.sh conversation-status --protocol b1
 tools/evaluator/run.sh log --protocol b1 > PRIVATE/b1-receipts.jsonl
 ```
+
+The complete conversation operator is restartable from the evaluator's verified signed log. The owner installs the updated evaluator before declaration; `noetaryn-evaluator conversation-version` reports the supported score receipt schema without reading evaluator state. Prepare a private submission list with exactly one entry per declared role slot, placing base candidates before their corresponding tuned candidates. For example:
+
+```json
+[
+  {"role":"base","label":"base-seed1","checkpoint":"data/private/b1/base/checkpoint.safetensors"},
+  {"role":"dialogue","label":"dialogue-seed1","checkpoint":"data/private/b1/dialogue/checkpoint.safetensors"}
+]
+```
+
+```sh
+python3 tools/evaluator/b1_evaluate.py PRIVATE_ROOT PRIVATE_ROOT/b1-protocol.json PRIVATE_ROOT/b1-submissions.json
+```
+
+The script verifies current corpus admission, the installed binary and signing key, the exact binding, receipt sequence and candidate identities. It resumes declaration, sealing, scoring and decision from the verified log without consuming another role slot for a completed submission. The private receipts directory is `PRIVATE_ROOT/data/private/b1/evaluation-<protocol>/`.
 
 ## Use (researcher)
 ```sh

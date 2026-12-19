@@ -54,6 +54,8 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Print the conversation score receipt schema version without accessing private state.
+    ConversationVersion,
     /// Declare the B1 conversation protocol and its corpus binding (JSON on stdin).
     DeclareConversation {
         #[arg(long)]

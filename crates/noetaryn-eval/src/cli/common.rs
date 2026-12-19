@@ -9,6 +9,7 @@ use noetaryn_store::Digest;
 
 pub(super) const STATEMENT_FORMAT: &str = "noetaryn.evaluator-statement";
 pub(super) const PROTOCOL_VERSION: &str = concat!("noetaryn-evaluator/", env!("CARGO_PKG_VERSION"));
+pub(super) const CONVERSATION_SCORE_RECEIPT_VERSION: u32 = 2;
 pub(super) const MAX_PROTOCOL_BYTES: u64 = 1 << 20;
 pub(super) const MAX_INPUT_BYTES: u64 = 1 << 40;
 

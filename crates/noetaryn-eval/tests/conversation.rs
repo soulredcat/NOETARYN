@@ -130,6 +130,8 @@ fn conversation_protocol_requires_clean_pool_sealed_exam_and_base_lineage() {
     let state = tmp.path().join("state");
     fs::create_dir(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let schema = successful(invoke(&state, &["conversation-version"], b""));
+    assert_eq!(serde_json::from_slice::<Value>(&schema).unwrap()["score_receipt_version"], 2);
     successful(invoke(&state, &["init"], b""));
     let cas = LocalCas::init(tmp.path().join("cas"), Default::default()).unwrap();
     let docs = corpus();
@@ -164,17 +166,28 @@ fn conversation_protocol_requires_clean_pool_sealed_exam_and_base_lineage() {
     assert!(!invoke(&state, &seal, b"").status.success());
     let decide = ["decide-conversation", "--protocol", "b1"];
     assert!(!invoke(&state, &decide, b"").status.success());
-    let (_, layout, weights, base) = checkpoint(&b.protocol, None);
-    let (_, _, _, tuned) = checkpoint(&b.protocol, Some(Digest::of(&base)));
+    let (base_config, layout, weights, base) = checkpoint(&b.protocol, None);
+    let (tuned_config, _, _, tuned) = checkpoint(&b.protocol, Some(Digest::of(&base)));
     let score = |role: &str, label: &str, bytes: &[u8]| invoke(&state, &["score-conversation", "--protocol", "b1", "--role", role, "--label", label], bytes);
     assert!(!score("dialogue", "tuned", &tuned).status.success());
     let gpu = InferEngine::new(&layout, &weights.params, 0, EVALUATION_SHARE);
     let have_gpu = gpu.is_ok();
     drop(gpu);
     if have_gpu {
-        successful(score("base", "base", &base));
+        let base_receipt = successful(score("base", "base", &base));
         assert!(!score("base", "duplicate", &base).status.success());
-        successful(score("dialogue", "tuned", &tuned));
+        let tuned_receipt = successful(score("dialogue", "tuned", &tuned));
+        for (receipt, config) in [(base_receipt, base_config), (tuned_receipt, tuned_config)] {
+            let env: Value = serde_json::from_slice(&receipt).unwrap();
+            let score: Value = serde_json::from_str(env["statement"].as_str().unwrap()).unwrap();
+            let candidate = &score["candidate"];
+            assert_eq!(score["score_receipt_version"], 2);
+            assert_eq!(candidate["train_config_sha256"], Digest::of(&serde_json::to_vec(&config).unwrap()).to_hex());
+            assert_eq!(candidate["token_manifest"], b.protocol.token_manifest.to_hex());
+            assert_eq!(candidate["base_checkpoint"], serde_json::to_value(config.dialogue_base).unwrap());
+            assert!(candidate.get("seed").is_none());
+            assert!(candidate.get("train_config").is_none());
+        }
         let outcome = successful(invoke(&state, &decide, b""));
         let envelope: Value = serde_json::from_slice(&outcome).unwrap();
         let body: Value = serde_json::from_str(envelope["statement"].as_str().unwrap()).unwrap();
