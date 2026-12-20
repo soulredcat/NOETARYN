@@ -114,8 +114,8 @@ pub(super) struct Activations {
 
 /// Elements of the hole buffers for `rows` input rows: two per row with
 /// isolated trace steps, none otherwise.
-fn hole_len(layout: &Layout, rows: usize) -> usize {
-    if layout.config.steps.is_shared() { 0 } else { 2 * rows }
+fn hole_len(has_holes: bool, rows: usize) -> usize {
+    if has_holes { 2 * rows } else { 0 }
 }
 
 /// Device bytes, per sequence of a micro-batch, of the saved activations and
@@ -133,7 +133,7 @@ pub(super) fn bytes_per_sequence(layout: &Layout) -> usize {
 impl Activations {
     /// Buffers for micro-batches of `micro` sequences out of `batch`, logits
     /// chunks of `chunk` rows and a vocabulary padded to `vp`.
-    pub(super) fn new(alloc: &mut Alloc, layout: &Layout, (batch, micro): (usize, usize), chunk: usize, vp: usize) -> Result<Self, GpuError> {
+    pub(super) fn new(alloc: &mut Alloc, layout: &Layout, (batch, micro): (usize, usize), chunk: usize, vp: usize, has_holes: bool) -> Result<Self, GpuError> {
         let c = layout.config;
         let (l, d, ff) = (c.n_layer, c.d_model, c.d_ff);
         let (n, all) = (micro * c.ctx, batch * c.ctx);
@@ -182,7 +182,7 @@ impl Activations {
             pos_ids: alloc.zeros(all)?,
             pos_start: alloc.zeros(batch / micro * (c.ctx + 1))?,
             pos_order: alloc.zeros(all)?,
-            holes: alloc.zeros(hole_len(layout, all))?,
+            holes: alloc.zeros(hole_len(has_holes, all))?,
         })
     }
 }
@@ -249,7 +249,7 @@ pub(super) struct HostBatch {
 }
 
 impl HostBatch {
-    pub(super) fn new(ctx: &Arc<CudaContext>, layout: &Layout, (batch, micro): (usize, usize)) -> Result<Self, GpuError> {
+    pub(super) fn new(ctx: &Arc<CudaContext>, layout: &Layout, (batch, micro): (usize, usize), has_holes: bool) -> Result<Self, GpuError> {
         let all = batch * layout.config.ctx;
         Ok(Self {
             ids: Pinned::new(ctx, all)?,
@@ -259,7 +259,7 @@ impl HostBatch {
             pos_ids: Pinned::new(ctx, all)?,
             pos_start: Pinned::new(ctx, batch / micro * (layout.config.ctx + 1))?,
             pos_order: Pinned::new(ctx, all)?,
-            holes: Pinned::new(ctx, hole_len(layout, all))?,
+            holes: Pinned::new(ctx, hole_len(has_holes, all))?,
             scalars: Pinned::new(ctx, 4)?,
             losses: Pinned::new(ctx, all)?,
             norm: Pinned::new(ctx, 1)?,

@@ -23,7 +23,7 @@ fn config(steps: Steps) -> TrainConfig {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None,
+        dialogue_base: None, dialogue_packing: None,
     }
 }
 
@@ -124,4 +124,124 @@ fn frozen_corpus_checkpoint_retains_weights_and_lineage() {
     assert_eq!(frozen.params, resumed.state.params);
     assert_eq!(resumed.state.m, state.m);
     assert_eq!(resumed.state.v, state.v);
+}
+
+#[test]
+fn packed_dialogue_matches_separate_windows_and_masks_every_seam() {
+    use crate::compute::cpu::reference::{batch_gradient_targets, batch_gradient_input};
+    use crate::model::Layout;
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let docs = vec![vec![BOS, USER, 10, END_OF_TURN, ASSISTANT, 11, END_OF_TURN],
+                    vec![BOS, USER, 20, END_OF_TURN, ASSISTANT, 21, END_OF_TURN]];
+    let stream = TokenStream::pack(docs, 1);
+    let ctx = 16;
+    let logical = stream.dialogue_windows(ctx).unwrap();
+    let packing = PackedDialogue::new(logical.clone(), ctx).unwrap();
+    let totals = packing.totals().unwrap();
+    assert_eq!(totals, PackingTotals { packs: 1, windows: 2, positions: 16, supervised_positions: 4,
+        context_only_positions: 8, boundary_positions: 2, padding_positions: 2 });
+    let (mut windows, mut targets, mut slots, mut scratch) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    packing.append(0, &stream, &mut windows, &mut targets, &mut slots, &mut scratch).unwrap();
+    let batch = StepBatch { windows: &windows, targets: Some(&targets), slots: Some(&slots) };
+    assert_eq!(batch.validate(ctx, true).unwrap(), 4);
+    assert_eq!(targets[6], IGNORE_TARGET);
+    assert_eq!(targets[13], IGNORE_TARGET);
+    assert_eq!(slots[7], crate::model::Slot { pos: 0, hole: [0, 7] });
+    assert!(!slots[12].sees(6) && slots[12].sees(7));
+    let mut separate = Vec::new();
+    let mut separate_targets = Vec::new();
+    for window in logical {
+        stream.window(window.start, window.end - window.start, &mut scratch);
+        separate_targets.extend(std::iter::repeat_n(IGNORE_TARGET, window.score_from - 1));
+        separate_targets.extend_from_slice(&scratch[window.score_from..]);
+        separate_targets.extend(std::iter::repeat_n(IGNORE_TARGET, ctx + 1 - scratch.len()));
+        scratch.resize(ctx + 1, BOS);
+        separate.extend_from_slice(&scratch);
+    }
+    let model = ModelConfig { vocab: 300, ctx, ..config(Steps::Shared).model };
+    let layout = Layout::new(model);
+    let params = layout.init(12);
+    let (nll, grad) = batch_gradient_input(&layout, &params, batch, 0.25);
+    let (reference_nll, reference_grad) = batch_gradient_targets(&layout, &params, &separate, Some(&separate_targets), 0.25);
+    let relative = |a: &[f32], b: &[f32]| {
+        (a.iter().zip(b).map(|(&x, &y)| f64::from(x - y).powi(2)).sum::<f64>() /
+            b.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>()).sqrt()
+    };
+    assert!((nll - reference_nll).abs() < 1e-5);
+    assert!(relative(&grad, &reference_grad) < 1e-5);
+    // The second window's loss and gradients are independent of all text
+    // in the first window, including tied output embeddings.
+    let mut second_targets = targets.clone();
+    second_targets[..7].fill(IGNORE_TARGET);
+    let second = StepBatch { windows: &windows, targets: Some(&second_targets), slots: Some(&slots) };
+    let (before, gradient) = batch_gradient_input(&layout, &params, second, 0.5);
+    let mut changed = windows.clone();
+    changed[2] = 99;
+    changed[5] = 100;
+    let (after, other) = batch_gradient_input(&layout, &params, StepBatch { windows: &changed, ..second }, 0.5);
+    assert!((before - after).abs() < 1e-6 && relative(&gradient, &other) < 1e-6);
+    let mut bad_slots = slots;
+    bad_slots[1].hole = [0, 2];
+    assert!(StepBatch { windows: &windows, targets: Some(&targets), slots: Some(&bad_slots) }.validate(ctx, true).is_err());
+}
+
+#[test]
+fn packing_checkpoint_binds_the_sampler_version() {
+    use noetaryn_store::Digest;
+    let mut cfg = config(Steps::Shared);
+    assert!(serde_json::to_value(cfg).unwrap().get("dialogue_packing").is_none());
+    cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
+    assert!(cfg.validate().is_err(), "only dialogue tuning may use packing");
+    cfg.model.vocab = 300;
+    cfg.tokenizer = Some(Digest::of(b"tokenizer"));
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.dialogue_base = Some(Digest::of(b"base"));
+    let layout = crate::model::Layout::new(cfg.model);
+    let fresh = TrainState::fresh(&layout, cfg.seed);
+    let mut bytes = checkpoint_bytes(&cfg, &layout, &fresh).unwrap();
+    assert_eq!(load_checkpoint(&bytes).unwrap().config.dialogue_packing, Some(DialoguePacking::BestFitV1));
+    let version = "\"format_version\":\"4\"";
+    let at = bytes.windows(version.len()).position(|w| w == version.as_bytes()).unwrap();
+    bytes[at + version.len() - 2] = b'3';
+    assert!(load_checkpoint(&bytes).is_err(), "a packed checkpoint cannot use the legacy sampler's format");
+}
+
+#[test]
+fn packed_cpu_training_resumes_the_same_sample_stream() {
+    use crate::compute::cpu::reference::ReferenceStepper;
+    use crate::evaluation::scoring::TokenDocs;
+    use crate::model::Layout;
+    use noetaryn_store::Digest;
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let mut cfg = config(Steps::Shared);
+    cfg.model.vocab = 300;
+    cfg.steps = 4;
+    cfg.warmup_steps = 1;
+    cfg.batch_sequences = 2;
+    cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
+    cfg.tokenizer = Some(Digest::of(b"tokenizer"));
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.dialogue_base = Some(Digest::of(b"base"));
+    cfg.validate().unwrap();
+    let docs: Vec<Vec<u32>> = (0..12).map(|i| {
+        let mut doc = vec![BOS, USER, 10 + i, END_OF_TURN, ASSISTANT];
+        doc.extend(std::iter::repeat_n(30 + i, (i % 6 + 1) as usize));
+        doc.push(END_OF_TURN);
+        doc
+    }).collect();
+    let stream = TokenStream::pack(docs.clone(), cfg.seed);
+    let valid = TokenDocs { docs: vec![docs[0].clone()], bytes: 1 };
+    let layout = Layout::new(cfg.model);
+    let mut full = TrainState::fresh(&layout, cfg.seed);
+    let mut part = full.clone();
+    let train_to = |state: &mut TrainState, stop_at| train(&cfg, &layout, &stream, &valid, state,
+        &mut ReferenceStepper::new(&cfg, &layout), 1, stop_at, None, |_| Ok(())).unwrap();
+    let summary = train_to(&mut full, cfg.steps);
+    assert_eq!(summary.tokens_trained, 4 * 2 * 16);
+    assert!(summary.supervised_tokens.unwrap() > 0);
+    train_to(&mut part, 2);
+    let mut loaded = load_checkpoint(&checkpoint_bytes(&cfg, &layout, &part).unwrap()).unwrap();
+    assert_eq!(loaded.config, cfg);
+    train_to(&mut loaded.state, cfg.steps);
+    assert_eq!(checkpoint_bytes(&cfg, &layout, &full).unwrap(), checkpoint_bytes(&cfg, &layout, &loaded.state).unwrap());
 }

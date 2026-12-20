@@ -10,6 +10,7 @@ use crate::corpus::tokenizer;
 use crate::evaluation::scoring::{language_tokens, LanguageMetrics, ModelScorer, TokenDocs};
 use crate::evaluation::windows::dialogue_tokens;
 use crate::model::{Layout, ModelConfig};
+use super::StepBatch;
 use crate::support::rng::Rng;
 
 /// The immutable token-manifest input and validation split of a run.
@@ -18,6 +19,11 @@ pub struct CorpusInput {
     pub token_manifest: Digest,
     pub valid_per_million: u32,
 }
+
+/// The versioned sampling plan for assistant-answer windows sharing a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DialoguePacking { BestFitV1 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TrainConfig {
@@ -56,6 +62,9 @@ pub struct TrainConfig {
     /// The base checkpoint of an assistant-answer fine-tuning run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialogue_base: Option<Digest>,
+    /// Absent for the one-window-per-row sampler of earlier checkpoints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialogue_packing: Option<DialoguePacking>,
 }
 
 impl TrainConfig {
@@ -90,6 +99,9 @@ impl TrainConfig {
                 || self.corpus.is_none_or(|c| !(1..1_000_000).contains(&c.valid_per_million)))
         {
             return Err("dialogue tuning requires tokenizer v2 and a nonempty validation split".into());
+        }
+        if self.dialogue_packing.is_some() && (self.dialogue_base.is_none() || !self.model.steps.is_shared() || u32::try_from(self.model.ctx).is_err()) {
+            return Err("packed dialogue requires a shared-step base and supported context".into());
         }
         Ok(())
     }
@@ -187,35 +199,6 @@ pub struct TrainSummary {
     pub final_valid: Option<LanguageMetrics>,
 }
 
-/// Target sentinel, outside every supported vocabulary, used for context
-/// and padding positions that contribute no loss or output-head gradient.
-pub const IGNORE_TARGET: u32 = u32::MAX;
-
-pub(crate) fn target_count(windows: &[u32], targets: Option<&[u32]>, ctx: usize) -> io::Result<usize> {
-    let bad = || io::Error::new(io::ErrorKind::InvalidInput, "invalid or empty batch targets");
-    let span = ctx + 1;
-    if ctx == 0 || windows.is_empty() || !windows.len().is_multiple_of(span) {
-        return Err(bad());
-    }
-    let count = windows.len() / span * ctx;
-    let Some(targets) = targets else { return Ok(count) };
-    if targets.len() != count {
-        return Err(bad());
-    }
-    let mut scored = 0;
-    for (actual, w) in targets.chunks(ctx).zip(windows.chunks(span)) {
-        for (&target, &next) in actual.iter().zip(&w[1..]) {
-            if target != IGNORE_TARGET {
-                if target != next {
-                    return Err(bad());
-                }
-                scored += 1;
-            }
-        }
-    }
-    if scored == 0 { Err(bad()) } else { Ok(scored) }
-}
-
 /// One optimizer step: the batch gradient of the mean next-token NLL,
 /// global-norm clipping and a decoupled-weight-decay AdamW update. A backend
 /// may keep parameters and moments elsewhere (device memory) between
@@ -230,7 +213,12 @@ pub trait Stepper {
     }
     /// An update on the mean NLL of the active targets across the whole
     /// batch. `None` scores every next token, as in base training.
-    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)>;
+    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+        self.step_batch(StepBatch { windows, targets, slots: None }, state, lr)
+    }
+    /// The same update with explicit positions and attention holes when the
+    /// registered sampler packs several independent windows into one row.
+    fn step_batch(&mut self, batch: StepBatch<'_>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)>;
     /// Makes `state.params`, `state.m` and `state.v` current.
     fn sync(&mut self, state: &mut TrainState) -> io::Result<()>;
     /// Short backend description recorded in the run summary.

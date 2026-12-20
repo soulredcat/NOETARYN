@@ -3,14 +3,15 @@
 
 use super::*;
 use crate::model::Tracer;
-use crate::training::target_count;
+use crate::training::StepBatch;
 
 impl MixedEngine {
     /// Writes the inputs and targets of `windows` (`batch` windows of
     /// `ctx + 1` tokens), their positions and attention holes
     /// (model/steps.rs) and, per micro-batch, the indices of the embedding
     /// gradients (rows grouped by token and by position) into the host batch.
-    pub(super) fn stage(&mut self, windows: &[u32], masked: Option<&[u32]>) -> Result<usize, GpuError> {
+    pub(super) fn stage(&mut self, batch: StepBatch<'_>) -> Result<usize, GpuError> {
+        let (windows, masked) = (batch.windows, batch.targets);
         let c = self.layout.config;
         let (t, vocab, n) = (c.ctx, c.vocab, self.rows());
         if windows.len() != self.batch * (t + 1) {
@@ -19,7 +20,7 @@ impl MixedEngine {
         if let Some(bad) = windows.iter().find(|&&id| id as usize >= vocab) {
             return Err(GpuError(format!("token {bad} outside the vocabulary")));
         }
-        let scored = target_count(windows, masked, t).map_err(err)?;
+        let scored = batch.validate(t, self.explicit_slots).map_err(err)?;
         let h = &mut self.host;
         let (ids, targets) = (h.ids.slice_mut(), h.targets.slice_mut());
         for ((w, ids), targets) in windows.chunks(t + 1).zip(ids.chunks_mut(t)).zip(targets.chunks_mut(t)) {
@@ -29,13 +30,12 @@ impl MixedEngine {
         if let Some(masked) = masked {
             targets.copy_from_slice(masked);
         }
-        let isolated = !c.steps.is_shared();
         for (k, w) in windows.chunks(t + 1).enumerate() {
             let mut tracer = Tracer::new(c.steps);
             for (j, &id) in w[..t].iter().enumerate() {
-                let slot = tracer.push(id);
+                let slot = batch.slots.map_or_else(|| tracer.push(id), |slots| slots[k * t + j]);
                 h.pos_ids.slice_mut()[k * t + j] = slot.pos;
-                if isolated {
+                if self.has_holes {
                     h.holes.slice_mut()[2 * (k * t + j)..][..2].copy_from_slice(&slot.hole);
                 }
             }
@@ -51,7 +51,7 @@ impl MixedEngine {
 
     /// Device address of micro-batch `i`'s attention holes; 0 without holes.
     pub(super) fn holes(&self, i: usize) -> u64 {
-        if self.layout.config.steps.is_shared() { 0 } else { self.a.holes.at(2 * i * self.rows()) }
+        if self.has_holes { self.a.holes.at(2 * i * self.rows()) } else { 0 }
     }
 
     /// Queues the copies of the staged batch and step scalars to the device.
@@ -64,7 +64,7 @@ impl MixedEngine {
         self.copy_in(&a.pos_ids, &h.pos_ids)?;
         self.copy_in(&a.pos_start, &h.pos_start)?;
         self.copy_in(&a.pos_order, &h.pos_order)?;
-        if !self.layout.config.steps.is_shared() {
+        if self.has_holes {
             self.copy_in(&a.holes, &h.holes)?;
         }
         self.copy_in(&a.scalars, &h.scalars)

@@ -11,10 +11,12 @@ use noetaryn_learn::compute::cuda::blas;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::compute::cuda::mixed::{MixedEngine, MixedStepper};
 use noetaryn_learn::corpus::tokenizer::BOS;
-use noetaryn_learn::evaluation::scoring::{ModelScorer, Scorer};
+use noetaryn_learn::evaluation::scoring::{ModelScorer, Scorer, TokenDocs};
 use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::support::rng::Rng;
-use noetaryn_learn::training::{Stepper, TrainConfig, TrainState, IGNORE_TARGET};
+use noetaryn_learn::training::{Stepper, TrainConfig, TrainState};
+
+use super::inputs::{config, targets, tokens, CheckMode};
 use serde_json::{json, Value};
 
 /// Tokens generated per prompt in the greedy comparison.
@@ -24,55 +26,6 @@ fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
     let diff: f64 = a.iter().zip(b).map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2)).sum();
     let norm: f64 = b.iter().map(|&y| f64::from(y).powi(2)).sum();
     (diff / norm.max(1e-300)).sqrt()
-}
-
-fn config(model: ModelConfig, seed: u64, batch: usize, steps: u64) -> TrainConfig {
-    TrainConfig {
-        model,
-        seed,
-        steps,
-        batch_sequences: batch,
-        lr: 1e-3,
-        min_lr: 1e-4,
-        warmup_steps: steps.div_ceil(4),
-        weight_decay: 0.1,
-        beta1: 0.9,
-        beta2: 0.95,
-        eps: 1e-8,
-        grad_clip: 1.0,
-        log_every: 1,
-        eval_every: 0,
-        checkpoint_every: 0,
-        tokenizer: None,
-        micro_batch: None,
-        validation_sequences: None,
-        corpus: None,
-        dialogue_base: None,
-    }
-}
-
-/// Tokens below the last vocabulary entry from a seeded generator: the
-/// comparison needs identical inputs on both sides, not natural text.
-fn tokens(rng: &mut Rng, n: usize, vocab: usize) -> Vec<u32> {
-    (0..n).map(|_| rng.below(vocab as u64 - 1) as u32).collect()
-}
-
-/// Generated next-token masks with a different context-only prefix in each
-/// window and step. Every window has at least one supervised target.
-fn targets(windows: &[u32], ctx: usize, phase: usize, enabled: bool) -> (Option<Vec<u32>>, usize) {
-    let count = windows.len() / (ctx + 1) * ctx;
-    if !enabled {
-        return (None, count);
-    }
-    let mut masked = Vec::with_capacity(count);
-    let mut scored = 0;
-    for (i, w) in windows.chunks(ctx + 1).enumerate() {
-        let prefix = (phase + i) % ctx;
-        masked.extend(std::iter::repeat_n(IGNORE_TARGET, prefix));
-        masked.extend_from_slice(&w[prefix + 1..]);
-        scored += ctx - prefix;
-    }
-    (Some(masked), scored)
 }
 
 /// Model FLOPs of one training step: six per parameter and token, plus the
@@ -107,33 +60,28 @@ fn evaluation(layout: &Layout, params: &[f32], rng: &mut Rng, device: usize) -> 
 
 /// The checks and measurements of `model`. The CPU oracle sides cost the
 /// model's FLOPs on the host: large shapes take a small `batch` and few `steps`.
-pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_batches: &[usize], bench_steps: u64, device: usize, masked_targets: bool) -> io::Result<Value> {
+pub(crate) fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_batches: &[usize], bench_steps: u64, device: usize, mode: CheckMode) -> io::Result<Value> {
+    if model.ctx < 33 || model.vocab <= BOS as usize || batch == 0 || steps == 0 || bench_steps == 0 || bench_batches.contains(&0) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "GPU checks need context at least 33, a vocabulary containing BOS, and positive batch and step counts"));
+    }
     let span = model.ctx + 1;
     let positions = |b: usize| (b * model.ctx) as u64;
 
     // 1. One batch gradient against the oracle, and GPU repeatability.
-    let cfg = config(model, seed, batch, steps);
+    let cfg = config(model, seed, batch, steps, mode);
+    cfg.validate().map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
     let layout = Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, seed);
     let mut data = Rng::stream(seed, "gpu-check-data");
     let batch0 = tokens(&mut data, batch * span, model.vocab);
-    let (mask, scored) = targets(&batch0, model.ctx, model.ctx / 2, masked_targets);
-    let scale = 1.0 / scored as f32;
-    let (ref_nll, ref_grad) = match &mask {
-        Some(mask) => reference::batch_gradient_targets(&layout, &fresh.params, &batch0, Some(mask), scale),
-        None => reference::batch_gradient(&layout, &fresh.params, &batch0, scale),
-    };
-    let mut engine = MixedEngine::new(&layout, batch, &fresh, device)?;
-    let mut gradient = || match &mask {
-        Some(mask) => engine.gradients_targets(&batch0, Some(mask), scale),
-        None => engine.gradients(&batch0, scale),
-    };
-    let gpu_nll = gradient()?;
+    let target = targets(&batch0, model.ctx, model.ctx / 2, mode);
+    let input = target.batch(&batch0);
+    let scale = 1.0 / target.scored as f32;
+    let (ref_nll, ref_grad) = reference::batch_gradient_input(&layout, &fresh.params, input, scale);
+    let mut engine = MixedEngine::build_with_slots(&layout, (batch, None), &fresh, device, mode.packed)?;
+    let gpu_nll = engine.gradients_batch(input, scale)?;
     let gpu_grad = engine.gradient_host()?;
-    match &mask {
-        Some(mask) => engine.gradients_targets(&batch0, Some(mask), scale)?,
-        None => engine.gradients(&batch0, scale)?,
-    };
+    engine.gradients_batch(input, scale)?;
     let repeat_identical = engine.gradient_host()? == gpu_grad;
     let micro_batch = engine.micro_batch();
     drop(engine);
@@ -150,9 +98,9 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
         let mut losses = Vec::new();
         for w in &batches {
             let lr = cfg.lr_at(state.step);
-            let (mask, scored) = targets(w, model.ctx, model.ctx / 2 + state.step as usize, masked_targets);
-            let (nll, _) = stepper.step_targets(w, mask.as_deref(), &mut state, lr)?;
-            losses.push(nll / scored as f64);
+            let target = targets(w, model.ctx, model.ctx / 2 + state.step as usize, mode);
+            let (nll, _) = stepper.step_batch(target.batch(w), &mut state, lr)?;
+            losses.push(nll / target.scored as f64);
             state.step += 1;
         }
         stepper.sync(&mut state)?;
@@ -174,7 +122,7 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
         let candidates = std::iter::once(None).chain((1..b).rev().filter(|d| b.is_multiple_of(*d)).map(Some));
         let mut fitted = Err(String::new());
         for micro in candidates {
-            let cfg_candidate = TrainConfig { micro_batch: micro, ..config(model, seed, b, bench_steps + 3) };
+            let cfg_candidate = TrainConfig { micro_batch: micro, ..config(model, seed, b, bench_steps + 3, mode) };
             let fit = MixedStepper::new(&cfg_candidate, &layout, &state, device).and_then(|mut stepper| {
                 stepper.prepare_validation()?;
                 Ok(stepper.engine().micro_batch())
@@ -188,7 +136,7 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
             }
         }
         let cfg_b = match fitted {
-            Ok(micro) => TrainConfig { micro_batch: Some(micro), ..config(model, seed, b, bench_steps + 3) },
+            Ok(micro) => TrainConfig { micro_batch: Some(micro), ..config(model, seed, b, bench_steps + 3, mode) },
             Err(e) => {
                 bench.push(json!({"batch": b, "error": e}));
                 break;
@@ -204,15 +152,21 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
         for i in 0..bench_steps + 3 {
             let started = Instant::now();
             let lr = cfg_b.lr_at(state.step);
-            let (mask, scored) = targets(&batch_windows, model.ctx, model.ctx / 2 + i as usize, masked_targets);
-            stepper.step_targets(&batch_windows, mask.as_deref(), &mut state, lr)?;
+            let target = targets(&batch_windows, model.ctx, model.ctx / 2 + i as usize, mode);
+            stepper.step_batch(target.batch(&batch_windows), &mut state, lr)?;
             state.step += 1;
             if i >= 3 {
-                supervised += scored as u64;
+                supervised += target.scored as u64;
                 timed += started.elapsed().as_secs_f64();
             }
         }
         let per_step = timed / bench_steps as f64;
+        let docs = TokenDocs { docs: [model.ctx, model.ctx + 1].into_iter().map(|len|
+            std::iter::once(BOS).chain(tokens(&mut data, len - 1, model.vocab)).collect()).collect(), bytes: 2 * model.ctx as u64 - 1 };
+        let validation_check = stepper.language(&layout, &state, &docs, 1, false)?;
+        if !validation_check.bits_per_byte.is_finite() {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "nonfinite joint validation in GPU check"));
+        }
         let mut entry = json!({
             "batch": b,
             "micro_batch": stepper.engine().micro_batch(),
@@ -222,8 +176,10 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
             "engine_bytes": memory.engine_bytes,
             "device_free_bytes_after_alloc": memory.device_free_bytes,
             "device_free_bytes_after_validation_alloc": validation_memory.device_free_bytes,
+            "device_free_bytes_after_graph_and_validation": stepper.engine().memory()?.device_free_bytes,
+            "joint_validation_bits_per_byte": validation_check.bits_per_byte,
         });
-        if masked_targets {
+        if mode.masked || mode.packed {
             entry["supervised_tokens_per_second"] = json!(supervised as f64 / timed);
         }
         bench.push(entry);
@@ -231,7 +187,8 @@ pub fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), bench_ba
 
     Ok(json!({
         "format": "noetaryn.gpu-check",
-        "format_version": if masked_targets { 5 } else { 4 },
+        "format_version": if mode.packed { 6 } else if mode.masked { 5 } else { 4 },
+        "validation_sequences": mode.validation_sequences,
         "model": cfg.model,
         "parameters": layout.total,
         "cublaslt_version": blas::version(),

@@ -9,7 +9,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::Value;
+use noetaryn_cognition::conversation::{RecordHeader, RecordTurn};
+use serde::Serialize;
 
 pub(super) fn unix_ms() -> io::Result<u64> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?;
@@ -22,7 +23,7 @@ pub struct Recorder {
 }
 
 impl Recorder {
-    pub fn create(path: &Path, header: &Value) -> io::Result<Self> {
+    pub fn create(path: &Path, header: &RecordHeader) -> io::Result<Self> {
         let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
         let mut r = Self { out: BufWriter::new(file) };
         r.line(header)?;
@@ -32,10 +33,14 @@ impl Recorder {
     }
 
     /// Appends and syncs one record line.
-    pub fn line(&mut self, value: &Value) -> io::Result<()> {
+    fn line(&mut self, value: &impl Serialize) -> io::Result<()> {
         serde_json::to_writer(&mut self.out, value).map_err(io::Error::other)?;
         self.out.write_all(b"\n")?;
         self.out.flush()?;
         self.out.get_ref().sync_data()
+    }
+
+    pub fn turn(&mut self, turn: &RecordTurn) -> io::Result<()> {
+        self.line(turn)
     }
 }

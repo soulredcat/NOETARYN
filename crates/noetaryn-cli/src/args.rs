@@ -30,6 +30,9 @@ pub(super) enum Command {
     /// PostgreSQL catalog (the metadata authority).
     #[command(subcommand)]
     Catalog(CatalogCmd),
+    /// Owner-approved episodic memory admission and access control.
+    #[command(subcommand)]
+    Episode(EpisodeCmd),
     /// Measure hashing, ingest, verification and catalog throughput (E001).
     Bench(bench::BenchArgs),
 }

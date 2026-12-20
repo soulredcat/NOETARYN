@@ -91,6 +91,13 @@ impl Manifest {
                 return invalid("inconsistent segment manifest");
             }
         }
+        if self.kind == ManifestKind::Episode &&
+            (self.parent_digests.len() != 1 || self.attributes.get("format").map(String::as_str) != Some("noetaryn.episode/1") ||
+                !["checkpoint", "tokenizer"].into_iter().all(|key| self.attributes.get(key).is_some_and(|value| Digest::parse_hex(value).is_ok())) ||
+                self.object_references.len() != 2 || self.object_references[0].role != "conversation.jsonl" ||
+                self.object_references[1].role != "summary.json" || self.object_references.iter().any(|r| r.bytes == 0)) {
+            return invalid("episode manifest needs a checkpoint parent, checkpoint and tokenizer identities, and ordered record and summary objects");
+        }
         Ok(())
     }
 

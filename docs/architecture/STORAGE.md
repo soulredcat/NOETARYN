@@ -39,7 +39,7 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 | Large object lists | hierarchical segment manifests (65,536 entries per document) | `tests/manifest_scale.rs` (200,000 entries), catalog segmented-tree tests |
 | Transactional publication after verified durability | `Catalog::publish`/`publish_tree`; failure leaves only orphans | `crates/noetaryn-catalog/tests/catalog.rs` |
 | Concurrent publication | sorted-digest batch inserts, `ON CONFLICT`, unique audit row | concurrent same-manifest and overlapping-object tests |
-| Migration from the prior schema | forward-only pinned migrations, advisory lock | v1→v2 upgrade test with data |
+| Migration from the prior schema | forward-only pinned migrations, advisory lock | v1→v3 and v2→v3 upgrade tests with data |
 | Append-only records, acyclic lineage, rights admission | database triggers and `object_admitted` (migration 0002) | catalog tests |
 | Conservative reconciliation | `Catalog::reconcile` reports, never deletes; grace period | reconcile test |
 | Consistent backup and restore | `pg_dump --snapshot` + verified physical representation copy; empty-target restore | backup/restore round-trip test, real-catalog drill |
@@ -48,3 +48,7 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 Not yet implemented: columnar (Parquet) object lists, multi-host backends and cross-host replication, TLS for remote catalogs, tombstones for legal deletion. Token-shard and Safetensors writers were implemented in G1. Each will extend this contract without changing object or manifest identities.
 
 Operator CLI: `noetaryn-store` (`cas`, `manifest`, `catalog`, `bench`). `cas put --zstd` requests compressed storage. `catalog admitted DIGEST` checks the current rights of a published data manifest and every data-manifest ancestor and segment leaf. It reads the catalog connection from `--pg`, then `$NOETARYN_PG`, then `NOETARYN_PG` in `./.env`. Exit status 3 means an integrity problem was found.
+
+## Episodic records
+
+Catalog migration 0003 adds the `episode` manifest kind, append-only approval and revocation records and the current access view. The episode publication transaction binds a verified conversation and its summary to the recorded checkpoint manifest. Approval is purpose-specific and does not grant training admission. The approved access interval and historical revocation remain authoritative in PostgreSQL; immutable object bytes remain in the CAS. See [B3](../phases/B3.md) for the operator contract and fixture coverage.

@@ -2,3 +2,4 @@
 //! The commands of `noetaryn`, one module each.
 
 pub mod chat;
+pub mod inspect_conversation;

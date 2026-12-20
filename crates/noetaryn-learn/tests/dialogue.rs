@@ -14,7 +14,7 @@ use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
 use noetaryn_learn::compute::cuda::mixed::MixedEngine;
 use noetaryn_learn::corpus::tokens::TOKENS_FORMAT;
 use noetaryn_learn::model::{Layout, ModelConfig, Steps};
-use noetaryn_learn::training::{load_checkpoint, save_checkpoint, CorpusInput, TrainConfig, TrainState};
+use noetaryn_learn::training::{load_checkpoint, save_checkpoint, CorpusInput, DialoguePacking, TrainConfig, TrainState};
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
 use noetaryn_store::{CasOptions, Digest, LocalCas, Manifest, ManifestKind, ObjectRef, ObjectStore};
 use noetaryn_tokenizer::bpe::{fit, ChunkCounts, Role};
@@ -70,7 +70,7 @@ fn trained_fixture(tokens: Digest, identity: Digest, vocab: usize) -> (TrainConf
         seed: 4, steps: 1, batch_sequences: 2, lr: 0.001, min_lr: 0.0001, warmup_steps: 0,
         weight_decay: 0.1, beta1: 0.9, beta2: 0.95, eps: 1e-8, grad_clip: 1.0,
         log_every: 1, eval_every: 0, checkpoint_every: 1, tokenizer: Some(identity), micro_batch: Some(1), validation_sequences: None,
-        corpus: Some(CorpusInput { token_manifest: tokens, valid_per_million: 500_000 }), dialogue_base: None,
+        corpus: Some(CorpusInput { token_manifest: tokens, valid_per_million: 500_000 }), dialogue_base: None, dialogue_packing: None,
     };
     let layout = Layout::new(cfg.model);
     let mut state = TrainState::fresh(&layout, cfg.seed);
@@ -130,6 +130,14 @@ async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     assert!(!train(&pg, &root, Digest::of(b"another manifest"), &resumed, &["--resume"]).status.success());
     success(train(&pg, &root, tokens, &resumed, &["--resume"]));
     assert!(fs::read(checkpoint(&full)).unwrap() == fs::read(checkpoint(&resumed)).unwrap(), "resumed dialogue checkpoint differs");
+    let packed = dir.path().join("packed");
+    let packed_resume = dir.path().join("packed-resume");
+    success(train(&pg, &root, tokens, &packed, &["--assistant-only", "--pack-dialogue", "--init-from", base_path]));
+    success(train(&pg, &root, tokens, &packed_resume, &["--assistant-only", "--pack-dialogue", "--init-from", base_path, "--stop-at", "2"]));
+    let mid = load_checkpoint(&fs::read(checkpoint(&packed_resume)).unwrap()).unwrap();
+    assert_eq!(mid.config.dialogue_packing, Some(DialoguePacking::BestFitV1));
+    success(train(&pg, &root, tokens, &packed_resume, &["--resume"]));
+    assert_eq!(fs::read(checkpoint(&packed)).unwrap(), fs::read(checkpoint(&packed_resume)).unwrap(), "packed dialogue resume differs");
     assert_eq!(Digest::of(&fs::read(&base).unwrap()).to_hex(), base_digest);
     db.decide_rights(provenance, RightsStatus::Withdrawn, "fixture withdrawal", "fixture").await.unwrap();
     let denied = train(&pg, &root, tokens, &resumed, &["--resume"]);

@@ -9,6 +9,11 @@ use super::*;
 
 /// Forward pass through the final LayerNorm for `tokens` (length ≤ ctx).
 pub fn forward(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32]) {
+    forward_slots(layout, p, ws, tokens, None)
+}
+
+/// The same forward pass with explicit relative positions and attention holes.
+pub(super) fn forward_slots(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32], slots: Option<&[Slot]>) {
     let c = layout.config;
     let (n, d, h, hd, ff) = (tokens.len(), c.d_model, c.n_head, c.head_dim(), c.d_ff);
     assert!(n > 0 && n <= c.ctx, "sequence length {n} outside 1..={}", c.ctx);
@@ -16,7 +21,7 @@ pub fn forward(layout: &Layout, p: &[f32], ws: &mut Workspace, tokens: &[u32]) {
     let scale = 1.0 / (hd as f32).sqrt();
     let mut tracer = Tracer::new(c.steps);
     for (t, &tok) in tokens.iter().enumerate() {
-        ws.slots[t] = tracer.push(tok);
+        ws.slots[t] = slots.map_or_else(|| tracer.push(tok), |s| s[t]);
         let e = &p[layout.tok + tok as usize * d..][..d];
         let pe = &p[layout.pos + ws.slots[t].pos as usize * d..][..d];
         for j in 0..d {

@@ -2,35 +2,17 @@
 //! One conversation: turns encoded with role tokens, each extending the
 //! sequence in the engine's cache, and replies bounded by explicit limits.
 
+use std::borrow::Cow;
 use std::io;
 use std::time::Instant;
 
+use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
+use noetaryn_cognition::working::WorkingContext;
 use noetaryn_learn::compute::cuda::infer::InferEngine;
-use noetaryn_tokenizer::bpe::{Bpe, Encoder, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
-use serde::Serialize;
+use noetaryn_store::Digest;
+use noetaryn_tokenizer::bpe::{Bpe, Encoder, BOS, END_OF_TURN, FIRST_MERGE};
 
 use super::*;
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Limits {
-    /// Most tokens of one reply.
-    pub max_new: usize,
-    /// Longest time of one reply, in seconds.
-    pub max_seconds: f64,
-}
-
-/// Why a reply ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Stop {
-    /// The model ended its turn.
-    EndOfTurn,
-    /// The model wrote another special token (a document or role boundary).
-    Special,
-    NewTokens,
-    Time,
-    Context,
-}
 
 #[derive(Debug)]
 pub struct Reply {
@@ -46,31 +28,28 @@ pub struct Session<'b> {
     encoder: Encoder<'b>,
     sampler: Sampler,
     limits: Limits,
-    ctx: usize,
-    /// The conversation so far, from BOS; the first `cached` tokens are in
-    /// the engine's cache.
-    tokens: Vec<u32>,
-    cached: usize,
+    tokenizer: Digest,
+    context: WorkingContext,
 }
 
 impl<'b> Session<'b> {
-    pub fn new(engine: InferEngine, bpe: &'b Bpe, sampler: Sampler, limits: Limits, ctx: usize) -> Self {
-        Self { engine, bpe, encoder: bpe.encoder(), sampler, limits, ctx, tokens: vec![BOS], cached: 0 }
+    pub fn new(engine: InferEngine, bpe: &'b Bpe, tokenizer: Digest, sampler: Sampler, limits: Limits, ctx: usize) -> io::Result<Self> {
+        let context = WorkingContext::new(tokenizer, bpe.vocab_size(), ctx)?;
+        Ok(Self { engine, bpe, encoder: bpe.encoder(), sampler, limits, tokenizer, context })
     }
 
     /// The user's turn `text` and the assistant's reply.
-    pub fn turn(&mut self, text: &str) -> io::Result<Reply> {
+    pub fn turn(&mut self, request: CognitiveMessage<'_>) -> io::Result<Reply> {
         let started = Instant::now();
-        let mut turn = vec![USER];
-        self.encoder.text(text, &mut turn);
-        turn.extend([END_OF_TURN, ASSISTANT]);
-        if self.tokens.len() + turn.len() > self.ctx {
-            let msg = format!("the conversation would exceed the model's context of {} tokens; start a new conversation", self.ctx);
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
-        }
-        self.tokens.extend(turn);
-        let mut logits = self.engine.extend(&self.tokens[self.cached..], self.cached)?;
-        self.cached = self.tokens.len();
+        let Representation::Text { text } = request.route(LANGUAGE_COMPONENT)? else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the language encoder accepts text"));
+        };
+        let mut ids = Vec::new();
+        self.encoder.text(&text, &mut ids);
+        let encoded = CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::BpeTokens { tokenizer: self.tokenizer, ids: Cow::Owned(ids) })?;
+        self.context.begin_turn(encoded)?;
+        let mut logits = self.engine.extend(self.context.pending(), self.context.cached())?;
+        self.context.mark_cached();
         let mut reply = Vec::new();
         let stop = loop {
             if reply.len() == self.limits.max_new {
@@ -78,6 +57,9 @@ impl<'b> Session<'b> {
             }
             if started.elapsed().as_secs_f64() > self.limits.max_seconds {
                 break Stop::Time;
+            }
+            if self.context.reply_room() == 0 {
+                break Stop::Context;
             }
             let token = self.sampler.next(&logits);
             if token == END_OF_TURN {
@@ -87,16 +69,13 @@ impl<'b> Session<'b> {
                 break Stop::Special;
             }
             reply.push(token);
-            self.tokens.push(token);
-            if self.cached == self.ctx {
-                break Stop::Context;
-            }
-            logits = self.engine.extend(&[token], self.cached)?;
-            self.cached += 1;
+            self.context.push_reply(token)?;
+            logits = self.engine.extend(self.context.pending(), self.context.cached())?;
+            self.context.mark_cached();
         };
         // The turn ends in the conversation whatever stopped the reply; the
         // next turn feeds the end to the cache.
-        self.tokens.push(END_OF_TURN);
+        self.context.finish_turn()?;
         let text = String::from_utf8_lossy(&self.bpe.decode(&reply).map_err(io::Error::other)?).into_owned();
         Ok(Reply { text, tokens: reply.len(), stop, seconds: started.elapsed().as_secs_f64() })
     }

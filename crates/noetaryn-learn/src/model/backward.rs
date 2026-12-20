@@ -6,17 +6,22 @@ use crate::compute::cpu::kernels::{
 };
 
 use super::*;
-use crate::training::IGNORE_TARGET;
+use crate::training::{StepBatch, IGNORE_TARGET};
 
 /// Forward and backward for one training window: predicts `window[t+1]`
 /// from `window[..=t]`. Gradients of `loss_scale · Σ NLL` are added to `g`.
 /// Returns summed NLL and the number of predictions. Ignored targets retain
 /// their input context and contribute no direct output-head gradient.
 pub fn forward_backward(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Workspace, window: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> (f64, usize) {
+    forward_backward_window(layout, p, g, ws, StepBatch { windows: window, targets, slots: None }, loss_scale)
+}
+
+pub(crate) fn forward_backward_window(layout: &Layout, p: &[f32], g: &mut [f32], ws: &mut Workspace, batch: StepBatch<'_>, loss_scale: f32) -> (f64, usize) {
+    let (window, targets) = (batch.windows, batch.targets);
     let c = layout.config;
     let n = window.len() - 1;
     let tokens = &window[..n];
-    forward(layout, p, ws, tokens);
+    super::forward::forward_slots(layout, p, ws, tokens, batch.slots);
     let (d, h, hd, ff, v) = (c.d_model, c.n_head, c.head_dim(), c.d_ff, c.vocab);
     let (td, d3) = (n * d, 3 * d);
     let scale = 1.0 / (hd as f32).sqrt();

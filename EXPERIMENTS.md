@@ -473,3 +473,51 @@ Status: **completed; pipeline criteria passed.**
 - Lineage: the exact private plan, measured engine reports, run record, checkpoint and internal validation report were published under the admitted token manifest in the local CAS and PostgreSQL catalog. Private receipts retain the seed, checkpoint and manifest identities.
 
 The pilot establishes a working corpus-training and inference pipeline. Internal validation provides a learning diagnostic; the independent B1 base and dialogue evaluation remains to be conducted.
+
+## E010 — B1 base model (b1-base-125m)
+
+Registered before training in [B1-BASE.md](docs/experiments/B1-BASE.md) (commit `cd3eabd`). One independently screened corpus, the frozen tokenizer v2 and one locally initialized 125,184,000-parameter Transformer were used under the owner's approved 48-hour runtime limit. Training used the recorded binary from `51493ed`, with context 1,024, batch sixteen, pinned micro-batch one and one simultaneous validation sequence. The registered seed, learning-rate schedule, data, model configuration and algorithm table remained fixed.
+
+Status: **completed; pipeline criteria passed and the internal learning hypothesis is supported.** All 152,812 steps and 2,503,671,808 positions completed in one attempt with no restart, within 98,933.1 seconds (27.48 hours) of the 172,800-second wall-time budget. All logged training and validation metrics were finite. Logged training loss began at 7.104408 nats per target at step 250 and ended at 2.731550 nats at step 152,812. All 62 checkpoint receipts were verified, and the final version-3 checkpoint passed native tensor, configuration and digest verification.
+
+Internal validation remained fixed at 6,418 documents and 23,279,167 text bytes.
+
+| Step | Training positions | Validation bits per byte |
+|---:|---:|---:|
+| 10,000 | 163,840,000 | 1.226919 |
+| 20,000 | 327,680,000 | 1.153146 |
+| 30,000 | 491,520,000 | 1.121800 |
+| 40,000 | 655,360,000 | 1.101677 |
+| 50,000 | 819,200,000 | 1.086992 |
+| 60,000 | 983,040,000 | 1.073317 |
+| 70,000 | 1,146,880,000 | 1.059985 |
+| 80,000 | 1,310,720,000 | 1.046417 |
+| 90,000 | 1,474,560,000 | 1.032980 |
+| 100,000 | 1,638,400,000 | 1.019633 |
+| 110,000 | 1,802,240,000 | 1.006499 |
+| 120,000 | 1,966,080,000 | 0.993725 |
+| 130,000 | 2,129,920,000 | 0.983188 |
+| 140,000 | 2,293,760,000 | 0.975605 |
+| 150,000 | 2,457,600,000 | 0.970997 |
+| 152,812 | 2,503,671,808 | 0.970320 |
+
+The final 0.9703196667929854 bits per byte is 20.91% below the first scheduled validation and 33.49% below the E009 pilot's final 1.4588756865316643 on the same split. This comparison measures the joint change in model size and training budget, so it does not isolate either contribution. The learning curve and registered comparisons are single-seed results.
+
+| Resource measure | Observed value |
+|---|---:|
+| Effective positions/s (supervisor wall time) | 25,307 |
+| Median logged positions/s | 27,278 |
+| Peak sampled training-process VRAM | 3.279 GiB |
+| Peak observed training-process RSS | 5.476 GiB |
+| Mean sampled device utilization | 98.46% |
+| Maximum sampled device temperature | 76 °C |
+| Minimum available host memory | 7.919 GiB |
+| Minimum available disk space | 32.171 GiB |
+| Sampled training-process CPU time | 97,878.05 s |
+| Observed device energy | 6.610 kWh |
+
+The supervisor collected 9,804 resource samples over the run. Device energy integrates observed whole-device power over 98,919.8 seconds, including other activity on the shared device. VRAM is a sampled process maximum; process RSS combines supervisor observations with the run's native peak measurement. Hardware-specific limits, raw telemetry, initialization and checkpoint identities remain private.
+
+The installed evaluator's signed B1 training-pool exclusion receipts and the admitted token-corpus lineage were verified again at final reporting. A bounded native chat smoke loaded the exact final checkpoint and tokenizer, recorded one complete generated-input conversation pair and successfully inspected its timestamps, stop reason and checkpoint binding. This tests frozen inference and record integrity. B1's real independent factual, instruction, language, dialogue and abstention assessments and its assistant-only tuning stage remain pending. Internal validation does not establish independent conversational or scientific qualification.
+
+The exact private plan, supervisor state and resource measurements, training log, final checkpoint and internal evaluation report were published to the local catalog. The experiment references the admitted token manifest, the checkpoint references the experiment, and the internal evaluation references the checkpoint and token manifest. Final catalog verification checked 9,360 objects and 95,937,057,703 logical bytes with zero missing, corrupt or size-mismatched objects. The finished service was disabled after successful exit. The supervisor's restart implementation was validated on generated fixtures; the registered run required no recovery.

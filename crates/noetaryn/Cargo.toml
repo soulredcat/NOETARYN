@@ -15,6 +15,7 @@ path = "src/main.rs"
 noetaryn-learn.workspace = true
 noetaryn-store.workspace = true
 noetaryn-tokenizer.workspace = true
+noetaryn-cognition.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

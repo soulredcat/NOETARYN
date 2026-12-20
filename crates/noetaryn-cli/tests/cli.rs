@@ -6,8 +6,10 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use noetaryn_catalog::database::testcluster::TestCluster;
+use noetaryn_store::Digest;
 use serde_json::Value;
 
 fn cli(cwd: &Path, pg: &str, args: &[&str]) -> Output {
@@ -50,12 +52,36 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(doc["attributes"]["step"], "10");
 
     let migrated = json_ok(cli(cwd, &pg, &["catalog", "migrate"]));
-    assert_eq!(migrated["applied"], serde_json::json!([1, 2]));
+    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3]));
     let published = json_ok(cli(cwd, &pg, &["catalog", "publish", "--cas", root_s, &digest]));
     assert_eq!(published["newly_published"], true);
     let status = json_ok(cli(cwd, &pg, &["catalog", "status"]));
     assert_eq!(status["status"]["manifests"], 1);
     assert_eq!(json_ok(cli(cwd, &pg, &["catalog", "verify", "--cas", root_s]))["clean"], true);
+
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+    let record = [serde_json::json!({"format":"noetaryn.chat-record","format_version":1,"created_unix_ms":now-10,
+        "checkpoint_sha256":Digest::of(b"alpha"),"step":10,"tokenizer":Digest::of(b"fixture tokenizer"),
+        "context_tokens":1024,"sampling":{"temperature":0.0,"top_p":1.0,"seed":1},"limits":{"max_new":10,"max_seconds":5.0}}),
+        serde_json::json!({"role":"user","text":"generated question","recorded_unix_ms":now-9}),
+        serde_json::json!({"role":"assistant","text":"generated reply","recorded_unix_ms":now-8,"tokens":2,"stop":"end_of_turn","seconds":0.2})];
+    let text: String = record.iter().map(|v| serde_json::to_string(v).unwrap() + "\n").collect();
+    fs::write(cwd.join("conversation.jsonl"), &text).unwrap();
+    let deadline = (now + 60000).to_string();
+    let admitted = json_ok(cli(cwd, &pg, &["episode", "import", "--cas", root_s, "--record", "conversation.jsonl",
+        "--checkpoint-manifest", &digest, "--reviewer", "fixture owner", "--approval-evidence", "generated fixture reviewed",
+        "--retain-until-unix-ms", &deadline]));
+    let episode = admitted["episode"]["manifest"].as_str().unwrap();
+    assert_eq!(admitted["episode"]["active"], true);
+    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "list"]))[0]["manifest"], episode);
+    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question"]))["hits"][0]["episode"], episode);
+    let exported = cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]);
+    assert!(exported.status.success());
+    assert_eq!(exported.stdout, text.as_bytes());
+    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "revoke", episode, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
+    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "info", episode]))["active"], false);
+    assert!(!cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]).status.success());
+    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question"]))["hits"], serde_json::json!([]));
 
     // Damage one object: fsck finds it (exit 3) and quarantines it; the
     // catalog then reports the reference as missing (exit 3).

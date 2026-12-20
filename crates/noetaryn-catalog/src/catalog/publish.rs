@@ -13,6 +13,7 @@ use noetaryn_store::{
 use crate::error::{bad_row, CatalogError};
 
 use super::*;
+use super::episodes::EpisodeRegistration;
 use super::representations;
 use super::integrity::verify_objects;
 
@@ -98,8 +99,22 @@ impl Catalog {
         verification: Verification,
         jobs: usize,
     ) -> Result<PublishReceipt, CatalogError> {
+        self.publish_registered(cas, encoded, verification, jobs, None).await
+    }
+
+    pub(super) async fn publish_registered(
+        &mut self,
+        cas: Arc<dyn ObjectStore>,
+        encoded: &EncodedManifest,
+        verification: Verification,
+        jobs: usize,
+        episode: Option<&EpisodeRegistration>,
+    ) -> Result<PublishReceipt, CatalogError> {
         let manifest = Manifest::decode_verified(&encoded.bytes, &encoded.digest)?;
         let digest = encoded.digest;
+        if (manifest.kind == ManifestKind::Episode) != episode.is_some() || episode.is_some() && manifest.is_segmented() {
+            return Err(CatalogError::Episode("episode manifests require an explicit owner-approved registration".into()));
+        }
 
         // Distinct referenced objects with their sizes (a digest may appear
         // under several roles, but must always have one size).
@@ -145,6 +160,9 @@ impl Catalog {
             if let Some(row) = rows.first() {
                 return Err(CatalogError::UnknownParent(parse_digest(row.get(0))?));
             }
+        }
+        if let Some(episode) = episode {
+            episode.check_parent(&tx).await?;
         }
         let leaf_digests: Vec<String> = manifest.object_references.iter().map(|r| r.sha256.to_hex()).collect();
         if segmented {
@@ -214,6 +232,9 @@ impl Catalog {
             if row.get::<_, &str>(0) != manifest.kind.as_str() || row.get::<_, i32>(1) != format_version {
                 return Err(CatalogError::ManifestConflict(digest));
             }
+            if let Some(episode) = episode {
+                episode.record(&tx, digest).await?;
+            }
             tx.commit().await?;
             return Ok(PublishReceipt { manifest: digest, newly_published: false, object_count });
         }
@@ -240,6 +261,9 @@ impl Catalog {
             &[&digest_hex, &to_i64(object_count)?, &(parents.len() as i32), &concat!("noetaryn-catalog/", env!("CARGO_PKG_VERSION"))],
         )
         .await?;
+        if let Some(episode) = episode {
+            episode.record(&tx, digest).await?;
+        }
         tx.commit().await?;
         Ok(PublishReceipt { manifest: digest, newly_published: true, object_count })
     }

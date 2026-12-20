@@ -4,26 +4,7 @@
 //! likely tokens that holds `top_p` of the probability.
 
 use noetaryn_learn::support::rng::Rng;
-use serde::Serialize;
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Sampling {
-    pub temperature: f64,
-    pub top_p: f64,
-    pub seed: u64,
-}
-
-impl Sampling {
-    pub fn validate(&self) -> Result<(), String> {
-        if !(self.temperature.is_finite() && self.temperature >= 0.0) {
-            return Err("the temperature must be finite and not negative".into());
-        }
-        if !(self.top_p > 0.0 && self.top_p <= 1.0) {
-            return Err("top_p must be in (0, 1]".into());
-        }
-        Ok(())
-    }
-}
+use super::Sampling;
 
 #[derive(Debug)]
 pub struct Sampler {

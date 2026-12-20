@@ -56,6 +56,10 @@ pub struct MixedEngine {
     pub(super) batch: usize,
     /// Sequences per micro-batch; gradients of micro-batches accumulate in order.
     pub(super) micro: usize,
+    /// Explicit slots are staged for packed dialogue rows. Trace isolation
+    /// also uses holes, but derives its slots from model semantics.
+    pub(super) explicit_slots: bool,
+    pub(super) has_holes: bool,
     /// Padded vocabulary of the logits.
     pub(super) vp: usize,
     /// Rows per logits chunk.
@@ -83,6 +87,10 @@ impl MixedEngine {
 
     /// As [`MixedEngine::new`], with micro-batches of `micro` sequences when given.
     pub fn build(layout: &Layout, (batch, micro): (usize, Option<usize>), state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
+        Self::build_with_slots(layout, (batch, micro), state, ordinal, false)
+    }
+
+    pub fn build_with_slots(layout: &Layout, (batch, micro): (usize, Option<usize>), state: &TrainState, ordinal: usize, explicit_slots: bool) -> Result<Self, GpuError> {
         libraries_present()?;
         let c = layout.config;
         if batch == 0 || state.params.len() != layout.total || layout.tok() != 0 {
@@ -91,12 +99,16 @@ impl MixedEngine {
         if !c.d_ff.is_multiple_of(8) {
             return Err(GpuError(format!("the mixed-precision engine needs d_ff divisible by 8, got {}", c.d_ff)));
         }
+        if explicit_slots && !c.steps.is_shared() {
+            return Err(GpuError("packed dialogue requires shared trace steps".into()));
+        }
+        let has_holes = explicit_slots || !c.steps.is_shared();
         let ctx = CudaContext::new(ordinal).map_err(err)?;
         // SAFETY: the engine uses one stream only.
         unsafe { ctx.disable_event_tracking() };
         // A stream of its own (not the legacy default stream), so a step can be captured as a graph.
         let stream = ctx.new_stream().map_err(err)?;
-        let attention = Attention::new(stream.clone(), c.head_dim(), !c.steps.is_shared())?;
+        let attention = Attention::new(stream.clone(), c.head_dim(), has_holes)?;
         let kernels = compile(&ctx, &SOURCES, &[])?;
         // Measured algorithms, kept in the algorithm table: the step runs the
         // fastest products and stays reproducible across processes.
@@ -111,11 +123,11 @@ impl MixedEngine {
         let chunk = n.min((LOGIT_BYTES / (6 * vp)).max(64) / 64 * 64);
         let mut alloc = Alloc::new(&stream);
         let w = Weights::upload(&mut alloc, layout, state, vp)?;
-        let a = Activations::new(&mut alloc, layout, (batch, micro), chunk, vp)?;
+        let a = Activations::new(&mut alloc, layout, (batch, micro), chunk, vp, has_holes)?;
         let engine_bytes = alloc.bytes;
-        let host = HostBatch::new(&ctx, layout, (batch, micro))?;
+        let host = HostBatch::new(&ctx, layout, (batch, micro), has_holes)?;
         let layout = layout.clone();
-        let engine = Self { ctx, stream, lt, attention, kernels, layout, batch, micro, vp, chunk, w, a, host, engine_bytes };
+        let engine = Self { ctx, stream, lt, attention, kernels, layout, batch, micro, explicit_slots, has_holes, vp, chunk, w, a, host, engine_bytes };
         let (split, shift) = engine.mirror_shift();
         let total = engine.layout.total;
         engine.launch("mirror", grid(total), &[A::P(engine.w.p16.ptr), A::P(engine.w.p.ptr), long(total), long(split), long(shift)])?;

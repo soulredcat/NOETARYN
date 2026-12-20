@@ -90,7 +90,8 @@ No experiment runs until this engine is built, validated against the oracle and 
    - **Agreement with the CPU scorer:**
      - per-document bits agree to about 1e-7 relative;
      - greedy outputs are identical, at the edges of the context and when batches split.
-   - **Training validation** runs on the device from the master weights in place, in a fixed share of device memory.
+   - **Training validation** runs on the device from the master weights in place, in a fixed share of device memory or a pinned number of simultaneous validation sequences. The workspace is reserved before training.
+   - **Packed dialogue rows.** A registered packed sampler can combine independent assistant-target windows in one physical sequence, resetting relative positions and masking every preceding segment. No seam or padding contributes a target. The mixed engine stages these explicit slots and uses the existing attention-hole kernels, including support for an entirely masked prefix tile. CPU equivalence, GPU oracle checks and measured throughput are required before a packed training experiment.
    - **The independent evaluator.** A protocol may declare `scoring: cuda`. Protocols declared before this, such as R1, score on the CPU as registered.
    - **Measured privately:** on the R1 model, scoring is about 50 times faster and greedy decoding several hundred times faster than the CPU scorer.
 6. **Measure, then replace: done.**

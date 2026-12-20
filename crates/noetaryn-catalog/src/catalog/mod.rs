@@ -4,6 +4,7 @@
 //! transaction committed that references them. A failure between the two
 //! steps leaves unreferenced objects (orphans), never dangling references.
 
+mod episodes;
 mod integrity;
 mod publish;
 mod representations;
@@ -18,6 +19,7 @@ use crate::database::connection::ConnectionSpec;
 pub(crate) use integrity::*;
 pub(crate) use representations::CatalogedObject;
 pub use types::*;
+pub use episodes::{EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeSearch};
 
 /// Rows fetched per cursor round trip when streaming the object table.
 const FETCH_ROWS: usize = 10_000;

@@ -13,7 +13,9 @@ test-cluster = ["dep:tempfile"]
 
 [dependencies]
 noetaryn-store.workspace = true
+noetaryn-cognition.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-postgres.workspace = true

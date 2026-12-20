@@ -14,8 +14,8 @@
 // pair loads while the current one is used. A warp skips key tiles and
 // 16-key groups that lie wholly after its rows. No atomics, fixed reduction
 // order: bitwise reproducible. Compiled with -DHOLES=1, query i also skips
-// the keys holes[i].x .. holes[i].y - 1 (isolated trace steps; key 0 is never
-// skipped, so every row has a visible key in its first tile).
+// the keys holes[i].x .. holes[i].y - 1. Packed windows can skip the entire
+// prefix, so a row may have no visible keys until a later tile.
 
 #define FWD_ROWS (16 * FWD_WARPS)
 
@@ -99,7 +99,12 @@ extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* q
           }
         }
         mx = quad_max(mx);
+#if HOLES
+        const bool empty_prefix = mx == NEG_INF;
+        const float alpha = empty_prefix ? 1.f : ex2(m[r] - mx);
+#else
         const float alpha = ex2(m[r] - mx);
+#endif
         m[r] = mx;
         l[r] *= alpha;
 #pragma unroll
@@ -111,7 +116,11 @@ extern "C" __global__ void __launch_bounds__(FWD_THREADS) attn_fwd(const bf16* q
         for (int n = 0; n < TILE / 8; ++n) {
 #pragma unroll
           for (int e = 0; e < 2; ++e) {
+#if HOLES
+            const float p = empty_prefix ? 0.f : ex2(s[n][2 * r + e] - mx);
+#else
             const float p = ex2(s[n][2 * r + e] - mx);
+#endif
             s[n][2 * r + e] = p;
             l[r] += p;
           }

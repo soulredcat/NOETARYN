@@ -17,7 +17,7 @@ pub mod database;
 pub mod error;
 
 pub use catalog::{
-    Catalog, CatalogManifest, CatalogStatus, IntegrityReport, ProvenanceRecord, PublishReceipt,
+    Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeSearch, IntegrityReport, ProvenanceRecord, PublishReceipt,
     ReconcileReport, RightsStatus, Verification,
 };
 pub use database::connection::ConnectionSpec;

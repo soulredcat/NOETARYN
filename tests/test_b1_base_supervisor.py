@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/experiments/
 from job import Job, JobError
 from monitor import get_events, limit_violation
 from recovery import State, recover_checkpoint, verify_receipt
+from report_base import telemetry
 
 
 class BaseSupervisorTests(unittest.TestCase):
@@ -84,6 +85,24 @@ class BaseSupervisorTests(unittest.TestCase):
                 restarted.begin_attempt(None)
             with self.assertRaises(JobError):
                 State(SimpleNamespace(**{**vars(job), "digest": "changed"}))
+
+    def test_resource_aggregate_keeps_attempts_and_excludes_gaps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = SimpleNamespace(artifacts=Path(folder), limits={"sample_seconds": 10})
+            sample = {"attempt": 1, "unix_time": 10, "process_cpu_seconds": 1, "power_watts": 100,
+                      "process_vram_bytes": 1000, "peak_rss_bytes": 2000, "gpu_utilization_percent": 90,
+                      "temperature_c": 65, "host_available_bytes": 3000, "disk_available_bytes": 4000}
+            records = [sample, {**sample, "unix_time": 20, "process_cpu_seconds": 5, "process_vram_bytes": 1100},
+                       {**sample, "attempt": 2, "unix_time": 90, "process_cpu_seconds": 2, "peak_rss_bytes": 2100},
+                       {**sample, "attempt": 2, "unix_time": 100, "process_cpu_seconds": 4}]
+            (job.artifacts / "resources.jsonl").write_text("".join(json.dumps(s) + "\n" for s in records))
+            result = telemetry(job)
+            self.assertEqual(result["samples"], 4)
+            self.assertEqual(result["sampled_peak_process_vram_bytes"], 1100)
+            self.assertEqual(result["observed_peak_process_rss_bytes"], 2100)
+            self.assertEqual(result["sampled_process_cpu_seconds"], 9)
+            self.assertEqual(result["observed_device_power_seconds"], 20)
+            self.assertAlmostEqual(result["observed_device_energy_kwh"], 2000 / 3600000)
 
 
 if __name__ == "__main__":

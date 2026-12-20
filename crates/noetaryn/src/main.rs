@@ -21,11 +21,14 @@ enum Cmd {
     /// Converse with a checkpoint trained with tokenizer v2: each line read
     /// is a user turn, each line written the assistant's reply.
     Chat(commands::chat::ChatArgs),
+    /// Verify and summarize an existing local conversation record without displaying its text.
+    InspectConversation(commands::inspect_conversation::InspectArgs),
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
         Cmd::Chat(a) => commands::chat::run(&a),
+        Cmd::InspectConversation(a) => commands::inspect_conversation::run(&a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

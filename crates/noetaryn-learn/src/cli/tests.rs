@@ -93,3 +93,19 @@ fn reject_empty_probe() {
     ]);
     assert_eq!(result.unwrap_err().kind(), clap::error::ErrorKind::ValueValidation);
 }
+
+#[test]
+fn dialogue_accounting_counts_target_context_and_padding_positions() {
+    use noetaryn_learn::corpus::tokens::assistant_windows;
+    use noetaryn_learn::evaluation::scoring::Window;
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let doc = [BOS, USER, 1, END_OF_TURN, ASSISTANT, 2, 3, 4, 5, 6, 7, 8, 9, END_OF_TURN];
+    let windows = assistant_windows(&doc, 8).unwrap();
+    let totals = serde_json::to_value(super::inspect_dialogue::totals(8, &windows).unwrap()).unwrap();
+    assert_eq!(totals["windows"], 3);
+    assert_eq!(totals["positions"], 24);
+    assert_eq!(totals["supervised_positions"], 9);
+    assert_eq!(totals["largest_supervised_window"], 4);
+    assert_eq!(totals["context_only_positions"].as_u64().unwrap() + totals["padding_positions"].as_u64().unwrap(), 15);
+    assert!(super::inspect_dialogue::totals(8, &[Window { start: 0, end: 2, score_from: 0 }]).is_err());
+}

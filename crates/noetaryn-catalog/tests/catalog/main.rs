@@ -6,6 +6,7 @@
 
 #[macro_use]
 mod environment;
+mod episodes;
 mod integrity;
 mod migrations;
 mod publication;

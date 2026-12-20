@@ -529,6 +529,7 @@ name = "noetaryn"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "noetaryn-cognition",
  "noetaryn-learn",
  "noetaryn-store",
  "noetaryn-tokenizer",
@@ -542,8 +543,10 @@ name = "noetaryn-catalog"
 version = "0.2.0"
 dependencies = [
  "noetaryn-catalog",
+ "noetaryn-cognition",
  "noetaryn-store",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "tokio",
@@ -560,6 +563,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "noetaryn-cognition"
+version = "0.2.0"
+dependencies = [
+ "noetaryn-store",
+ "noetaryn-tokenizer",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

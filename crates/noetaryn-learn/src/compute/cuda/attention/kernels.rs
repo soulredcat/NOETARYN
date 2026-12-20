@@ -33,7 +33,7 @@ pub struct Shape {
 /// `qkv` and `dqkv` `[B·T, 3D]` (queries, keys, values), `y` and `dy`
 /// `[B·T, D]`. FP32: `lse` and `delta` `[B, H, T]`. With holes, `holes`
 /// holds `[B·T]` pairs of u32: the first key a query skips and the key after
-/// the last, as window indices, with the first at least 1; otherwise 0.
+/// the last, as window indices, without excluding the query itself; otherwise 0.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Tensors {
     pub qkv: u64,

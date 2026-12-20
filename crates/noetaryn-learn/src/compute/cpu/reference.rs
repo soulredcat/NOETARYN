@@ -7,8 +7,8 @@
 
 use std::io;
 
-use crate::model::{forward_backward, Layout, Workspace};
-use crate::training::{target_count, Stepper, TrainConfig, TrainState};
+use crate::model::{forward_backward, forward_backward_window, Layout, Workspace};
+use crate::training::{StepBatch, Stepper, TrainConfig, TrainState};
 
 /// Summed NLL (nats) and gradient of `loss_scale · Σ NLL` over windows of
 /// `ctx + 1` tokens, accumulated window by window in order.
@@ -18,13 +18,21 @@ pub fn batch_gradient(layout: &Layout, params: &[f32], windows: &[u32], loss_sca
 
 /// Whole-batch gradient for the given target mask, in the same order.
 pub fn batch_gradient_targets(layout: &Layout, params: &[f32], windows: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> (f64, Vec<f32>) {
+    batch_gradient_input(layout, params, StepBatch { windows, targets, slots: None }, loss_scale)
+}
+
+pub fn batch_gradient_input(layout: &Layout, params: &[f32], batch: StepBatch<'_>, loss_scale: f32) -> (f64, Vec<f32>) {
     let span = layout.config.ctx + 1;
     let mut grad = vec![0f32; layout.total];
     let mut ws = Workspace::new(&layout.config);
     let ctx = layout.config.ctx;
-    let nll = windows.chunks(span).enumerate().map(|(i, w)| {
-        let masked = targets.map(|all| &all[i * ctx..(i + 1) * ctx]);
-        forward_backward(layout, params, &mut grad, &mut ws, w, masked, loss_scale).0
+    let nll = batch.windows.chunks(span).enumerate().map(|(i, w)| {
+        let targets = batch.targets.map(|all| &all[i * ctx..(i + 1) * ctx]);
+        let slots = batch.slots.map(|all| &all[i * ctx..(i + 1) * ctx]);
+        match slots {
+            Some(slots) => forward_backward_window(layout, params, &mut grad, &mut ws, StepBatch { windows: w, targets, slots: Some(slots) }, loss_scale).0,
+            None => forward_backward(layout, params, &mut grad, &mut ws, w, targets, loss_scale).0,
+        }
     }).sum();
     (nll, grad)
 }
@@ -61,9 +69,9 @@ impl<'a> ReferenceStepper<'a> {
 }
 
 impl Stepper for ReferenceStepper<'_> {
-    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
-        let loss_scale = 1.0 / target_count(windows, targets, self.cfg.model.ctx)? as f32;
-        let (nll, grad) = batch_gradient_targets(self.layout, &state.params, windows, targets, loss_scale);
+    fn step_batch(&mut self, batch: StepBatch<'_>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+        let loss_scale = 1.0 / batch.validate(self.cfg.model.ctx, self.cfg.dialogue_packing.is_some())? as f32;
+        let (nll, grad) = batch_gradient_input(self.layout, &state.params, batch, loss_scale);
         Ok((nll, adamw(self.cfg, &self.mask, &grad, state, lr)))
     }
 

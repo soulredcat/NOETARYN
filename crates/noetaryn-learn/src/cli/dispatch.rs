@@ -51,12 +51,17 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 "parameters": ck.layout.total, "tokenizer": ck.config.tokenizer, "corpus": ck.config.corpus});
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
+        Cmd::InspectDialogue { tokens, cas, ctx, valid_per_million, threads } => {
+            let report = inspect_dialogue::run(tokens, &cas, ctx, valid_per_million, threads_or_default(threads))?;
+            println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
+        }
         Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
             super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
         }
-        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, shape, vocab, masked_targets, out } => {
+        Cmd::GpuCheck { seed, batch, steps, bench_batches, bench_steps, device, shape, vocab, masked_targets, packed_targets, validation_sequences, out } => {
             let model = ModelConfig { vocab, ..shape.model() };
-            let report = gpu_check::run(model, seed, (batch, steps), &bench_batches, bench_steps, device, masked_targets)?;
+            let mode = gpu_check::CheckMode { masked: masked_targets, packed: packed_targets, validation_sequences };
+            let report = gpu_check::run(model, seed, (batch, steps), &bench_batches, bench_steps, device, mode)?;
             write_json(&out, &report)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }

@@ -133,7 +133,7 @@ fn config(steps: u64) -> TrainConfig {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None,
+        dialogue_base: None, dialogue_packing: None,
     }
 }
 
@@ -264,4 +264,69 @@ fn assistant_only_gradients_and_graph_normalization_match_the_oracle() {
     let cpu = crate::evaluation::windows::dialogue_tokens(&mut ModelScorer { layout: &layout, params: &device.params }, cfg.model.ctx, &docs, 2).unwrap().bits_per_byte;
     assert!((gpu - cpu).abs() < 1e-6 * cpu, "assistant validation {gpu} vs {cpu}");
     assert!(mixed.step_targets(&windows, Some(&vec![IGNORE_TARGET; cfg.batch_sequences * cfg.model.ctx]), &mut device, 0.01).is_err());
+}
+
+#[test]
+fn packed_dialogue_gradients_and_graph_match_the_cpu_oracle() {
+    use crate::training::{CorpusInput, DialoguePacking, PackedDialogue, StepBatch};
+    use noetaryn_store::Digest;
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let _device = device_lock();
+    let mut cfg = config(5);
+    cfg.model.vocab = 300;
+    cfg.batch_sequences = 2;
+    cfg.micro_batch = Some(1);
+    cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
+    cfg.tokenizer = Some(Digest::of(b"generated tokenizer"));
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"generated corpus"), valid_per_million: 1000 });
+    cfg.dialogue_base = Some(Digest::of(b"generated base"));
+    cfg.validate().unwrap();
+    let layout = Layout::new(cfg.model);
+    let mut gpu = TrainState::fresh(&layout, 77);
+    let mut cpu = gpu.clone();
+    let docs: Vec<Vec<u32>> = (0..20u32).map(|i| {
+        let mut doc = vec![BOS, USER, i + 10, END_OF_TURN, ASSISTANT];
+        doc.extend((0..i % 9 + 1).map(|j| 40 + j));
+        doc.push(END_OF_TURN);
+        doc
+    }).collect();
+    let stream = TokenStream::pack(docs, 9);
+    let logical = stream.dialogue_windows(cfg.model.ctx).unwrap();
+    let packed = PackedDialogue::new(logical.clone(), cfg.model.ctx).unwrap();
+    let count = packed.totals().unwrap().packs as usize;
+    assert!(count < logical.len());
+    let make_batch = |phase: usize| {
+        let (mut windows, mut targets, mut slots, mut scratch) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for i in 0..cfg.batch_sequences {
+            packed.append((phase + i) % count, &stream, &mut windows, &mut targets, &mut slots, &mut scratch).unwrap();
+        }
+        (windows, targets, slots)
+    };
+    let (windows, targets, slots) = make_batch(0);
+    let batch = StepBatch { windows: &windows, targets: Some(&targets), slots: Some(&slots) };
+    let scale = 1.0 / batch.validate(cfg.model.ctx, true).unwrap() as f32;
+    let (expected, gradient) = reference::batch_gradient_input(&layout, &gpu.params, batch, scale);
+    let Ok(mut engine) = MixedEngine::build_with_slots(&layout, (cfg.batch_sequences, cfg.micro_batch), &gpu, 0, true) else {
+        eprintln!("SKIPPED: no usable CUDA device");
+        return;
+    };
+    let actual = engine.gradients_batch(batch, scale).unwrap();
+    assert!((actual - expected).abs() / expected < 1e-4);
+    assert!(rel_l2(&engine.gradient_host().unwrap(), &gradient) < 1e-2);
+    drop(engine);
+    let mut mixed = MixedStepper::new(&cfg, &layout, &gpu, 0).unwrap();
+    let mut reference = ReferenceStepper::new(&cfg, &layout);
+    for phase in 0..5 {
+        let (windows, targets, slots) = make_batch(phase);
+        let batch = StepBatch { windows: &windows, targets: Some(&targets), slots: Some(&slots) };
+        let lr = cfg.lr_at(gpu.step);
+        let (a, _) = mixed.step_batch(batch, &mut gpu, lr).unwrap();
+        let (b, _) = reference.step_batch(batch, &mut cpu, lr).unwrap();
+        assert!((a - b).abs() / b < 0.015);
+        gpu.step += 1;
+        cpu.step += 1;
+    }
+    mixed.sync(&mut gpu).unwrap();
+    assert!(rel_l2(&gpu.params, &cpu.params) < 0.02);
+    assert!(rel_l2(&gpu.m, &cpu.m) < 0.025);
 }

@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::borrow::Cow;
+use std::io::Cursor;
+
+use noetaryn_cognition::conversation::{inspect_record, Limits, RecordHeader, RecordTurn, Sampling, Stop};
+use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
+use noetaryn_cognition::retrieval::{LexicalQuery, EPISODIC_COMPONENT};
+use noetaryn_cognition::working::WorkingContext;
+use noetaryn_store::Digest;
+use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+
+fn encoded(tokenizer: Digest, ids: &[u32]) -> CognitiveMessage<'_> {
+    CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::BpeTokens { tokenizer, ids: Cow::Borrowed(ids) }).unwrap()
+}
+
+#[test]
+fn messages_round_trip_and_refuse_invalid_routes_and_versions() {
+    let text = CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::Text { text: Cow::Borrowed("source text") }).unwrap();
+    let bytes = serde_json::to_vec(&text).unwrap();
+    let restored: CognitiveMessage<'_> = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(restored, text);
+    assert_eq!(restored.route(LANGUAGE_COMPONENT).unwrap(), Representation::Text { text: Cow::Borrowed("source text") });
+    assert!(text.clone().route("memory").is_err());
+    assert!(CognitiveMessage::new("../language", Representation::Text { text: Cow::Borrowed("test") }).is_err());
+    let mut json = serde_json::to_value(text).unwrap();
+    json["format_version"] = 999.into();
+    let encoded_json = serde_json::to_vec(&json).unwrap();
+    let wrong: CognitiveMessage<'_> = serde_json::from_slice(&encoded_json).unwrap();
+    assert!(wrong.route(LANGUAGE_COMPONENT).is_err());
+    let tokens = encoded(Digest::of(b"tokenizer"), &[0, 1, 2]);
+    let raw = serde_json::to_vec(&tokens).unwrap();
+    let decoded: CognitiveMessage<'_> = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(decoded, tokens);
+}
+
+#[test]
+fn working_context_reserves_boundaries_and_tracks_the_acknowledged_cache() {
+    let tokenizer = Digest::of(b"tokenizer");
+    let mut context = WorkingContext::new(tokenizer, 300, 14).unwrap();
+    assert_eq!(context.pending(), &[BOS]);
+    assert!(context.begin_turn(encoded(Digest::of(b"other"), &[1])).is_err());
+    assert!(context.begin_turn(encoded(tokenizer, &[END_OF_TURN])).is_err());
+    assert!(context.begin_turn(encoded(tokenizer, &[300])).is_err());
+    assert_eq!(context.pending(), &[BOS]);
+    context.begin_turn(encoded(tokenizer, &[11, 12])).unwrap();
+    assert_eq!(context.pending(), &[BOS, USER, 11, 12, END_OF_TURN, ASSISTANT]);
+    assert!(context.begin_turn(encoded(tokenizer, &[23])).is_err());
+    context.mark_cached();
+    assert_eq!(context.cached(), 6);
+    assert!(context.pending().is_empty());
+    context.push_reply(27).unwrap();
+    assert_eq!(context.pending(), &[27]);
+    context.mark_cached();
+    context.finish_turn().unwrap();
+    assert_eq!(context.pending(), &[END_OF_TURN]);
+    // Five tokens for the next turn, plus one closing marker, exactly fit.
+    context.begin_turn(encoded(tokenizer, &[31, 32])).unwrap();
+    assert_eq!(context.pending(), &[END_OF_TURN, USER, 31, 32, END_OF_TURN, ASSISTANT]);
+    assert_eq!(context.reply_room(), 0);
+    assert!(context.push_reply(1).is_err());
+    context.mark_cached();
+    context.finish_turn().unwrap();
+    assert_eq!(context.pending(), &[END_OF_TURN]);
+    assert!(context.begin_turn(encoded(tokenizer, &[3])).is_err());
+    assert!(context.finish_turn().is_err());
+}
+
+fn record() -> Vec<u8> {
+    let header = RecordHeader::new(Digest::of(b"checkpoint"), Digest::of(b"tokenizer"), 2500, 100, 1024,
+        Sampling { temperature: 0.0, top_p: 1.0, seed: 42 }, Limits { max_new: 4, max_seconds: 10.0 }).unwrap();
+    let user = RecordTurn::User { text: "private user text".into(), recorded_unix_ms: Some(101) };
+    let assistant = RecordTurn::Assistant { text: "private reply".into(), recorded_unix_ms: Some(102), tokens: 2, stop: Stop::EndOfTurn, seconds: 0.1 };
+    let mut data = serde_json::to_vec(&header).unwrap();
+    for turn in [user, assistant] {
+        data.push(b'\n');
+        data.extend(serde_json::to_vec(&turn).unwrap());
+    }
+    data.push(b'\n');
+    data
+}
+
+#[test]
+fn records_bind_every_byte_without_disclosing_payloads() {
+    let data = record();
+    let report = inspect_record(Cursor::new(&data), 4096).unwrap();
+    assert_eq!(report.record_sha256, Digest::of(&data));
+    assert_eq!(report.record_bytes, data.len() as u64);
+    assert_eq!(report.checkpoint_sha256, Digest::of(b"checkpoint"));
+    assert_eq!(report.user_turns, 1);
+    assert_eq!(report.assistant_turns, 1);
+    assert_eq!(report.assistant_tokens, 2);
+    assert!(report.complete_pairs && report.timestamps_complete && report.timestamps_monotonic);
+    assert_eq!(report.stop_counts[&Stop::EndOfTurn], 1);
+    let output = serde_json::to_string(&report).unwrap();
+    assert!(!output.contains("private user text") && !output.contains("private reply") && !output.contains("seed"));
+    assert!(inspect_record(Cursor::new(&data), 10).is_err());
+    assert!(inspect_record(Cursor::new(&data[..data.len()-1]), 4096).is_err());
+}
+
+#[test]
+fn legacy_records_and_interrupted_pairs_have_explicit_status() {
+    let data = record();
+    let mut rows: Vec<serde_json::Value> = data.split(|&b| b == b'\n').filter(|l| !l.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap()).collect();
+    rows[0].as_object_mut().unwrap().remove("created_unix_ms");
+    rows[0].as_object_mut().unwrap().remove("context_tokens");
+    rows[1].as_object_mut().unwrap().remove("recorded_unix_ms");
+    rows[2].as_object_mut().unwrap().remove("recorded_unix_ms");
+    let serialize = |rows: &[serde_json::Value]| rows.iter().map(|v| serde_json::to_string(v).unwrap() + "\n").collect::<String>();
+    let legacy = inspect_record(Cursor::new(serialize(&rows)), 4096).unwrap();
+    assert!(legacy.complete_pairs && !legacy.timestamps_complete);
+    assert_eq!(legacy.context_tokens, None);
+    let partial = inspect_record(Cursor::new(serialize(&rows[..2])), 4096).unwrap();
+    assert!(!partial.complete_pairs);
+    rows[2]["tokens"] = 5.into();
+    assert!(inspect_record(Cursor::new(serialize(&rows)), 4096).is_err());
+    rows[2]["tokens"] = 2.into();
+    rows.swap(1, 2);
+    assert!(inspect_record(Cursor::new(serialize(&rows)), 4096).is_err());
+    rows.swap(1, 2);
+    rows[0]["format_version"] = 9.into();
+    assert!(inspect_record(Cursor::new(serialize(&rows)), 4096).is_err());
+}
+
+#[test]
+fn lexical_retrieval_ranks_verified_records_and_binds_query_counts() {
+    let query = LexicalQuery::new(CognitiveMessage::new(EPISODIC_COMPONENT,
+        Representation::Text { text: Cow::Borrowed("PRIVATE reply private") }).unwrap()).unwrap();
+    let first = record();
+    let second = String::from_utf8(first.clone()).unwrap().replace("private reply", "another answer").into_bytes();
+    let unrelated = String::from_utf8(second.clone()).unwrap().replace("private user text", "unrelated question").into_bytes();
+    let a = Digest::of(b"episode a");
+    let b = Digest::of(b"episode b");
+    let c = Digest::of(b"episode c");
+    let docs = [query.scan(b, Digest::of(&second), Cursor::new(&second), 4096).unwrap(),
+        query.scan(c, Digest::of(&unrelated), Cursor::new(&unrelated), 4096).unwrap(),
+        query.scan(a, Digest::of(&first), Cursor::new(&first), 4096).unwrap()];
+    let hits = query.rank(&docs).unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].episode, a);
+    assert_eq!(hits[0].matched_terms, 2);
+    assert!(hits[0].score > hits[1].score);
+    assert!(query.scan(a, Digest::of(&second), Cursor::new(&first), 4096).is_err());
+    let other = LexicalQuery::new(CognitiveMessage::new(EPISODIC_COMPONENT,
+        Representation::Text { text: Cow::Borrowed("different terms") }).unwrap()).unwrap();
+    assert!(other.rank(&docs).is_err());
+}

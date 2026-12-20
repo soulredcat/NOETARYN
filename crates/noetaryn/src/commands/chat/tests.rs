@@ -65,7 +65,7 @@ fn fixture(dir: &Path, tokenizer: bool) -> (Bpe, Layout, Vec<f32>) {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None,
+        dialogue_base: None, dialogue_packing: None,
     };
     let layout = Layout::new(model);
     let state = TrainState::fresh(&layout, 3);
@@ -118,6 +118,10 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
     assert_eq!(std::fs::metadata(dir.path().join("talk.jsonl")).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!((rows[1]["role"].as_str(), rows[2]["role"].as_str()), (Some("user"), Some("assistant")));
     assert!(rows[2]["tokens"].as_u64().unwrap() <= 6);
+    let summary = noetaryn_cognition::conversation::inspect_record(Cursor::new(record.as_bytes()), 1024 * 1024).unwrap();
+    assert!(summary.complete_pairs && summary.timestamps_complete);
+    assert_eq!(summary.assistant_turns, 2);
+    assert_eq!(summary.context_tokens, Some(layout.config.ctx));
 
     let refused = |a: &ChatArgs, input: &str| converse(a, Cursor::new(input.to_owned()), Vec::new()).is_err();
     assert!(refused(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), "hi\n"), "a record is never overwritten");

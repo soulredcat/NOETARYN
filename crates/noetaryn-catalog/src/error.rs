@@ -35,6 +35,8 @@ pub enum CatalogError {
     RepresentationConflict(Digest),
     #[error("manifest {0} is already cataloged with different metadata")]
     ManifestConflict(Digest),
+    #[error("episode: {0}")]
+    Episode(String),
     #[error("append-only violation: {0}")]
     AppendOnly(String),
     #[error("lineage cycle rejected: {0}")]

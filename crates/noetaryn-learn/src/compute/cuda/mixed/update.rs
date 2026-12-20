@@ -11,7 +11,7 @@ use cudarc::driver::{sys, CudaGraph};
 use crate::evaluation::scoring::{language_tokens, LanguageMetrics, TokenDocs};
 use crate::evaluation::windows::dialogue_tokens;
 use crate::model::Layout;
-use crate::training::{Stepper, TrainConfig, TrainState};
+use crate::training::{StepBatch, Stepper, TrainConfig, TrainState};
 
 use super::*;
 
@@ -25,7 +25,11 @@ impl MixedEngine {
 
     /// Whole-batch gradient with an explicit target mask, for oracle checks.
     pub fn gradients_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, loss_scale: f32) -> Result<f64, GpuError> {
-        self.stage(windows, targets)?;
+        self.gradients_batch(StepBatch { windows, targets, slots: None }, loss_scale)
+    }
+
+    pub fn gradients_batch(&mut self, batch: StepBatch<'_>, loss_scale: f32) -> Result<f64, GpuError> {
+        self.stage(batch)?;
         self.host.scalars.slice_mut()[3] = loss_scale;
         self.enqueue_inputs()?;
         self.enqueue_gradients()?;
@@ -145,7 +149,7 @@ impl fmt::Debug for MixedStepper<'_> {
 
 impl<'a> MixedStepper<'a> {
     pub fn new(cfg: &'a TrainConfig, layout: &Layout, state: &TrainState, ordinal: usize) -> Result<Self, GpuError> {
-        let engine = MixedEngine::build(layout, (cfg.batch_sequences, cfg.micro_batch), state, ordinal)?;
+        let engine = MixedEngine::build_with_slots(layout, (cfg.batch_sequences, cfg.micro_batch), state, ordinal, cfg.dialogue_packing.is_some())?;
         Ok(Self { cfg, graph: None, scorer: None, engine, ordinal })
     }
 
@@ -163,9 +167,9 @@ impl<'a> MixedStepper<'a> {
 }
 
 impl Stepper for MixedStepper<'_> {
-    fn step_targets(&mut self, windows: &[u32], targets: Option<&[u32]>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
+    fn step_batch(&mut self, batch: StepBatch<'_>, state: &mut TrainState, lr: f32) -> io::Result<(f64, f64)> {
         let (cfg, e) = (self.cfg, &mut self.engine);
-        let scored = e.stage(windows, targets)?;
+        let scored = e.stage(batch)?;
         let loss_scale = 1.0 / scored as f32;
         e.stage_scalars(cfg, state.step, lr, loss_scale);
         match &self.graph {
@@ -184,7 +188,8 @@ impl Stepper for MixedStepper<'_> {
     }
 
     fn backend(&self) -> String {
-        format!("cuda-mixed:{} micro-batch {}", self.ordinal, self.engine.micro_batch())
+        let packing = if self.cfg.dialogue_packing.is_some() { " packed-dialogue" } else { "" };
+        format!("cuda-mixed:{} micro-batch {}{packing}", self.ordinal, self.engine.micro_batch())
     }
 
     /// Scores on the device, in FP32, from the master weights in place.

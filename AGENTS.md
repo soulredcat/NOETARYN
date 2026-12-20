@@ -60,13 +60,13 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-store/tests/` | Integration and crash-recovery tests of the object store |
 | `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |
 | `crates/noetaryn-catalog/src/` | Library root: error type, backup and restore |
-| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, integrity |
+| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, episodic approval and retention, integrity |
 | `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
 | `crates/noetaryn-catalog/tests/` | Integration test suites of the catalog |
 | `crates/noetaryn-catalog/tests/catalog/` | Catalog tests against ephemeral native PostgreSQL clusters |
 | `crates/noetaryn-cli/` | Crate: the `noetaryn-store` operator command line |
 | `crates/noetaryn-cli/src/` | Binary root and argument definitions |
-| `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog |
+| `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog, episode |
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
@@ -83,6 +83,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/` | Library and binary roots |
 | `crates/noetaryn-learn/tests/` | End-to-end training commands and checkpoint recovery |
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
+| `crates/noetaryn-learn/src/cli/gpu_check/` | Generated numerical diagnostics and throughput measurements of the CUDA engine |
 | `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1 |
 | `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, assistant-answer windows |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
@@ -109,6 +110,10 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic and conversation protocols, held-out pools, signed logs, verification |
+| `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
+| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing and bounded working context |
+| `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |
+| `crates/noetaryn-cognition/tests/` | CPU tests of cognitive message, context and record contracts |
 | `db/` | Database definitions |
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |

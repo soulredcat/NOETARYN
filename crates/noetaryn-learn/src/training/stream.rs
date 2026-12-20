@@ -88,7 +88,7 @@ impl TokenStream {
 
     /// Assistant-answer windows with offsets in this stream. Each window
     /// is inside one conversation, even when the stream joins two documents.
-    pub(super) fn dialogue_windows(&self, ctx: usize) -> io::Result<Vec<Window>> {
+    pub fn dialogue_windows(&self, ctx: usize) -> io::Result<Vec<Window>> {
         let mut doc = Vec::new();
         let mut windows = Vec::new();
         for offsets in self.offsets.windows(2) {

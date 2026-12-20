@@ -21,3 +21,44 @@ Approved source -> quarantine -> rights/provenance audit -> deduplication -> imm
 
 ## Storage and scaling
 Use the permanent contracts in STORAGE.md, HARDWARE.md and LANGUAGES.md from the first durable implementation. PostgreSQL is the metadata authority and immutable CAS files are the large-object authority. Python reference fixtures are not substitutes. Measure before adding unnecessary distributed complexity; preserve stable object identities and migrate incrementally.
+
+## Cognitive interfaces
+
+The first versioned cognitive message and bounded working context are specified in [B2](../phases/B2.md). The existing local language component is the first consumer. Its opt-in conversation record has a streaming, read-only integrity inspector for future approved episodic memory. Cognitive messages and the context grant no execution or publication authority.
+
+Approved episodic records use the separate [B3](../phases/B3.md) catalog admission and expiry interface. Their approval cannot grant training rights, and the candidate cannot publish them.
+
+## Evidence-based cognitive architecture (planned B4)
+
+ADR-029 and the [B4 research plan](../phases/B4.md) require evidence handling, verification, contradiction resolution and confidence assessment to participate in the existing cognitive communication architecture of GOAL.md sections 6–7. The plan extends the following region responsibilities through versioned messages and bounded, task-dependent routing.
+
+| Region | Planned evidence responsibility |
+|---|---|
+| Scientific intelligence | Associate evidence with claims, distinguish evidence types, assess source reliability and conduct knowledge verification |
+| Abstract reasoning cortex | Evaluate formal, mathematical and logical constraints and return checkable verification results |
+| Executive cognition | Integrate conflict reports, compare contexts and coordinate evidence-based resolution and revision proposals |
+| Predictive and corrective component | Detect discrepancies, check candidate corrections against references and report remaining errors |
+| Metacognitive component | Assess confidence across evidence dimensions, report uncertainty, abstain or request evidence |
+| Memory system | Retrieve approved evidence through semantic, episodic and associative interfaces; preserve provenance, review status and revision history |
+| Thalamic routing | Activate relevant components according to the task and communicate claims, evidence references, verification results and uncertainty under explicit resource bounds |
+
+The existing knowledge interface provides reviewed, read-only information to the candidate. Proposed claims, evidence associations and revisions carry provenance for human-controlled admission and review through the existing catalog and immutable CAS. The candidate can use results within its bounded task context and propose a revision; trusted memory changes and evaluator or release decisions remain under their existing authorities. B2 and B3 define compatible interfaces before B4 adds these mechanisms. The table defines future research responsibilities; their implementation and performance require the experiments in the B4 plan.
+
+### Verification modes and authority (planned B4)
+
+ADR-030 requires one validated implementation of the evidence, verification, contradiction and confidence mechanisms with two operational modes. Internal cognitive verification is invoked through the region interfaces during inference, within the task's context and resource limits. Dataset verification invokes the same versioned core through an isolated admission runner pinned to an independently evaluated, frozen verifier and admission policy. The modes share verification semantics and identities while keeping evidence access, policy, results and write authority scoped to the relevant process.
+
+| Boundary | Planned authority |
+|---|---|
+| Cognitive verification | Candidate reads reviewed evidence and produces task-local findings and proposals |
+| Dataset admission | Authorized operator and pinned verifier apply the versioned policy, publish audited document decisions and approve reproducible artifacts through catalog-controlled procedures |
+| Training execution | Human-launched runner verifies and consumes only the approved manifest and pinned training configuration |
+| Independent evaluation | Separate evaluator controls held-out material, verifier and candidate assessment, contamination decisions, metrics and signed results |
+
+The candidate being trained cannot write its admission policy, verifier, decisions or evaluation records. Verification outputs and original source documents have distinct CAS identities and immutable relationships; PostgreSQL maintains their review and admission state. See [DATA.md](DATA.md) for the planned corpus lifecycle and B4 for experimental validation. Existing training inputs and experiment identities remain governed by their recorded protocols.
+
+### Adaptive learning and selective cognitive activation (planned B4)
+
+ADR-031 extends the same region responsibilities. Scientific intelligence and the memory system assess novelty, information density and learning gaps through evidence and concept retrieval. Executive cognition coordinates curriculum/selection proposals and the bounded reasoning budget. Metacognition identifies missing information and the need for further bounded work or abstention. Predictive and corrective computation supplies discrepancy and progress observations; thalamic routing activates relevant components and records actual routing and execution cost. Persistent episodic and semantic memory preserve provenance, revisions, retention and consolidation evidence; associative retrieval can provide reviewed knowledge without a weight update. Abstract reasoning and specialized regions are invoked when their functions are relevant to a task.
+
+Use permanent B2 and B3 message and memory interfaces to carry budget requests, uncertainty, activation outcomes and provenance. A request may allocate work only within the externally imposed ceiling. Adaptive learning or curriculum proposals operate on approved artifacts under registered policies, and verified consolidation is subject to memory review. Neural consolidation or other weight changes require separately human-authorized training. Preserve the maximal measured kernels and engine (ADR-026), while researching when computation is necessary. Compare routed and fixed activation/budget controls using actual answer quality, latency, energy and total work, including routing, verification and retrieval overhead. No efficiency or scale claim follows from sparsity or reduced parameter count alone.

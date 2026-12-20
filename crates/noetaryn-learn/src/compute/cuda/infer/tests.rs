@@ -40,7 +40,7 @@ fn trained_on(model: ModelConfig, docs: Vec<Vec<u32>>) -> (Layout, Vec<f32>) {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None,
+        dialogue_base: None, dialogue_packing: None,
     };
     let layout = Layout::new(model);
     let mut state = TrainState::fresh(&layout, cfg.seed);

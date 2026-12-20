@@ -102,6 +102,7 @@ fn max_rel(got: &[u16], want: &[f64], pick: impl Fn(usize) -> bool) -> f64 {
     idx.iter()
         .map(|&i| {
             assert_ne!(got[i], UNSET, "entry {i} was not written");
+            assert!(value(got[i]).is_finite(), "entry {i} is nonfinite");
             (value(got[i]) - want[i]).abs() / scale
         })
         .fold(0.0, f64::max)
@@ -116,12 +117,12 @@ fn inputs(rng: &mut Rng, s: Shape, d: usize, sharp: f64) -> (Vec<u16>, Vec<f64>,
     (qkv, qv, dy, dv)
 }
 
-/// Random holes: half the queries skip a run of keys inside `1..i`.
+/// Interior holes and prefix holes, including entirely masked early tiles.
 fn random_holes(rng: &mut Rng, s: Shape) -> Vec<u32> {
     let mut holes = Vec::with_capacity(2 * s.batch * s.ctx);
     for _ in 0..s.batch {
         for i in 0..s.ctx as u64 {
-            let (lo, hi) = if i < 2 || rng.below(2) == 0 { (0, 0) } else {
+            let (lo, hi) = if i > 0 && i.is_multiple_of(3) { (0, i) } else if i < 2 || rng.below(2) == 0 { (0, 0) } else {
                 let lo = 1 + rng.below(i - 1);
                 (lo, lo + rng.below(i - lo + 1))
             };
@@ -142,6 +143,7 @@ fn check(stream: &Arc<CudaStream>, hd: usize, s: Shape, sharp: f64, seed: u64, h
     let r = run(stream, &att, s, d, &qkv, &dy, &holes);
     let (y, lse, dqkv) = reference(s, hd, &qv, &dv, &holes);
     let ey = max_rel(&r.y, &y, |_| true);
+    assert!(r.lse.iter().all(|x| x.is_finite()), "nonfinite log-sum-exp");
     let el = r.lse.iter().zip(&lse).map(|(g, w)| (f64::from(*g) - w).abs()).fold(0.0, f64::max);
     let part = |p: usize| max_rel(&r.dqkv, &dqkv, |i| (i % (3 * d)) / d == p);
     let (eq, ek, ev) = (part(0), part(1), part(2));

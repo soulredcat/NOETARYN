@@ -3,7 +3,8 @@
 //! sampler state. Format version 2 marks a model with isolated trace steps
 //! (model/steps.rs), which readers of version 1 refuse rather than misread;
 //! version 3 pins a token-manifest input and validation split, including the
-//! base checkpoint for assistant-answer tuning.
+//! base checkpoint for assistant-answer tuning. Version 4 pins the packed
+//! dialogue sampler so older readers cannot resume it as single windows.
 //! All earlier shared-step models remain version 1.
 
 use std::collections::BTreeMap;
@@ -90,7 +91,7 @@ pub struct LoadedCheckpoint {
 }
 
 fn format_version(cfg: &TrainConfig) -> &'static str {
-    if cfg.corpus.is_some() { "3" } else if cfg.model.steps.is_shared() { "1" } else { "2" }
+    if cfg.dialogue_packing.is_some() { "4" } else if cfg.corpus.is_some() { "3" } else if cfg.model.steps.is_shared() { "1" } else { "2" }
 }
 
 pub(super) fn bad(msg: impl Into<String>) -> io::Error {
@@ -144,13 +145,13 @@ fn read_checkpoint(bytes: &[u8], optimizer: bool) -> io::Result<CheckpointParts>
     let st = Safetensors::parse(bytes).map_err(|e| bad(e.to_string()))?;
     let meta = |k: &str| st.metadata.get(k).cloned().ok_or_else(|| bad(format!("checkpoint lacks metadata {k}")));
     let version = meta("format_version")?;
-    if meta("format")? != CHECKPOINT_FORMAT || !["1", "2", "3"].contains(&version.as_str()) {
-        return Err(bad("not a noetaryn.g1-checkpoint v1, v2 or v3"));
+    if meta("format")? != CHECKPOINT_FORMAT || !["1", "2", "3", "4"].contains(&version.as_str()) {
+        return Err(bad("not a noetaryn.g1-checkpoint v1, v2, v3 or v4"));
     }
     let config: TrainConfig = serde_json::from_str(&meta("train_config")?).map_err(|e| bad(e.to_string()))?;
     config.validate().map_err(bad)?;
     if version != format_version(&config) {
-        return Err(bad(format!("checkpoint version {version} does not match its trace steps or dialogue objective")));
+        return Err(bad(format!("checkpoint version {version} does not match its trace steps or dialogue objective and packing plan")));
     }
     let total = config.model.parameter_count().ok_or_else(|| bad("checkpoint parameter count overflows"))?;
     let expected_bytes = total.checked_mul(12).ok_or_else(|| bad("checkpoint byte count overflows"))? as u64;

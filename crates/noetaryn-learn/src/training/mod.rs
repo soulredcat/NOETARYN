@@ -8,14 +8,18 @@
 //! parameters, optimizer moments, step and the data-sampler state, so a
 //! resumed run continues the same trajectory bit for bit on the same backend.
 
+mod batch;
 mod checkpoint;
+mod packed;
 mod run;
 mod state;
 mod stream;
 #[cfg(test)]
 mod tests;
 
+pub use batch::*;
 pub use checkpoint::*;
+pub use packed::*;
 pub use run::*;
 pub use state::*;
 pub use stream::*;

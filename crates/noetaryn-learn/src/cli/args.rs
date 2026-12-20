@@ -38,6 +38,19 @@ pub(super) enum Cmd {
         #[arg(long)]
         checkpoint: PathBuf,
     },
+    /// Measure the admitted dialogue window and target counts without training.
+    InspectDialogue {
+        #[arg(long)]
+        tokens: Digest,
+        #[arg(long)]
+        cas: PathBuf,
+        #[arg(long, default_value_t = 1024)]
+        ctx: usize,
+        #[arg(long, default_value_t = 1000)]
+        valid_per_million: u32,
+        #[arg(long)]
+        threads: Option<usize>,
+    },
     /// Evaluate a checkpoint, or a random-init model, on the exam.
     Evaluate {
         #[arg(long)]
@@ -125,8 +138,14 @@ pub(super) enum Cmd {
         #[command(flatten)]
         shape: ShapeArgs,
         /// Measure assistant-answer loss masking with generated target windows.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "packed_targets")]
         masked_targets: bool,
+        /// Measure packed windows with independent relative positions and attention.
+        #[arg(long)]
+        packed_targets: bool,
+        /// Reserve a pinned number of simultaneous validation sequences during measurement.
+        #[arg(long)]
+        validation_sequences: Option<usize>,
         /// Vocabulary size (257: tokenizer v1; 32768: tokenizer v2).
         #[arg(long, default_value_t = 257)]
         vocab: usize,
@@ -190,6 +209,9 @@ pub(super) struct TrainArgs {
     /// Fine-tune on assistant answers only, using the dialogue shards of --tokens.
     #[arg(long, requires = "tokens")]
     pub(super) assistant_only: bool,
+    /// Pack independent assistant windows into shared physical rows.
+    #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
+    pub(super) pack_dialogue: bool,
     /// Start a new optimizer from a trained local base checkpoint.
     #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
     pub(super) init_from: Option<PathBuf>,

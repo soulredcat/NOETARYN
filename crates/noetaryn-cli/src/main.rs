@@ -7,6 +7,7 @@
 mod args;
 mod bench;
 mod commands;
+mod episode_args;
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use args::*;
 use commands::*;
+use episode_args::EpisodeCmd;
 
 pub(crate) type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -36,6 +38,7 @@ fn run(cli: Cli) -> Res<u8> {
         Command::Cas(cmd) => cas_cmd(cmd),
         Command::Manifest(cmd) => manifest_cmd(cmd),
         Command::Catalog(cmd) => runtime()?.block_on(catalog_cmd(cmd)),
+        Command::Episode(cmd) => runtime()?.block_on(episode_cmd(cmd)),
         Command::Bench(args) => bench::run(args),
     }
 }

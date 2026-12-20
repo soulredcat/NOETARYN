@@ -15,6 +15,7 @@ mod session;
 mod tests;
 
 pub use command::*;
+use noetaryn_cognition::conversation::{Limits, Sampling, Stop};
 use record::*;
 use sample::*;
 use session::*;

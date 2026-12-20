@@ -8,13 +8,13 @@ async fn migrations_are_versioned_idempotent_and_serialized() {
     let env = env_or_skip!();
     let spec = env.spec();
     let err = Catalog::open(&spec).await.unwrap_err();
-    assert!(matches!(err, CatalogError::SchemaOutdated { found: 0, required: 2 }), "{err}");
+    assert!(matches!(err, CatalogError::SchemaOutdated { found: 0, required: 3 }), "{err}");
 
     let mut c = Catalog::connect(&spec).await.unwrap();
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after, r.applied), (0, 2, vec![1, 2]));
+    assert_eq!((r.before, r.after, r.applied), (0, 3, vec![1, 2, 3]));
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after), (2, 2));
+    assert_eq!((r.before, r.after), (3, 3));
     assert!(r.applied.is_empty());
     Catalog::open(&spec).await.unwrap();
 
@@ -32,12 +32,12 @@ async fn migrations_are_versioned_idempotent_and_serialized() {
         applied.extend(t.await.unwrap().applied);
     }
     applied.sort_unstable();
-    assert_eq!(applied, vec![1, 2]);
+    assert_eq!(applied, vec![1, 2, 3]);
 
     // A database migrated by a newer binary is refused, not downgraded.
     let mut newer = Catalog::connect(&race).await.unwrap();
-    newer.client().execute("INSERT INTO noetaryn.schema_migration(version) VALUES (3)", &[]).await.unwrap();
-    assert!(matches!(Catalog::open(&race).await.unwrap_err(), CatalogError::SchemaTooNew { database: 3, supported: 2 }));
+    newer.client().execute("INSERT INTO noetaryn.schema_migration(version) VALUES (4)", &[]).await.unwrap();
+    assert!(matches!(Catalog::open(&race).await.unwrap_err(), CatalogError::SchemaTooNew { database: 4, supported: 3 }));
     assert!(matches!(newer.migrate().await.unwrap_err(), CatalogError::SchemaTooNew { .. }));
 }
 
@@ -55,7 +55,7 @@ async fn upgrade_from_v1_keeps_data_and_enforces_append_only() {
     c.client().execute("UPDATE noetaryn.object SET logical_bytes = 9", &[]).await.unwrap();
 
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after, r.applied), (1, 2, vec![2]));
+    assert_eq!((r.before, r.after, r.applied), (1, 3, vec![2, 3]));
     let status = c.status().await.unwrap();
     assert_eq!((status.objects, status.object_bytes), (1, 9));
 
@@ -70,4 +70,26 @@ async fn upgrade_from_v1_keeps_data_and_enforces_append_only() {
         assert!(matches!(e, CatalogError::AppendOnly(_)), "{sql}: {e}");
     }
     assert_eq!(c.status().await.unwrap().objects, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upgrade_from_v2_preserves_published_manifests_and_rights() {
+    let env = env_or_skip!();
+    let mut c = Catalog::connect(&env.spec()).await.unwrap();
+    for migration in &MIGRATIONS[..2] {
+        c.client().batch_execute(migration.sql).await.unwrap();
+    }
+    let source = env.put("text", b"existing v2 dataset");
+    c.register_object(env.store(), source.sha256).await.unwrap();
+    c.record_provenance(&provenance(source.sha256, RightsStatus::Approved)).await.unwrap();
+    let m = manifest(ManifestKind::Dataset, vec![], vec![source]);
+    c.publish(env.store(), &m, Verification::Full, JOBS).await.unwrap();
+    assert!(c.manifest_admitted(&m.digest).await.unwrap());
+    let before = c.status().await.unwrap();
+    let report = c.migrate().await.unwrap();
+    assert_eq!((report.before, report.after, report.applied), (2, 3, vec![3]));
+    let after = c.status().await.unwrap();
+    assert_eq!((after.objects, after.object_bytes, after.manifests), (before.objects, before.object_bytes, before.manifests));
+    assert!(c.manifest_admitted(&m.digest).await.unwrap());
+    assert!(c.verify_references(env.store(), Verification::Full, JOBS).await.unwrap().is_clean());
 }

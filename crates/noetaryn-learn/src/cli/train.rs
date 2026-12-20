@@ -13,7 +13,7 @@ use noetaryn_learn::corpus::dataset::{self, emit};
 use noetaryn_learn::corpus::{tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
 use noetaryn_learn::model::{Layout, ModelConfig};
-use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, FrozenCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
+use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, DialoguePacking, FrozenCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
 use noetaryn_store::{Digest, LocalCas};
 use serde_json::{json, Value};
@@ -54,7 +54,7 @@ fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data> {
 
 /// Validate the live catalog before reading training shards. Tokenized
 /// bytes are immutable, but a source's current rights may be withdrawn.
-fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
+pub(super) fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
     let spec = ConnectionSpec::from_env().map_err(io::Error::other)?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let admitted = runtime.block_on(async {
@@ -123,6 +123,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, v
         validation_sequences: a.validation_sequences,
         corpus: a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million }),
         dialogue_base,
+        dialogue_packing: a.pack_dialogue.then_some(DialoguePacking::BestFitV1),
     };
     cfg.validate().map_err(|e| invalid(&e))?;
     let layout = Layout::new(cfg.model);
