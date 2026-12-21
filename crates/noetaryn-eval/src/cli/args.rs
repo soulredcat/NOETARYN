@@ -145,6 +145,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-owned frozen procedural transfer comparison.
+    DeclareProcedureTransfer {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score a registered frozen checkpoint (stdin) on private procedural trials.
+    ScoreProcedureTransfer {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

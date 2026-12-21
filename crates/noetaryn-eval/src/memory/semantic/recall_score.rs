@@ -13,7 +13,8 @@ use serde::Serialize;
 
 use crate::custody::invalid;
 
-use super::context::{ContextMeasurements, ContextMetrics, SemanticContext};
+use super::context::{self, ContextMeasurements, ContextMetrics};
+use super::super::reviewed_context::ContextBudget;
 use super::exam::SemanticQueryClass;
 use super::recall::{SemanticRecallBinding, SemanticRecallExam};
 use super::scoring::{SemanticAudit, SemanticMemoryEvaluation};
@@ -49,7 +50,8 @@ pub async fn evaluate_semantic_recall(scorer: &mut impl WindowScorer, catalog: &
     exam.validate_judgments(binding)?;
     let p = &binding.candidate;
     let mut audit = SemanticAudit::prepare(catalog, &binding.graph, &exam.retrieval, true).await?;
-    let mut context = SemanticContext { binding, bpe: &bpe, total_context_bytes: 0 };
+    let mut budget = ContextBudget { candidate: p, bpe: &bpe, max_context_bytes: binding.max_context_bytes,
+        max_total_context_bytes: binding.max_total_context_bytes, total_context_bytes: 0 };
     let mut adjacency_context = ContextMeasurements::default();
     let mut association_context = ContextMeasurements::default();
     let mut adjacency_prompts = Vec::with_capacity(exam.tasks.len());
@@ -59,11 +61,11 @@ pub async fn evaluate_semantic_recall(scorer: &mut impl WindowScorer, catalog: &
     let mut offline_preparation_seconds = 0.0;
     for (query, task) in exam.retrieval.queries.iter().zip(&exam.tasks) {
         let started = Instant::now();
-        let offline = context.offline(&task.question)?;
+        let offline = budget.offline(&task.question)?;
         offline_preparation_seconds += started.elapsed().as_secs_f64();
         let (related, associated) = audit.retrieve_next(catalog, Arc::clone(&cas)).await?;
-        let adjacency = context.build(catalog, &audit, related.claims.iter(), &task.question, &offline).await?;
-        let association = context.build(catalog, &audit, associated.associations.iter().map(|entry| &entry.claim),
+        let adjacency = context::build(&mut budget, catalog, &audit, related.claims.iter(), &task.question, &offline).await?;
+        let association = context::build(&mut budget, catalog, &audit, associated.associations.iter().map(|entry| &entry.claim),
             &task.question, &offline).await?;
         reserved_positions += (adjacency.prompt.len() + association.prompt.len() + offline.len() + 3 * p.max_answer_tokens) as u64;
         if reserved_positions > p.max_total_positions {
@@ -108,7 +110,7 @@ pub async fn evaluate_semantic_recall(scorer: &mut impl WindowScorer, catalog: &
         accepted: retrieval.accepted && rules.values().all(|passed| *passed),
         retrieval, adjacency: SemanticCondition { answers: adjacency, context: adjacency_context.finish() },
         association: SemanticCondition { answers: association, context: association_context.finish() },
-        offline, offline_preparation_seconds, total_context_bytes: context.total_context_bytes, reserved_positions,
+        offline, offline_preparation_seconds, total_context_bytes: budget.total_context_bytes, reserved_positions,
         multihop_trials, multihop_improved_over_adjacency: improved, multihop_regressed_from_adjacency: regressed,
         multihop_accuracy_gain: gain, rules,
     })

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Independently authored episodic, semantic and working-context evaluation.
+//! Independently authored episodic, semantic, procedural and working-context evaluation.
 //! Private relevance judgments and answer keys stay with the scorer.
 
 mod catalog;
@@ -9,6 +9,8 @@ mod scoring;
 mod retention;
 mod retention_score;
 mod recall;
+mod reviewed_context;
+mod procedure;
 mod semantic;
 
 pub use frozen::FrozenContextSpec;
@@ -23,3 +25,5 @@ pub use catalog::{evaluate_catalog_memory, CatalogMemoryBinding, CatalogMemoryEv
 pub use recall::{CatalogRecallBinding, CatalogRecallExam, evaluate_catalog_recall, CatalogRecallEvaluation};
 
 pub use semantic::{evaluate_semantic_memory, SemanticMemoryEvaluation, SemanticMemoryExam, SemanticMemoryProtocol, SemanticQuery, SemanticQueryClass, SemanticRecallBinding, SemanticRecallExam, SemanticRecallTask, evaluate_semantic_recall, SemanticRecallEvaluation};
+
+pub use procedure::{ProcedureTransferBinding, ProcedureTransferClass, ProcedureTransferExam, ProcedureTransferTask, evaluate_procedure_transfer, ProcedureTransferEvaluation};
