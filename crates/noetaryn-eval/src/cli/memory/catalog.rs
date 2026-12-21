@@ -58,7 +58,7 @@ pub(in crate::cli) fn declare_catalog_memory(state: &State, name: &str) -> io::R
 
 /// The examiner controls the local connection independently of the candidate.
 /// Neither the connection settings nor paths are part of the public receipt.
-fn catalog_inputs(state: &State, name: &str) -> io::Result<(ConnectionSpec, PathBuf)> {
+pub(super) fn catalog_inputs(state: &State, name: &str) -> io::Result<(ConnectionSpec, PathBuf)> {
     let root = state.root().join("catalog-memory-catalogs");
     check_private_dir(&root)?;
     let dir = root.join(name);
@@ -70,14 +70,14 @@ fn catalog_inputs(state: &State, name: &str) -> io::Result<(ConnectionSpec, Path
     Ok((spec, cas))
 }
 
-async fn connect_read_only(spec: &ConnectionSpec) -> io::Result<Catalog> {
+pub(super) async fn connect_read_only(spec: &ConnectionSpec) -> io::Result<Catalog> {
     let catalog = Catalog::open(spec).await.map_err(|_| invalid("private catalog connection failed"))?;
     catalog.client().batch_execute("SET default_transaction_read_only = on").await
         .map_err(|_| invalid("cannot establish read-only catalog session"))?;
     Ok(catalog)
 }
 
-fn open_cas(path: &Path) -> io::Result<Arc<LocalCas>> {
+pub(super) fn open_cas(path: &Path) -> io::Result<Arc<LocalCas>> {
     LocalCas::open(path, CasOptions::default()).map(Arc::new).map_err(|_| invalid("private catalog object store open failed"))
 }
 

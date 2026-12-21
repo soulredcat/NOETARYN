@@ -243,10 +243,12 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::ScoreRetention { protocol } => memory::score_retention(&state, &protocol),
         Cmd::DeclareCatalogMemory { protocol } => memory::declare_catalog_memory(&state, &protocol),
         Cmd::ScoreCatalogMemory { protocol } => memory::score_catalog_memory(&state, &protocol),
+        Cmd::DeclareCatalogRecall { protocol } => memory::declare_catalog_recall(&state, &protocol),
+        Cmd::ScoreCatalogRecall { protocol } => memory::score_catalog_recall(&state, &protocol),
         Cmd::Log { protocol: Some(protocol), .. } => {
             let dir = state.protocol_dir(&protocol)?;
             if dir.join("binding.json").is_file() || dir.join("memory-protocol.json").is_file() || dir.join("retention-binding.json").is_file()
-                || dir.join("catalog-memory-binding.json").is_file() {
+                || dir.join("catalog-memory-binding.json").is_file() || dir.join("catalog-recall-binding.json").is_file() {
                 log::print_log(&dir.join("log.jsonl"))
             } else {
                 log::print_log(&Declared::open(&state, &protocol)?.log_path())

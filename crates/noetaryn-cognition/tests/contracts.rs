@@ -97,6 +97,30 @@ fn historical_replay_preserves_role_framing_and_rejects_unverified_bytes() {
 }
 
 #[test]
+fn multiple_histories_share_one_bos_and_preserve_capacity_and_cache() {
+    let data = record();
+    let bpe = fit(&ChunkCounts::default(), FIRST_MERGE).unwrap();
+    let expected = Digest::of(&data);
+    let (history, _) = WorkingContext::replay_record(&bpe, 128, expected, data.as_slice(), 4096).unwrap();
+    let tail = &history.pending()[1..];
+    let mut combined = WorkingContext::new(bpe.digest(), bpe.vocab_size(), 1 + 2 * tail.len()).unwrap();
+    combined.append_history(&history).unwrap();
+    combined.mark_cached();
+    combined.append_history(&history).unwrap();
+    assert_eq!(combined.cached(), 1 + tail.len());
+    assert_eq!(combined.pending(), tail);
+    assert!(combined.append_history(&history).is_err());
+    assert_eq!(combined.pending(), tail);
+    let wrong = WorkingContext::new(Digest::of(b"wrong tokenizer"), bpe.vocab_size(), 128).unwrap();
+    assert!(combined.append_history(&wrong).is_err());
+    let (mut cached_history, _) = WorkingContext::replay_record(&bpe, 128, expected, data.as_slice(), 4096).unwrap();
+    cached_history.mark_cached();
+    let mut fresh = WorkingContext::new(bpe.digest(), bpe.vocab_size(), 128).unwrap();
+    assert!(fresh.append_history(&cached_history).is_err());
+    assert_eq!(fresh.pending(), &[BOS]);
+}
+
+#[test]
 fn records_bind_every_byte_without_disclosing_payloads() {
     let data = record();
     let report = inspect_record(Cursor::new(&data), 4096).unwrap();

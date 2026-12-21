@@ -17,18 +17,18 @@ use crate::custody::invalid;
 use super::retention::{RetentionBinding, RetentionClass, RetentionExam};
 
 #[derive(Debug, Serialize)]
-struct ConditionMetrics {
-    classes: BTreeMap<RetentionClass, Proportion>,
-    prompt_tokens: u64,
-    generated_tokens: u64,
-    seconds: f64,
+pub(super) struct ConditionMetrics<C> {
+    pub classes: BTreeMap<C, Proportion>,
+    pub prompt_tokens: u64,
+    pub generated_tokens: u64,
+    pub seconds: f64,
 }
 
 #[derive(Debug, Serialize)]
 pub struct RetentionEvaluation {
-    history: ConditionMetrics,
-    matched_control: ConditionMetrics,
-    offline: ConditionMetrics,
+    history: ConditionMetrics<RetentionClass>,
+    matched_control: ConditionMetrics<RetentionClass>,
+    offline: ConditionMetrics<RetentionClass>,
     positive_trials: usize,
     positive_improved_over_control: usize,
     positive_regressed_from_control: usize,
@@ -37,17 +37,21 @@ pub struct RetentionEvaluation {
     pub accepted: bool,
 }
 
-fn score_condition(scorer: &mut impl WindowScorer, prompts: &[Vec<u32>], exam: &RetentionExam,
-                   bpe: &Bpe, max_answer_tokens: usize, threads: usize) -> io::Result<(ConditionMetrics, Vec<bool>)> {
+pub(super) fn score_condition<C: Copy + Ord>(scorer: &mut impl WindowScorer, prompts: &[Vec<u32>],
+                   judgments: &[(C, &[String])], bpe: &Bpe, max_answer_tokens: usize,
+                   threads: usize) -> io::Result<(ConditionMetrics<C>, Vec<bool>)> {
+    if prompts.len() != judgments.len() {
+        return Err(invalid("memory prompt count differs from the sealed judgments"));
+    }
     let started = Instant::now();
     let outputs = scorer.greedy_until(prompts, max_answer_tokens, END_OF_TURN, threads)?;
     let seconds = started.elapsed().as_secs_f64();
-    if outputs.len() != exam.tasks.len() || outputs.iter().any(|ids| ids.len() > max_answer_tokens) {
-        return Err(invalid("retention scorer returned an invalid answer batch"));
+    if outputs.len() != judgments.len() || outputs.iter().any(|ids| ids.len() > max_answer_tokens) {
+        return Err(invalid("memory scorer returned an invalid answer batch"));
     }
-    let mut counts = BTreeMap::<RetentionClass, (u64, u64)>::new();
+    let mut counts = BTreeMap::<C, (u64, u64)>::new();
     let mut correct = Vec::with_capacity(outputs.len());
-    for (task, ids) in exam.tasks.iter().zip(&outputs) {
+    for ((class, answers), ids) in judgments.iter().zip(&outputs) {
         let answer = if ids.iter().all(|&id| id < bpe.vocab_size() && !(BOS..FIRST_MERGE).contains(&id)) {
             bpe.decode(ids).ok().and_then(|bytes| String::from_utf8(bytes).ok())
         } else {
@@ -55,10 +59,10 @@ fn score_condition(scorer: &mut impl WindowScorer, prompts: &[Vec<u32>], exam: &
         };
         let ok = answer.is_some_and(|text| {
             let text = normalized(&text);
-            task.answers.iter().any(|expected| normalized(expected) == text)
+            answers.iter().any(|expected| normalized(expected) == text)
         });
         correct.push(ok);
-        let count = counts.entry(task.class).or_default();
+        let count = counts.entry(*class).or_default();
         count.0 += u64::from(ok);
         count.1 += 1;
     }
@@ -83,9 +87,10 @@ pub fn evaluate_retention(scorer: &mut impl WindowScorer, binding: &RetentionBin
         control_prompts.push(trial.control);
         offline_prompts.push(trial.offline);
     }
-    let (history, history_correct) = score_condition(scorer, &history_prompts, exam, &bpe, p.max_answer_tokens, threads)?;
-    let (matched_control, control_correct) = score_condition(scorer, &control_prompts, exam, &bpe, p.max_answer_tokens, threads)?;
-    let (offline, _) = score_condition(scorer, &offline_prompts, exam, &bpe, p.max_answer_tokens, threads)?;
+    let judgments: Vec<_> = exam.tasks.iter().map(|task| (task.class, task.answers.as_slice())).collect();
+    let (history, history_correct) = score_condition(scorer, &history_prompts, &judgments, &bpe, p.max_answer_tokens, threads)?;
+    let (matched_control, control_correct) = score_condition(scorer, &control_prompts, &judgments, &bpe, p.max_answer_tokens, threads)?;
+    let (offline, _) = score_condition(scorer, &offline_prompts, &judgments, &bpe, p.max_answer_tokens, threads)?;
 
     let mut positive_trials = 0;
     let mut improved = 0;

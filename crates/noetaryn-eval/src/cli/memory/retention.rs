@@ -10,14 +10,11 @@ use noetaryn_eval::memory::{evaluate_retention, RetentionBinding, RetentionExam}
 use noetaryn_eval::protocol::Scoring;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::evaluation::scoring::ModelScorer;
-use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::json;
 
 use crate::cli::{common::*, log};
-use super::{private_input, stage_binding, MAX_EXAM_BYTES};
-
-const MAX_RETENTION_BINDING_BYTES: u64 = 8 << 20;
+use super::{private_input, stage_binding, MAX_EXAM_BYTES, MAX_FROZEN_BINDING_BYTES};
 
 struct DeclaredRetention {
     dir: PathBuf,
@@ -28,7 +25,7 @@ struct DeclaredRetention {
 impl DeclaredRetention {
     fn open(state: &State, name: &str) -> io::Result<Self> {
         let dir = state.protocol_dir(name)?;
-        let bytes = private_input(&dir, "retention-binding.json", MAX_RETENTION_BINDING_BYTES)?;
+        let bytes = private_input(&dir, "retention-binding.json", MAX_FROZEN_BINDING_BYTES)?;
         let binding: RetentionBinding = serde_json::from_slice(&bytes)
             .map_err(|_| invalid("invalid stored retention binding"))?;
         binding.validate()?;
@@ -41,7 +38,7 @@ impl DeclaredRetention {
 
 pub(in crate::cli) fn declare_retention(state: &State, name: &str) -> io::Result<()> {
     let _lock = state.lock()?;
-    stage_binding(state, name, "retention-protocols", "retention-binding.json", MAX_RETENTION_BINDING_BYTES, |bytes| {
+    stage_binding(state, name, "retention-protocols", "retention-binding.json", MAX_FROZEN_BINDING_BYTES, |bytes| {
         let binding: RetentionBinding = serde_json::from_slice(bytes)
             .map_err(|_| invalid("invalid examiner retention binding"))?;
         binding.validate()?;
@@ -85,16 +82,9 @@ pub(in crate::cli) fn score_retention(state: &State, name: &str) -> io::Result<(
     let exam: RetentionExam = serde_json::from_slice(&bytes).map_err(|_| invalid("invalid private retention exam"))?;
     exam.validate(&d.binding).map_err(|_| invalid("private retention exam failed validation"))?;
     let checkpoint = read_stdin(p.checkpoint_bytes)?;
-    if checkpoint.len() as u64 != p.checkpoint_bytes || Digest::of(&checkpoint) != p.checkpoint_sha256 {
-        return Err(invalid("checkpoint differs from the registered frozen candidate"));
-    }
-    let loaded = load_frozen_checkpoint(&checkpoint)?;
+    let loaded = p.frozen().load_checkpoint(&checkpoint, &bpe)?;
     drop(checkpoint);
     let cfg = &loaded.config;
-    if cfg.tokenizer != Some(p.tokenizer) || cfg.model.vocab != bpe.vocab_size() as usize
-        || cfg.model.ctx < p.context_tokens || !cfg.model.steps.is_shared() {
-        return Err(invalid("candidate tokenizer, role interface or context does not match retention protocol"));
-    }
     let subject = json!({"name": name, "sha256": d.digest});
     if let Some((_, sealed)) = entries.iter().find(|(_, s)| s["kind"] == "seal-retention") {
         if sealed["exam"]["sha256"] != digest.to_hex() {

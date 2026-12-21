@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Fixed-weight working-memory retention protocols and private paired trials.
 
-use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io;
 
 use noetaryn_cognition::conversation::{visit_record, RecordTurn};
-use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 use noetaryn_cognition::working::WorkingContext;
 use noetaryn_store::Digest;
 use noetaryn_tokenizer::bpe::Bpe;
@@ -17,6 +15,7 @@ use crate::custody::{check_name, invalid};
 use crate::protocol::Scoring;
 
 use super::exam::MAX_RECORD_BYTES;
+use super::frozen::{append_query, FrozenContextSpec};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +38,14 @@ pub struct RetentionProtocol {
     pub minimum_positive_gain: f64,
 }
 
+impl RetentionProtocol {
+    pub fn frozen(&self) -> FrozenContextSpec {
+        FrozenContextSpec { checkpoint_sha256: self.checkpoint_sha256, checkpoint_bytes: self.checkpoint_bytes,
+            tokenizer: self.tokenizer, scoring: self.scoring, context_tokens: self.context_tokens,
+            max_answer_tokens: self.max_answer_tokens, max_total_positions: self.max_total_positions }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetentionBinding {
@@ -54,20 +61,11 @@ impl RetentionBinding {
         let rates = [p.minimum_immediate_accuracy, p.minimum_interference_accuracy,
             p.minimum_absent_accuracy, p.minimum_positive_gain];
         if p.format != "noetaryn.retention-protocol" || p.format_version != 1
-            || !(1..=1 << 40).contains(&p.checkpoint_bytes)
-            || !(5..=65_536).contains(&p.context_tokens)
-            || !(1..=256).contains(&p.max_answer_tokens) || p.max_answer_tokens >= p.context_tokens
-            || !(1..=1 << 30).contains(&p.max_total_positions)
             || !(1..=333).contains(&p.minimum_queries_per_class)
             || !rates.iter().all(|rate| (0.0..=1.0).contains(rate)) {
             return Err(invalid("invalid retention protocol format, budget or rule"));
         }
-        let bpe = Bpe::load(self.tokenizer_spec_json.as_bytes(), &self.merges)
-            .map_err(|_| invalid("invalid retention tokenizer"))?;
-        if bpe.digest() != p.tokenizer {
-            return Err(invalid("retention tokenizer identity mismatch"));
-        }
-        Ok(bpe)
+        p.frozen().load_tokenizer(&self.tokenizer_spec_json, &self.merges)
     }
 }
 
@@ -129,23 +127,13 @@ fn evidence_pairs(record: &str, answers: &[String]) -> io::Result<BTreeSet<usize
     Ok(pairs)
 }
 
-fn append_query(mut context: WorkingContext, bpe: &Bpe, p: &RetentionProtocol, query: &str) -> io::Result<Vec<u32>> {
-    let mut ids = Vec::new();
-    bpe.encoder().text(query, &mut ids);
-    context.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
-        Representation::BpeTokens { tokenizer: p.tokenizer, ids: Cow::Owned(ids) })?)?;
-    if context.reply_room() < p.max_answer_tokens {
-        return Err(invalid("private retention prompt exceeds its reserved context budget"));
-    }
-    Ok(context.pending().to_vec())
-}
-
 impl RetentionExam {
     pub(super) fn prepared(&self, p: &RetentionProtocol, bpe: &Bpe) -> io::Result<Vec<Trial>> {
         if self.format != "noetaryn.retention-exam" || self.format_version != 1
             || !(1..=1_000).contains(&self.tasks.len()) || bpe.digest() != p.tokenizer {
             return Err(invalid("invalid private retention exam"));
         }
+        let frozen = p.frozen();
         let mut queries = BTreeSet::new();
         let mut trials = Vec::with_capacity(self.tasks.len());
         let mut positions = 0u64;
@@ -179,13 +167,13 @@ impl RetentionExam {
                     return Err(invalid("positive answer must occur only in the designated evidence pair"));
                 }
             }
-            let history = append_query(history, bpe, p, &task.query)?;
-            let control = append_query(control, bpe, p, &task.query)?;
+            let history = append_query(history, bpe, &frozen, &task.query)?;
+            let control = append_query(control, bpe, &frozen, &task.query)?;
             if history.len() != control.len() {
                 return Err(invalid("paired histories require equal encoded prompt lengths"));
             }
             let offline = append_query(WorkingContext::new(p.tokenizer, bpe.vocab_size(), p.context_tokens)?,
-                bpe, p, &task.query)?;
+                bpe, &frozen, &task.query)?;
             positions += (history.len() + control.len() + offline.len() + 3 * p.max_answer_tokens) as u64;
             if positions > p.max_total_positions {
                 return Err(invalid("private retention exam exceeds the registered position budget"));

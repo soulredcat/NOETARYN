@@ -4,10 +4,15 @@
 
 mod catalog;
 mod exam;
+mod frozen;
 mod scoring;
 mod retention;
 mod retention_score;
+mod recall;
+mod recall_context;
+mod recall_score;
 
+pub use frozen::FrozenContextSpec;
 pub use exam::{MemoryExam, MemoryProtocol, QueryClass, RetrievalQuery};
 pub use scoring::{evaluate_memory, MemoryEvaluation};
 
@@ -15,3 +20,6 @@ pub use retention::{RetentionBinding, RetentionClass, RetentionExam, RetentionPr
 pub use retention_score::{evaluate_retention, RetentionEvaluation};
 
 pub use catalog::{evaluate_catalog_memory, CatalogMemoryBinding, CatalogMemoryEvaluation, CatalogMemoryExam, CatalogMemoryRecord};
+
+pub use recall::{CatalogRecallBinding, CatalogRecallExam};
+pub use recall_score::{evaluate_catalog_recall, CatalogRecallEvaluation};

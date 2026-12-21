@@ -70,6 +70,21 @@ impl WorkingContext {
         Ok((context, report))
     }
 
+    /// Append a closed, freshly replayed history without its leading BOS.
+    /// A failed append leaves the receiving context and cache unchanged.
+    pub fn append_history(&mut self, history: &Self) -> io::Result<()> {
+        if self.open_turn || history.open_turn || history.cached != 0
+            || history.tokenizer != self.tokenizer || history.vocabulary != self.vocabulary {
+            return Err(invalid("history requires closed contexts with the same tokenizer and an unacknowledged history"));
+        }
+        let tail = &history.tokens[1..];
+        if tail.len() > self.capacity - self.tokens.len() {
+            return Err(invalid("history exceeds the receiving working context capacity"));
+        }
+        self.tokens.extend_from_slice(tail);
+        Ok(())
+    }
+
     /// Begin a user turn and reserve the assistant's end-of-turn marker.
     /// Rejection leaves the previous context and cache position intact.
     pub fn begin_turn(&mut self, message: CognitiveMessage<'_>) -> io::Result<()> {

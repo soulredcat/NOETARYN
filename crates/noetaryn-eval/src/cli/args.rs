@@ -115,6 +115,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare a frozen catalog-conditioned answer evaluation.
+    DeclareCatalogRecall {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score the registered frozen checkpoint (stdin) through catalog memory.
+    ScoreCatalogRecall {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

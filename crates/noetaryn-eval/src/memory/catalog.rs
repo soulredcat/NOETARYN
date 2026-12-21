@@ -95,7 +95,7 @@ impl CatalogMemoryExam {
 
     /// Check the full active set, so a missing, extra or withdrawn episode
     /// invalidates the comparison rather than silently changing its data.
-    async fn check_catalog(&self, catalog: &Catalog) -> io::Result<()> {
+    pub(super) async fn check_catalog(&self, catalog: &Catalog) -> io::Result<()> {
         let available = catalog.active_episodes(self.records.len() as u32 + 1).await
             .map_err(|_| invalid("private catalog episode inventory failed"))?;
         if !available.iter().map(CatalogMemoryRecord::from).eq(self.records.iter().cloned()) {
@@ -112,43 +112,73 @@ pub struct CatalogMemoryEvaluation {
     pub metrics: MemoryEvaluation,
 }
 
-pub async fn evaluate_catalog_memory(catalog: &Catalog, cas: Arc<dyn ObjectStore>,
-                                     binding: &CatalogMemoryBinding, exam: &CatalogMemoryExam) -> io::Result<CatalogMemoryEvaluation> {
-    let started = Instant::now();
-    exam.validate(binding)?;
-    exam.check_catalog(catalog).await?;
-    let p = &binding.protocol;
-    let prefix = exam.prefix(binding);
-    let bytes = prefix.iter().map(|entry| entry.bytes).sum::<u64>();
-    let expected: Vec<_> = prefix.iter().map(|entry| EpisodeScanEntry {
-        manifest: entry.manifest, record: entry.record, bytes: entry.bytes, scanned: true,
-    }).collect();
-    let eligible: BTreeSet<_> = prefix.iter().map(|entry| entry.manifest).collect();
-    let limits = EpisodeSearchLimits { scan_limit: p.scan_limit as u32, top: p.top as u32,
-        max_line_bytes: MAX_RECORD_BYTES, max_scan_bytes: Some(binding.max_scan_bytes) };
-    let mut comparison = MemoryComparison::new(exam.records.len(), prefix.len(), started.elapsed().as_secs_f64());
-    for query in &exam.queries {
+/// One validated ordered prefix and its exact execution contract. Both the
+/// ranking and language evaluations use this same native retrieval path.
+#[derive(Debug)]
+pub(super) struct CatalogScan<'a> {
+    pub prefix: &'a [CatalogMemoryRecord],
+    expected: Vec<EpisodeScanEntry>,
+    eligible: BTreeSet<Digest>,
+    limits: EpisodeSearchLimits,
+    bytes: u64,
+}
+
+impl<'a> CatalogScan<'a> {
+    pub async fn prepare(catalog: &Catalog, binding: &CatalogMemoryBinding, exam: &'a CatalogMemoryExam) -> io::Result<Self> {
+        exam.validate(binding)?;
+        exam.check_catalog(catalog).await?;
+        let prefix = exam.prefix(binding);
+        let bytes = prefix.iter().map(|entry| entry.bytes).sum::<u64>();
+        let expected = prefix.iter().map(|entry| EpisodeScanEntry {
+            manifest: entry.manifest, record: entry.record, bytes: entry.bytes, scanned: true,
+        }).collect();
+        let eligible = prefix.iter().map(|entry| entry.manifest).collect();
+        let p = &binding.protocol;
+        let limits = EpisodeSearchLimits { scan_limit: p.scan_limit as u32, top: p.top as u32,
+            max_line_bytes: MAX_RECORD_BYTES, max_scan_bytes: Some(binding.max_scan_bytes) };
+        Ok(Self { prefix, expected, eligible, limits, bytes })
+    }
+
+    pub async fn rank(&self, catalog: &Catalog, cas: Arc<dyn ObjectStore>, query: &RetrievalQuery) -> io::Result<RankedResults> {
         let started = Instant::now();
-        let result = catalog.search_episodes_bounded(Arc::clone(&cas), &query.query, limits).await
+        let result = catalog.search_episodes_bounded(cas, &query.query, self.limits).await
             .map_err(|_| invalid("private catalog retrieval failed"))?;
         let seconds = started.elapsed().as_secs_f64();
-        if result.attempts != expected || result.scanned != prefix.len() || result.reserved_bytes != bytes
-            || result.scanned_bytes != bytes || result.access_ended != 0 || result.hits.len() > p.top {
+        if result.attempts != self.expected || result.scanned != self.prefix.len() || result.reserved_bytes != self.bytes
+            || result.scanned_bytes != self.bytes || result.access_ended != 0 || result.hits.len() > self.limits.top as usize {
             return Err(invalid("actual catalog scan differs from the sealed prefix or access ended"));
         }
         let identities: Vec<_> = result.hits.into_iter().map(|hit| hit.episode).collect();
         let distinct: BTreeSet<_> = identities.iter().copied().collect();
-        if distinct.len() != identities.len() || !distinct.is_subset(&eligible) {
+        if distinct.len() != identities.len() || !distinct.is_subset(&self.eligible) {
             return Err(invalid("catalog returned identities outside its sealed scan prefix"));
         }
-        let lexical = RankedResults { identities, records_scanned: result.scanned as u64, bytes_scanned: bytes, seconds };
-        let order = observation_order(prefix.iter().map(|entry| entry.manifest), p.top);
-        comparison.add(query, lexical, order);
+        Ok(RankedResults { identities, records_scanned: result.scanned as u64, bytes_scanned: self.bytes, seconds })
+    }
+
+    pub fn order(&self) -> RankedResults {
+        observation_order(self.prefix.iter().map(|entry| entry.manifest), self.limits.top as usize)
+    }
+
+    pub fn finish(&self, comparison: MemoryComparison, exam: &CatalogMemoryExam,
+                  binding: &CatalogMemoryBinding) -> io::Result<CatalogMemoryEvaluation> {
+        Ok(CatalogMemoryEvaluation {
+            catalog_records_sha256: Digest::of(&serde_json::to_vec(&exam.records).map_err(io::Error::other)?),
+            scan_records_sha256: Digest::of(&serde_json::to_vec(self.prefix).map_err(io::Error::other)?),
+            metrics: comparison.finish(&binding.protocol),
+        })
+    }
+}
+
+pub async fn evaluate_catalog_memory(catalog: &Catalog, cas: Arc<dyn ObjectStore>,
+                                     binding: &CatalogMemoryBinding, exam: &CatalogMemoryExam) -> io::Result<CatalogMemoryEvaluation> {
+    let started = Instant::now();
+    let scan = CatalogScan::prepare(catalog, binding, exam).await?;
+    let mut comparison = MemoryComparison::new(exam.records.len(), scan.prefix.len(), started.elapsed().as_secs_f64());
+    for query in &exam.queries {
+        let lexical = scan.rank(catalog, Arc::clone(&cas), query).await?;
+        comparison.add(query, lexical, scan.order());
     }
     exam.check_catalog(catalog).await?;
-    Ok(CatalogMemoryEvaluation {
-        catalog_records_sha256: Digest::of(&serde_json::to_vec(&exam.records).map_err(io::Error::other)?),
-        scan_records_sha256: Digest::of(&serde_json::to_vec(prefix).map_err(io::Error::other)?),
-        metrics: comparison.finish(p),
-    })
+    scan.finish(comparison, exam, binding)
 }
