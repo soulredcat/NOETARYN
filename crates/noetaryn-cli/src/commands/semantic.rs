@@ -29,6 +29,11 @@ pub(crate) async fn semantic_cmd(cmd: SemanticCmd) -> Res<u8> {
             let mut catalog = Catalog::open(&pg.spec()?).await?;
             print(&json!(catalog.related_semantic(message, scan_limit).await?))?;
         }
+        SemanticCmd::Associate { pg, concept, depth_limit, scan_limit } => {
+            let message = CognitiveMessage::new(SEMANTIC_COMPONENT, Representation::Concept { identity: concept_identity(&concept)? })?;
+            let mut catalog = Catalog::open(&pg.spec()?).await?;
+            print(&json!(catalog.associate_semantic(message, depth_limit, scan_limit).await?))?;
+        }
         SemanticCmd::Export { pg, cas, manifest } => {
             let mut catalog = Catalog::open(&pg.spec()?).await?;
             let store: Arc<dyn ObjectStore> = open_cas(&cas, false)?;

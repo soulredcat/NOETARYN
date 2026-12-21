@@ -7,4 +7,4 @@ mod sources;
 mod types;
 
 pub(super) use registration::SemanticRegistration;
-pub use types::{ReviewStatus, SemanticApproval, SemanticInfo, SemanticReceipt, SemanticRelated};
+pub use types::{ReviewStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated};

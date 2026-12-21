@@ -241,3 +241,46 @@ async fn semantic_fanout_is_bounded_and_concurrent_revisions_cannot_fork() {
     assert!(current.claims.iter().all(|e| e.manifest != prior));
     assert!(!current.scan_limit_reached);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn associative_traversal_preserves_paths_and_never_crosses_withdrawn_sources() {
+    let env = env_or_skip!();
+    let mut c = env.catalog().await;
+    let (source, _) = dataset(&env, &mut c, b"generated association source").await;
+    let (withdrawn_source, withdrawn_rights) = dataset(&env, &mut c, b"generated source to withdraw").await;
+    let review = approval(ReviewStatus::Supported, 120);
+    let mut edges = BTreeMap::new();
+    for (from, to, backing) in [("alpha", "beta", source), ("beta", "gamma", source),
+        ("gamma", "delta", source), ("delta", "beta", source), ("beta", "beta", source),
+        ("delta", "epsilon", withdrawn_source), ("epsilon", "zeta", source)] {
+        let record = SemanticRecord { subject: from.into(), ..statement(backing, to) };
+        let receipt = c.register_semantic(env.store(), write_record(&env, "association", &record), review.clone(), JOBS).await.unwrap();
+        edges.insert((from, to), receipt.claim.manifest);
+    }
+    c.decide_rights(withdrawn_rights, RightsStatus::Withdrawn, "fixture withdrawal", "fixture owner").await.unwrap();
+
+    let one = c.associate_semantic(query("alpha"), 1, 20).await.unwrap();
+    assert!(one.depth_budget_exhausted && !one.scan_budget_exhausted);
+    assert_eq!((one.nodes.len(),one.scanned,one.associations.len()), (2,1,1));
+    let beta = concept_identity("beta").unwrap();
+    assert_eq!(one.nodes[1].concept, beta);
+    assert_eq!(one.nodes[1].via_claim, Some(edges[&("alpha", "beta")]));
+    assert_eq!(one.associations[0].claim.manifest, c.related_semantic(query("alpha"), 20).await.unwrap().claims[0].manifest);
+
+    let all = c.associate_semantic(query("alpha"), 8, 20).await.unwrap();
+    assert!(!all.depth_budget_exhausted && !all.scan_budget_exhausted);
+    assert_eq!((all.nodes.len(),all.scanned,all.inactive_sources,all.associations.len()), (4,6,1,5));
+    let delta = all.nodes.iter().find(|n| n.concept == concept_identity("delta").unwrap()).unwrap();
+    assert_eq!((delta.depth,delta.from_concept,delta.via_claim), (2,Some(beta),Some(edges[&("delta", "beta")])));
+    assert!(all.nodes.iter().all(|n| n.concept != concept_identity("epsilon").unwrap() && n.concept != concept_identity("zeta").unwrap()));
+    assert_eq!(all.associations.iter().map(|a| a.claim.manifest).collect::<std::collections::BTreeSet<_>>().len(), 5);
+    assert_eq!(c.associate_semantic(query("alpha"), 8, 20).await.unwrap(), all);
+
+    let limited = c.associate_semantic(query("alpha"), 8, 2).await.unwrap();
+    assert!(limited.scan_budget_exhausted && !limited.depth_budget_exhausted);
+    assert_eq!((limited.scanned, limited.associations.len()), (2, 2));
+    assert!(limited.nodes.len() <= 3);
+    assert!(c.associate_semantic(query("alpha"), 0, 20).await.is_err());
+    assert!(c.associate_semantic(query("alpha"), 9, 20).await.is_err());
+    assert!(c.associate_semantic(query("alpha"), 1, 0).await.is_err());
+}

@@ -88,6 +88,38 @@ pub struct SemanticRelated {
     pub claims: Vec<SemanticInfo>,
 }
 
+/// A concept reached through an explicit recorded relationship. The root
+/// has no predecessor; every other entry identifies its discovery edge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticPathNode {
+    pub concept: Digest,
+    pub depth: u32,
+    pub from_concept: Option<Digest>,
+    pub via_claim: Option<Digest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticAssociation {
+    pub depth: u32,
+    pub from_concept: Digest,
+    pub claim: SemanticInfo,
+}
+
+/// Deterministic traversal of existing reviewed statements under fixed
+/// depth and scan ceilings. The results contain discovery paths and claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticAssociations {
+    pub concept: Digest,
+    pub depth_limit: u32,
+    pub scan_limit: u32,
+    pub depth_budget_exhausted: bool,
+    pub scan_budget_exhausted: bool,
+    pub scanned: usize,
+    pub inactive_sources: usize,
+    pub nodes: Vec<SemanticPathNode>,
+    pub associations: Vec<SemanticAssociation>,
+}
+
 pub(super) fn semantic_error(message: impl Into<String>) -> CatalogError {
     CatalogError::Semantic(message.into())
 }

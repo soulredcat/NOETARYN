@@ -45,6 +45,17 @@ pub(super) enum SemanticCmd {
         #[arg(long, default_value_t = 100)]
         scan_limit: u32,
     },
+    /// Traverse reviewed relationships with fixed depth and scan ceilings.
+    Associate {
+        #[command(flatten)]
+        pg: PgArg,
+        #[arg(long)]
+        concept: String,
+        #[arg(long, default_value_t = 3)]
+        depth_limit: u32,
+        #[arg(long, default_value_t = 100)]
+        scan_limit: u32,
+    },
     /// Export a readable canonical record, including a retained historical version.
     Export {
         #[command(flatten)]

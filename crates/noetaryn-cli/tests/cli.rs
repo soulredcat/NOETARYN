@@ -90,6 +90,10 @@ fn operator_workflow_publishes_and_detects_corruption() {
     let semantic = reviewed["claim"]["manifest"].as_str().unwrap();
     assert_eq!(reviewed["claim"]["active"], true);
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "related", "--concept", "fixture concept"]))["claims"][0]["manifest"], semantic);
+    let associated = json_ok(cli(cwd, &pg, &["semantic", "associate", "--concept", "fixture concept", "--depth-limit", "2"]));
+    assert_eq!(associated["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(associated["nodes"][1]["via_claim"], semantic);
+    assert_eq!(associated["associations"][0]["claim"]["manifest"], semantic);
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "export", "--cas", root_s, semantic])), claim);
 
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "revoke", episode, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
@@ -99,6 +103,7 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "info", semantic]))["sources_active"], false);
     assert!(!cli(cwd, &pg, &["semantic", "export", "--cas", root_s, semantic]).status.success());
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "related", "--concept", "fixture concept"]))["claims"], serde_json::json!([]));
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "associate", "--concept", "fixture concept"]))["associations"], serde_json::json!([]));
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "revoke", semantic, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
 
     // Damage one object: fsck finds it (exit 3) and quarantines it; the
