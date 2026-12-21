@@ -95,6 +95,14 @@ fn checkpoint(out: &Path) -> PathBuf {
     out.join("checkpoint.safetensors")
 }
 
+fn validate(pg: &str, cas: &Path, checkpoint: &Path, assistant_only: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_noetaryn-learn"));
+    command.env("NOETARYN_PG", pg).arg("validate-corpus").arg("--cas").arg(cas)
+        .arg("--checkpoint").arg(checkpoint);
+    if assistant_only { command.arg("--assistant-only"); }
+    command.output().unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     let dir = tempfile::tempdir().unwrap();
@@ -114,6 +122,11 @@ async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     drop(engine);
     let base = dir.path().join("base.safetensors");
     let base_digest = save_checkpoint(&base, &cfg, &layout, &state).unwrap();
+    let baseline = validate(&pg, &root, &base, true);
+    assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+    let baseline: serde_json::Value = serde_json::from_slice(&baseline.stdout).unwrap();
+    assert_eq!(baseline["checkpoint_sha256"], base_digest);
+    assert!(baseline["metrics"]["bits_per_byte"].as_f64().unwrap().is_finite());
     let full = dir.path().join("full");
     let resumed = dir.path().join("resumed");
     let base_path = base.to_str().unwrap();
@@ -138,8 +151,16 @@ async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     assert_eq!(mid.config.dialogue_packing, Some(DialoguePacking::BestFitV1));
     success(train(&pg, &root, tokens, &packed_resume, &["--resume"]));
     assert_eq!(fs::read(checkpoint(&packed)).unwrap(), fs::read(checkpoint(&packed_resume)).unwrap(), "packed dialogue resume differs");
+    let scored = validate(&pg, &root, &checkpoint(&packed), true);
+    assert!(scored.status.success(), "{}", String::from_utf8_lossy(&scored.stderr));
+    let scored: serde_json::Value = serde_json::from_slice(&scored.stdout).unwrap();
+    assert_eq!(scored["metrics"]["documents"], baseline["metrics"]["documents"]);
+    assert_eq!(scored["metrics"]["bytes"], baseline["metrics"]["bytes"]);
+    assert!(scored["metrics"]["bits_per_byte"].as_f64().unwrap().is_finite());
+    success(validate(&pg, &root, &checkpoint(&packed), false));
     assert_eq!(Digest::of(&fs::read(&base).unwrap()).to_hex(), base_digest);
     db.decide_rights(provenance, RightsStatus::Withdrawn, "fixture withdrawal", "fixture").await.unwrap();
+    assert!(!validate(&pg, &root, &base, true).status.success());
     let denied = train(&pg, &root, tokens, &resumed, &["--resume"]);
     assert!(!denied.status.success());
     assert!(String::from_utf8_lossy(&denied.stderr).contains("not currently admitted"));

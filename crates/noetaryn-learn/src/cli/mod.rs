@@ -11,6 +11,7 @@ mod probe;
 #[cfg(test)]
 mod tests;
 mod train;
+mod validate_corpus;
 mod verdict;
 
 use args::*;

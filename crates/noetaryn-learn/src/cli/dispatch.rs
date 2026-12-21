@@ -55,6 +55,10 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let report = inspect_dialogue::run(tokens, &cas, ctx, valid_per_million, threads_or_default(threads))?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
+        Cmd::ValidateCorpus { checkpoint, cas, assistant_only, threads, device } => {
+            let report = validate_corpus::run(&checkpoint, &cas, assistant_only, threads_or_default(threads), device)?;
+            println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
+        }
         Cmd::ProbeChains { checkpoint, answer, items, seed, device, out } => {
             super::probe::run(&checkpoint, answer, items.get(), seed, device, &out)?;
         }

@@ -135,7 +135,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `tools/experiments/r2/` | R2 protocol (data, training on the maximal engine), evaluation contract and independent evaluation |
 | `tools/experiments/r3/` | R3 protocol (data with several queries per training chain item), evaluation contract and independent evaluation |
 | `tools/experiments/r4/` | R4 protocol (R2 data, isolated trace steps, chain probes), evaluation contract and independent evaluation |
-| `tools/experiments/b1/` | B1 registered base training, resource monitoring and checkpoint recovery |
+| `tools/experiments/b1/` | B1 registered base and dialogue training, resource monitoring, checkpoint recovery and reporting |
 | `tools/machine/` | Machine inventory (its output stays private) |
 
 ## 2. File length limits

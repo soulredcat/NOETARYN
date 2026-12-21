@@ -51,6 +51,20 @@ pub(super) enum Cmd {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Score the checkpoint's pinned internal corpus validation split without updating weights.
+    ValidateCorpus {
+        #[arg(long)]
+        checkpoint: PathBuf,
+        #[arg(long)]
+        cas: PathBuf,
+        /// Score only assistant answer targets and bytes on the dialogue split.
+        #[arg(long)]
+        assistant_only: bool,
+        #[arg(long)]
+        threads: Option<usize>,
+        #[arg(long, default_value_t = 0)]
+        device: usize,
+    },
     /// Evaluate a checkpoint, or a random-init model, on the exam.
     Evaluate {
         #[arg(long)]

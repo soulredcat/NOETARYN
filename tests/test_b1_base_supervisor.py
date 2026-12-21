@@ -12,12 +12,52 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/experiments/b1"))
 from job import Job, JobError
+from dialogue_job import DialogueJob
 from monitor import get_events, limit_violation
 from recovery import State, recover_checkpoint, verify_receipt
 from report_base import telemetry
+from run_dialogue import supervised_positions
 
 
 class BaseSupervisorTests(unittest.TestCase):
+    def test_dialogue_exact_supervision_with_replay(self):
+        job = SimpleNamespace(training={"batch": 2}, model={"ctx": 32})
+        first = {"event": "step", "step": 1, "supervised_tokens": 23}
+        second = {"event": "step", "step": 2, "supervised_tokens": 31}
+        self.assertEqual(supervised_positions(job, [first, second, first, second], 2), 54)
+        self.assertEqual(supervised_positions(job, [first, second], 1), 23)
+        self.assertEqual(supervised_positions(job, [first, second], 0), 0)
+        for events in ([first], [first, second, {**second, "supervised_tokens": 30}],
+                       [first, {**second, "supervised_tokens": 65}]):
+            with self.assertRaises(JobError):
+                supervised_positions(job, events, 2)
+
+    def test_dialogue_checkpoint_binds_frozen_parent_and_packing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = DialogueJob.__new__(DialogueJob)
+            job.checkpoint = Path(folder) / "checkpoint.safetensors"
+            job.model, job.steps = {"ctx": 32}, 8
+            job.training = {"batch": 4, "micro_batch": 2, "validation_sequences": 1, "warmup": 1,
+                            "log_every": 1, "eval_every": 2, "checkpoint_every": 2, "valid_per_million": 1000,
+                            "lr": 0.00003, "min_lr": 0.000003, "weight_decay": 0.1, "grad_clip": 1.0}
+            job.plan = {"seed": 14, "tokenizer": "tokenizer", "token_manifest": "tokens", "base_checkpoint_sha256": "base"}
+            config = {"model": job.model, "seed": 14, "steps": 8, "batch_sequences": 4, "micro_batch": 2,
+                      "validation_sequences": 1, "warmup_steps": 1, "log_every": 1, "eval_every": 2,
+                      "checkpoint_every": 2, "tokenizer": "tokenizer", "corpus": {"token_manifest": "tokens", "valid_per_million": 1000},
+                      "dialogue_base": "base", "dialogue_packing": "best_fit_v1", "lr": 0.00003, "min_lr": 0.000003,
+                      "weight_decay": 0.1, "grad_clip": 1.0, "beta1": 0.9, "beta2": 0.95, "eps": 1e-8}
+            def checkpoint(config, version):
+                header = json.dumps({"__metadata__": {"format": "noetaryn.g1-checkpoint", "format_version": version,
+                                    "step": "2", "train_config": json.dumps(config)}}).encode()
+                job.checkpoint.write_bytes(len(header).to_bytes(8, "little") + header + b"fixture")
+            checkpoint(config, "4")
+            self.assertEqual(job.checkpoint_info()["step"], 2)
+            for changed, version in (({**config, "dialogue_base": "wrong"}, "4"), (config, "3"),
+                                     ({**config, "dialogue_packing": None}, "4")):
+                checkpoint(changed, version)
+                with self.assertRaises(JobError):
+                    job.checkpoint_info()
+
     def test_resource_limits(self):
         limits = {"max_temperature_c": 93, "min_host_available_bytes": 10, "min_disk_available_bytes": 20}
         sample = {"temperature_c": 70, "thermal_slowdown": "Not Active", "power_brake": "Not Active",
