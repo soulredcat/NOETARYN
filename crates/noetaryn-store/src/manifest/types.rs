@@ -23,10 +23,11 @@ pub enum ManifestKind {
     Evaluation,
     Episode,
     Semantic,
+    Procedure,
 }
 
 impl ManifestKind {
-    pub const ALL: [ManifestKind; 8] = [
+    pub const ALL: [ManifestKind; 9] = [
         Self::Dataset,
         Self::Tokenizer,
         Self::Tokens,
@@ -35,6 +36,7 @@ impl ManifestKind {
         Self::Evaluation,
         Self::Episode,
         Self::Semantic,
+        Self::Procedure,
     ];
 
     /// Matches the `kind` CHECK constraint of the PostgreSQL catalog.
@@ -48,6 +50,7 @@ impl ManifestKind {
             Self::Evaluation => "evaluation",
             Self::Episode => "episode",
             Self::Semantic => "semantic",
+            Self::Procedure => "procedure",
         }
     }
 }

@@ -10,6 +10,7 @@ mod episodes;
 mod integrity;
 mod migrations;
 mod publication;
+mod procedure;
 mod semantic;
 mod trees_backup;
 

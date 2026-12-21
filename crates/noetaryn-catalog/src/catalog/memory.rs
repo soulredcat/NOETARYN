@@ -7,10 +7,12 @@ use tokio_postgres::Transaction;
 use crate::error::CatalogError;
 use super::episodes::EpisodeRegistration;
 use super::semantic::SemanticRegistration;
+use super::procedure::ProcedureRegistration;
 
 pub(super) enum MemoryRegistration<'a> {
     Episode(&'a EpisodeRegistration),
     Semantic(&'a SemanticRegistration),
+    Procedure(&'a ProcedureRegistration),
 }
 
 impl MemoryRegistration<'_> {
@@ -18,6 +20,7 @@ impl MemoryRegistration<'_> {
         match self {
             Self::Episode(_) => ManifestKind::Episode,
             Self::Semantic(_) => ManifestKind::Semantic,
+            Self::Procedure(_) => ManifestKind::Procedure,
         }
     }
 
@@ -25,6 +28,7 @@ impl MemoryRegistration<'_> {
         match self {
             Self::Episode(episode) => episode.check_parent(tx).await,
             Self::Semantic(claim) => claim.check_parents(tx).await,
+            Self::Procedure(procedure) => procedure.check_parents(tx).await,
         }
     }
 
@@ -32,6 +36,7 @@ impl MemoryRegistration<'_> {
         match self {
             Self::Episode(episode) => episode.record(tx, manifest).await,
             Self::Semantic(claim) => claim.record(tx, manifest).await,
+            Self::Procedure(procedure) => procedure.record(tx, manifest).await,
         }
     }
 }

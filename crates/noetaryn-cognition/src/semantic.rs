@@ -4,20 +4,16 @@
 
 use std::io;
 
-use noetaryn_store::identity::{canonical, digest::StreamHasher};
+use noetaryn_store::identity::canonical;
 use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
+
+use crate::reviewed::{check_sources, check_text, identified, invalid};
+pub use crate::reviewed::MemorySource as SemanticSource;
 
 pub const SEMANTIC_COMPONENT: &str = "semantic-memory";
 pub const SEMANTIC_FORMAT: &str = "noetaryn.semantic-record";
 pub const MAX_SEMANTIC_RECORD_BYTES: u64 = 65_536;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SemanticSource {
-    pub manifest: Digest,
-    pub object: Digest,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,24 +37,6 @@ pub struct SemanticIdentities {
     pub relation: Digest,
     pub object: Digest,
     pub scope: Digest,
-}
-
-fn invalid(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
-}
-
-fn check_text(text: &str, max: usize) -> io::Result<()> {
-    if text.is_empty() || text.len() > max || text != text.trim() || text.chars().any(char::is_control) {
-        return Err(invalid("semantic labels and scope must be nonempty, bounded, trimmed text without control characters"));
-    }
-    Ok(())
-}
-
-fn identified(domain: &[u8], bytes: &[u8]) -> Digest {
-    let mut hasher = StreamHasher::new();
-    hasher.update(domain);
-    hasher.update(bytes);
-    hasher.finish().0
 }
 
 /// Exact, case-sensitive concept identity; equivalence of different labels
@@ -94,10 +72,7 @@ impl SemanticRecord {
             self.valid_from_unix_ms.zip(self.valid_until_unix_ms).is_some_and(|(from, until)| from >= until) {
             return Err(invalid("invalid semantic observation time or half-open validity interval"));
         }
-        if !(1..=32).contains(&self.sources.len()) || !self.sources.windows(2).all(|w| w[0] < w[1]) {
-            return Err(invalid("semantic record needs 1..=32 distinct, ordered source references"));
-        }
-        Ok(())
+        check_sources(&self.sources)
     }
 
     pub fn canonical_bytes(&self) -> io::Result<Vec<u8>> {

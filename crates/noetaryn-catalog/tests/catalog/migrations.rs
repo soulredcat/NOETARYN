@@ -8,13 +8,13 @@ async fn migrations_are_versioned_idempotent_and_serialized() {
     let env = env_or_skip!();
     let spec = env.spec();
     let err = Catalog::open(&spec).await.unwrap_err();
-    assert!(matches!(err, CatalogError::SchemaOutdated { found: 0, required: 4 }), "{err}");
+    assert!(matches!(err, CatalogError::SchemaOutdated { found: 0, required: 5 }), "{err}");
 
     let mut c = Catalog::connect(&spec).await.unwrap();
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after, r.applied), (0, 4, vec![1, 2, 3, 4]));
+    assert_eq!((r.before, r.after, r.applied), (0, 5, vec![1, 2, 3, 4, 5]));
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after), (4, 4));
+    assert_eq!((r.before, r.after), (5, 5));
     assert!(r.applied.is_empty());
     Catalog::open(&spec).await.unwrap();
 
@@ -32,12 +32,12 @@ async fn migrations_are_versioned_idempotent_and_serialized() {
         applied.extend(t.await.unwrap().applied);
     }
     applied.sort_unstable();
-    assert_eq!(applied, vec![1, 2, 3, 4]);
+    assert_eq!(applied, vec![1, 2, 3, 4, 5]);
 
     // A database migrated by a newer binary is refused, not downgraded.
     let mut newer = Catalog::connect(&race).await.unwrap();
-    newer.client().execute("INSERT INTO noetaryn.schema_migration(version) VALUES (5)", &[]).await.unwrap();
-    assert!(matches!(Catalog::open(&race).await.unwrap_err(), CatalogError::SchemaTooNew { database: 5, supported: 4 }));
+    newer.client().execute("INSERT INTO noetaryn.schema_migration(version) VALUES (6)", &[]).await.unwrap();
+    assert!(matches!(Catalog::open(&race).await.unwrap_err(), CatalogError::SchemaTooNew { database: 6, supported: 5 }));
     assert!(matches!(newer.migrate().await.unwrap_err(), CatalogError::SchemaTooNew { .. }));
 }
 
@@ -55,7 +55,7 @@ async fn upgrade_from_v1_keeps_data_and_enforces_append_only() {
     c.client().execute("UPDATE noetaryn.object SET logical_bytes = 9", &[]).await.unwrap();
 
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after, r.applied), (1, 4, vec![2, 3, 4]));
+    assert_eq!((r.before, r.after, r.applied), (1, 5, vec![2, 3, 4, 5]));
     let status = c.status().await.unwrap();
     assert_eq!((status.objects, status.object_bytes), (1, 9));
 
@@ -87,7 +87,7 @@ async fn upgrade_from_v2_preserves_published_manifests_and_rights() {
     assert!(c.manifest_admitted(&m.digest).await.unwrap());
     let before = c.status().await.unwrap();
     let report = c.migrate().await.unwrap();
-    assert_eq!((report.before, report.after, report.applied), (2, 4, vec![3, 4]));
+    assert_eq!((report.before, report.after, report.applied), (2, 5, vec![3, 4, 5]));
     let after = c.status().await.unwrap();
     assert_eq!((after.objects, after.object_bytes, after.manifests), (before.objects, before.object_bytes, before.manifests));
     assert!(c.manifest_admitted(&m.digest).await.unwrap());

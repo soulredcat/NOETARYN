@@ -9,14 +9,15 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use noetaryn_cognition::semantic::{SemanticIdentities, SemanticRecord, SemanticSource, MAX_SEMANTIC_RECORD_BYTES};
-use noetaryn_store::{Digest, Manifest, ManifestKind, ObjectRef, ObjectStore};
+use noetaryn_store::{Digest, Manifest, ManifestKind, ObjectStore};
 use tokio_postgres::Transaction;
 
-use crate::catalog::{Catalog, Verification, integrity::verify_objects, parse_digest, memory::MemoryRegistration};
+use crate::catalog::{Catalog, Verification, parse_digest, memory::MemoryRegistration};
 use crate::error::CatalogError;
 
-use super::sources::active_sources;
-use super::types::{SemanticApproval, SemanticReceipt, from_millis, semantic_error};
+use crate::catalog::reviewed::{require_sources, review_times, store_reviewed_record};
+use crate::catalog::SemanticApproval;
+use super::types::{SemanticReceipt, semantic_error};
 
 pub(in crate::catalog) struct SemanticRegistration {
     record: SemanticRecord,
@@ -29,9 +30,7 @@ pub(in crate::catalog) struct SemanticRegistration {
 
 impl SemanticRegistration {
     pub(in crate::catalog) async fn check_parents(&self, tx: &Transaction<'_>) -> Result<(), CatalogError> {
-        if active_sources(tx, &self.record.sources).await?.len() != self.record.sources.len() {
-            return Err(semantic_error("a named source is absent, ineligible or no longer accessible"));
-        }
+        require_sources(tx, &self.record.sources).await?;
         if let Some(prior) = self.record.supersedes {
             let scope = tx.query_opt("SELECT scope_sha256 FROM noetaryn.semantic_claim WHERE manifest_sha256=$1",
                 &[&prior.to_hex()]).await?.map(|r| r.get::<_, String>(0));
@@ -91,35 +90,14 @@ impl Catalog {
     /// again inside the catalog transaction.
     pub async fn register_semantic(&mut self, cas: Arc<dyn ObjectStore>, path: PathBuf, approval: SemanticApproval,
                                     jobs: usize) -> Result<SemanticReceipt, CatalogError> {
-        let retain_until = from_millis(approval.retain_until_unix_ms)?;
-        if approval.reviewer.trim().is_empty() || approval.evidence.trim().is_empty() || retain_until <= SystemTime::now() {
-            return Err(semantic_error("admission needs a designated reviewer, review evidence and a finite future retention deadline"));
-        }
         let record = tokio::task::spawn_blocking(move || -> Result<_, CatalogError> {
             let mut bytes = Vec::new();
             File::open(path)?.take(MAX_SEMANTIC_RECORD_BYTES + 1).read_to_end(&mut bytes)?;
             Ok(SemanticRecord::parse(&bytes)?)
         }).await??;
         let identity = record.identities()?;
-        let observed = from_millis(record.observed_unix_ms)?;
-        if observed > SystemTime::now() {
-            return Err(semantic_error("observation time is in the future"));
-        }
-        let active = active_sources(&self.client, &record.sources).await?;
-        if active.len() != record.sources.len() {
-            return Err(semantic_error("a named source is absent, ineligible or no longer accessible"));
-        }
-        let refs: Vec<_> = active.into_iter().map(|(source, bytes)| (source.object, bytes)).collect::<BTreeMap<_, _>>().into_iter().collect();
-        let bytes = record.canonical_bytes()?;
-        let store = Arc::clone(&cas);
-        let object = tokio::task::spawn_blocking(move || -> Result<_, CatalogError> {
-            verify_objects(store.as_ref(), &refs, Verification::Full, jobs)?;
-            let receipt = store.put_bytes(&bytes)?;
-            if receipt.digest != Digest::of(&bytes) || receipt.bytes != bytes.len() as u64 {
-                return Err(semantic_error("stored semantic record differs from its canonical bytes"));
-            }
-            Ok(ObjectRef { role: "record.json".into(), sha256: receipt.digest, bytes: receipt.bytes })
-        }).await??;
+        let (observed, retain_until) = review_times(&approval, record.observed_unix_ms)?;
+        let object = store_reviewed_record(&self.client, Arc::clone(&cas), &record.sources, record.canonical_bytes()?, jobs).await?;
         let parents = record.sources.iter().map(|s| s.manifest).chain(record.supersedes).collect();
         let registration = SemanticRegistration { record, identity, record_digest: object.sha256, observed, retain_until, approval };
         let encoded = Manifest::new(ManifestKind::Semantic, parents, vec![object],

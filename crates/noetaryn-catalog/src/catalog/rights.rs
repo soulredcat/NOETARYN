@@ -16,7 +16,7 @@ use super::*;
 use super::representations;
 
 /// Check a bounded set of corpus lineages in one query. Shared by training
-/// admission and by semantic access to explicitly referenced dataset objects.
+/// admission and by reviewed-memory access to explicitly referenced dataset objects.
 pub(super) async fn admitted_manifests(client: &impl GenericClient, roots: &[String]) -> Result<BTreeSet<String>, CatalogError> {
     if roots.is_empty() {
         return Ok(BTreeSet::new());

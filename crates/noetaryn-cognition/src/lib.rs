@@ -3,6 +3,8 @@
 
 pub mod conversation;
 pub mod message;
+pub mod procedure;
 pub mod retrieval;
+pub mod reviewed;
 pub mod semantic;
 pub mod working;

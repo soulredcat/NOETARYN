@@ -39,6 +39,10 @@ pub enum CatalogError {
     Episode(String),
     #[error("semantic memory: {0}")]
     Semantic(String),
+    #[error("reviewed memory: {0}")]
+    ReviewedMemory(String),
+    #[error("procedural memory: {0}")]
+    Procedure(String),
     #[error("append-only violation: {0}")]
     AppendOnly(String),
     #[error("lineage cycle rejected: {0}")]

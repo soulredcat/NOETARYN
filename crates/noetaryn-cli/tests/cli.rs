@@ -52,7 +52,7 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(doc["attributes"]["step"], "10");
 
     let migrated = json_ok(cli(cwd, &pg, &["catalog", "migrate"]));
-    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4]));
+    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4, 5]));
     let published = json_ok(cli(cwd, &pg, &["catalog", "publish", "--cas", root_s, &digest]));
     assert_eq!(published["newly_published"], true);
     let status = json_ok(cli(cwd, &pg, &["catalog", "status"]));
@@ -110,6 +110,22 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(associated["associations"][0]["claim"]["manifest"], semantic);
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "export", "--cas", root_s, semantic])), claim);
 
+    let procedure = serde_json::json!({"format":"noetaryn.procedure-record","format_version":1,
+        "task":"fixture task","skill":"fixture skill","applicability":"generated inputs only",
+        "steps":["Read the fixture input", "Return the reviewed outcome"],"expected_result":"fixture outcome", "observed_unix_ms":now-1,
+        "sources":[{"manifest":episode,"object":admitted["episode"]["record"]}],"supersedes":null});
+    fs::write(cwd.join("procedure.json"), serde_json::to_vec_pretty(&procedure).unwrap()).unwrap();
+    let reviewed_procedure = json_ok(cli(cwd, &pg, &["procedure", "import", "--cas", root_s, "--record", "procedure.json",
+        "--review-status", "supported", "--reviewer", "fixture owner", "--review-evidence", "explicit fixture review",
+        "--retain-until-unix-ms", &deadline]));
+    let procedure_id = reviewed_procedure["procedure"]["manifest"].as_str().unwrap();
+    assert_eq!(reviewed_procedure["procedure"]["step_count"], 2);
+    let lookup = json_ok(cli(cwd, &pg, &["procedure", "lookup", "--task", "fixture task"]));
+    assert_eq!(lookup["procedures"][0]["manifest"], procedure_id);
+    assert_eq!(lookup["attempts"][0]["active"], true);
+    assert_eq!(json_ok(cli(cwd, &pg, &["procedure", "list"]))[0]["manifest"], procedure_id);
+    assert_eq!(json_ok(cli(cwd, &pg, &["procedure", "export", "--cas", root_s, procedure_id])), procedure);
+
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "revoke", episode, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "info", episode]))["active"], false);
     assert!(!cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]).status.success());
@@ -122,6 +138,13 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(inactive["attempts"][0]["manifest"], semantic);
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "associate", "--concept", "fixture concept"]))["associations"], serde_json::json!([]));
     assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "revoke", semantic, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
+
+    assert_eq!(json_ok(cli(cwd, &pg, &["procedure", "info", procedure_id]))["sources_active"], false);
+    let lookup = json_ok(cli(cwd, &pg, &["procedure", "lookup", "--task", "fixture task"]));
+    assert_eq!(lookup["procedures"], serde_json::json!([]));
+    assert_eq!(lookup["attempts"][0]["active"], false);
+    assert!(!cli(cwd, &pg, &["procedure", "export", "--cas", root_s, procedure_id]).status.success());
+    assert_eq!(json_ok(cli(cwd, &pg, &["procedure", "revoke", procedure_id, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
 
     // Damage one object: fsck finds it (exit 3) and quarantines it; the
     // catalog then reports the reference as missing (exit 3).

@@ -5,15 +5,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use noetaryn_cognition::message::{CognitiveMessage, Representation};
-use noetaryn_cognition::semantic::{SemanticRecord, SemanticSource, MAX_SEMANTIC_RECORD_BYTES, SEMANTIC_COMPONENT};
+use noetaryn_cognition::semantic::{SemanticRecord, MAX_SEMANTIC_RECORD_BYTES, SEMANTIC_COMPONENT};
 use noetaryn_store::{Digest, ObjectStore};
 use tokio_postgres::{GenericClient, IsolationLevel, Row};
 
 use crate::catalog::{Catalog, parse_digest};
 use crate::error::CatalogError;
 
-use super::sources::active_sources;
-use super::types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticRelated, SemanticScanEntry, semantic_error, to_millis};
+use crate::catalog::reviewed::{active_sources, source_refs, to_millis};
+use super::types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticRelated, SemanticScanEntry, semantic_error};
 
 const SELECT_INFO: &str = "SELECT c.manifest_sha256,c.record_sha256,c.subject_sha256,c.relation_sha256,c.object_sha256,c.scope_sha256,
     c.observed_at,c.valid_from_unix_ms,c.valid_until_unix_ms,c.retain_until,c.supersedes,c.superseded_by,c.review_status,c.reviewer,
@@ -27,15 +27,7 @@ const SELECT_INFO: &str = "SELECT c.manifest_sha256,c.record_sha256,c.subject_sh
 fn info(row: Row) -> Result<SemanticInfo, CatalogError> {
     let digest = |i: usize| parse_digest(row.get(i));
     let optional_digest = |i: usize| row.get::<_, Option<&str>>(i).map(parse_digest).transpose();
-    let manifests: Vec<String> = row.get(17);
-    let objects: Vec<String> = row.get(18);
-    let count = row.get::<_, i32>(16) as usize;
-    if count != manifests.len() || count != objects.len() {
-        return Err(semantic_error("claim source lineage is incomplete"));
-    }
-    let sources = manifests.iter().zip(&objects).map(|(m, o)| Ok(SemanticSource {
-        manifest: parse_digest(m)?, object: parse_digest(o)?,
-    })).collect::<Result<Vec<_>, CatalogError>>()?;
+    let sources = source_refs(row.get(17), row.get(18), row.get::<_, i32>(16) as usize)?;
     let superseded_by = optional_digest(11)?;
     let retained: bool = row.get(15);
     Ok(SemanticInfo { manifest: digest(0)?, record: digest(1)?, subject: digest(2)?, relation: digest(3)?, object: digest(4)?, scope: digest(5)?,

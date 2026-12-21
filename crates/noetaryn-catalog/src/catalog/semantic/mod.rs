@@ -3,8 +3,7 @@
 
 mod access;
 mod registration;
-mod sources;
 mod types;
 
 pub(super) use registration::SemanticRegistration;
-pub use types::{ReviewStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry};
+pub use types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry};

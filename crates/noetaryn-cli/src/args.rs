@@ -36,6 +36,9 @@ pub(super) enum Command {
     /// Owner-reviewed semantic statements and their explicit relationships.
     #[command(subcommand)]
     Semantic(SemanticCmd),
+    /// Owner-reviewed procedures and bounded task lookup.
+    #[command(subcommand)]
+    Procedure(ProcedureCmd),
     /// Measure hashing, ingest, verification and catalog throughput (E001).
     Bench(bench::BenchArgs),
 }

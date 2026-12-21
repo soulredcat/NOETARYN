@@ -98,10 +98,17 @@ impl Manifest {
                 self.object_references[1].role != "summary.json" || self.object_references.iter().any(|r| r.bytes == 0)) {
             return invalid("episode manifest needs a checkpoint parent, checkpoint and tokenizer identities, and ordered record and summary objects");
         }
-        if self.kind == ManifestKind::Semantic &&
-            (self.parent_digests.is_empty() || self.attributes.get("format").map(String::as_str) != Some("noetaryn.semantic/1") ||
-                self.object_references.len() != 1 || self.object_references[0].role != "record.json" || self.object_references[0].bytes == 0) {
-            return invalid("semantic manifest needs provenance parents and one record object");
+        // Both reviewed memory formats bind one canonical record and its
+        // explicitly named source/revision parents.
+        if let Some(format) = match self.kind {
+            ManifestKind::Semantic => Some("noetaryn.semantic/1"),
+            ManifestKind::Procedure => Some("noetaryn.procedure/1"),
+            _ => None,
+        } {
+            if self.parent_digests.is_empty() || self.attributes.get("format").map(String::as_str) != Some(format) ||
+                self.object_references.len() != 1 || self.object_references[0].role != "record.json" || self.object_references[0].bytes == 0 {
+                return invalid(format!("{} manifest needs provenance parents and one record object", self.kind.as_str()));
+            }
         }
         Ok(())
     }

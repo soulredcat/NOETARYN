@@ -113,11 +113,12 @@ impl Catalog {
         let manifest = Manifest::decode_verified(&encoded.bytes, &encoded.digest)?;
         let digest = encoded.digest;
         let approved_kind = registration.as_ref().map(MemoryRegistration::kind);
-        if matches!(manifest.kind, ManifestKind::Episode | ManifestKind::Semantic) {
+        if matches!(manifest.kind, ManifestKind::Episode | ManifestKind::Semantic | ManifestKind::Procedure) {
             if approved_kind != Some(manifest.kind) || manifest.is_segmented() {
                 return Err(match manifest.kind {
                     ManifestKind::Episode => CatalogError::Episode("episode manifests require an explicit owner-approved registration".into()),
-                    _ => CatalogError::Semantic("semantic manifests require an explicit owner-approved registration".into()),
+                    ManifestKind::Semantic => CatalogError::Semantic("semantic manifests require an explicit owner-approved registration".into()),
+                    _ => CatalogError::Procedure("procedural manifests require an explicit owner-approved registration".into()),
                 });
             }
         } else if approved_kind.is_some() {
