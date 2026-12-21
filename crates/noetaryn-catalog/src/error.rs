@@ -37,6 +37,8 @@ pub enum CatalogError {
     ManifestConflict(Digest),
     #[error("episode: {0}")]
     Episode(String),
+    #[error("semantic memory: {0}")]
+    Semantic(String),
     #[error("append-only violation: {0}")]
     AppendOnly(String),
     #[error("lineage cycle rejected: {0}")]

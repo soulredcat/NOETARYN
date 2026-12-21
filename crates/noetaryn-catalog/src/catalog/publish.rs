@@ -13,7 +13,7 @@ use noetaryn_store::{
 use crate::error::{bad_row, CatalogError};
 
 use super::*;
-use super::episodes::EpisodeRegistration;
+use super::memory::MemoryRegistration;
 use super::representations;
 use super::integrity::verify_objects;
 
@@ -108,12 +108,20 @@ impl Catalog {
         encoded: &EncodedManifest,
         verification: Verification,
         jobs: usize,
-        episode: Option<&EpisodeRegistration>,
+        registration: Option<MemoryRegistration<'_>>,
     ) -> Result<PublishReceipt, CatalogError> {
         let manifest = Manifest::decode_verified(&encoded.bytes, &encoded.digest)?;
         let digest = encoded.digest;
-        if (manifest.kind == ManifestKind::Episode) != episode.is_some() || episode.is_some() && manifest.is_segmented() {
-            return Err(CatalogError::Episode("episode manifests require an explicit owner-approved registration".into()));
+        let approved_kind = registration.as_ref().map(MemoryRegistration::kind);
+        if matches!(manifest.kind, ManifestKind::Episode | ManifestKind::Semantic) {
+            if approved_kind != Some(manifest.kind) || manifest.is_segmented() {
+                return Err(match manifest.kind {
+                    ManifestKind::Episode => CatalogError::Episode("episode manifests require an explicit owner-approved registration".into()),
+                    _ => CatalogError::Semantic("semantic manifests require an explicit owner-approved registration".into()),
+                });
+            }
+        } else if approved_kind.is_some() {
+            return Err(bad_row("memory registration has the wrong manifest kind"));
         }
 
         // Distinct referenced objects with their sizes (a digest may appear
@@ -161,8 +169,8 @@ impl Catalog {
                 return Err(CatalogError::UnknownParent(parse_digest(row.get(0))?));
             }
         }
-        if let Some(episode) = episode {
-            episode.check_parent(&tx).await?;
+        if let Some(registration) = &registration {
+            registration.check_parents(&tx).await?;
         }
         let leaf_digests: Vec<String> = manifest.object_references.iter().map(|r| r.sha256.to_hex()).collect();
         if segmented {
@@ -232,8 +240,8 @@ impl Catalog {
             if row.get::<_, &str>(0) != manifest.kind.as_str() || row.get::<_, i32>(1) != format_version {
                 return Err(CatalogError::ManifestConflict(digest));
             }
-            if let Some(episode) = episode {
-                episode.record(&tx, digest).await?;
+            if let Some(registration) = &registration {
+                registration.record(&tx, digest).await?;
             }
             tx.commit().await?;
             return Ok(PublishReceipt { manifest: digest, newly_published: false, object_count });
@@ -261,8 +269,8 @@ impl Catalog {
             &[&digest_hex, &to_i64(object_count)?, &(parents.len() as i32), &concat!("noetaryn-catalog/", env!("CARGO_PKG_VERSION"))],
         )
         .await?;
-        if let Some(episode) = episode {
-            episode.record(&tx, digest).await?;
+        if let Some(registration) = &registration {
+            registration.record(&tx, digest).await?;
         }
         tx.commit().await?;
         Ok(PublishReceipt { manifest: digest, newly_published: true, object_count })

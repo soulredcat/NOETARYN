@@ -1,18 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Object registration, provenance records and rights decisions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use noetaryn_store::{
     Digest, ManifestKind, ObjectStore,
     VerifyOutcome,
 };
+use tokio_postgres::GenericClient;
 
 use crate::error::CatalogError;
 
 use super::*;
 use super::representations;
+
+/// Check a bounded set of corpus lineages in one query. Shared by training
+/// admission and by semantic access to explicitly referenced dataset objects.
+pub(super) async fn admitted_manifests(client: &impl GenericClient, roots: &[String]) -> Result<BTreeSet<String>, CatalogError> {
+    if roots.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let rows = client.query(
+        "WITH RECURSIVE lineage(root,sha) AS (
+           SELECT r,r FROM unnest($1::text[]) AS r
+           UNION
+           SELECT l.root,link.sha FROM lineage l CROSS JOIN LATERAL (
+             SELECT parent_sha256 AS sha FROM noetaryn.manifest_parent WHERE child_sha256 = l.sha
+             UNION ALL
+             SELECT object_sha256 AS sha FROM noetaryn.manifest_object
+               WHERE manifest_sha256 = l.sha AND role = $2
+           ) link
+         )
+         SELECT r FROM unnest($1::text[]) AS r WHERE NOT EXISTS (
+           SELECT 1 FROM lineage l LEFT JOIN noetaryn.manifest m ON m.sha256=l.sha
+             WHERE l.root=r AND (m.sha256 IS NULL OR m.kind NOT IN ('dataset', 'tokenizer', 'tokens'))
+         ) AND NOT EXISTS (
+           SELECT 1 FROM lineage l JOIN noetaryn.manifest_object o ON o.manifest_sha256=l.sha
+             WHERE l.root=r AND o.role <> $2 AND NOT noetaryn.object_admitted(o.object_sha256)
+         )",
+        &[&roots, &noetaryn_store::manifest::SEGMENT_ROLE],
+    ).await?;
+    Ok(rows.into_iter().map(|r| r.get(0)).collect())
+}
 
 impl Catalog {
     /// Verifies an object in the store and records it (needed before
@@ -148,27 +178,8 @@ impl Catalog {
     /// approved current rights. A withdrawal therefore blocks descendants
     /// even when their own inherited provenance has not changed.
     pub async fn manifest_admitted(&self, digest: &Digest) -> Result<bool, CatalogError> {
-        let row = self.client.query_one(
-            "WITH RECURSIVE lineage(sha) AS (
-               SELECT $1::text
-               UNION
-               SELECT link.sha FROM lineage l CROSS JOIN LATERAL (
-                 SELECT parent_sha256 AS sha FROM noetaryn.manifest_parent WHERE child_sha256 = l.sha
-                 UNION ALL
-                 SELECT object_sha256 AS sha FROM noetaryn.manifest_object
-                   WHERE manifest_sha256 = l.sha AND role = $2
-               ) link
-             )
-             SELECT NOT EXISTS (
-               SELECT 1 FROM lineage l LEFT JOIN noetaryn.manifest m ON m.sha256=l.sha
-               WHERE m.sha256 IS NULL OR m.kind NOT IN ('dataset', 'tokenizer', 'tokens')
-             ) AND NOT EXISTS (
-               SELECT 1 FROM lineage l JOIN noetaryn.manifest_object o ON o.manifest_sha256=l.sha
-               WHERE o.role <> $2 AND NOT noetaryn.object_admitted(o.object_sha256)
-             )",
-            &[&digest.to_hex(), &noetaryn_store::manifest::SEGMENT_ROLE],
-        ).await?;
-        Ok(row.get(0))
+        let root = digest.to_hex();
+        Ok(admitted_manifests(&self.client, std::slice::from_ref(&root)).await?.contains(&root))
     }
 
     pub async fn manifest(&self, digest: &Digest) -> Result<Option<CatalogManifest>, CatalogError> {

@@ -60,7 +60,7 @@
     "shards": "manifest",
     "optimizer_state": "separate typed versioned format"
   },
-  "status": "implemented for local POSIX CAS (raw and seekable Zstandard encodings), token shards, Safetensors writers and PostgreSQL catalog v3 with integration, crash, concurrency, migration and backup/restore tests; multi-host backends not yet implemented",
+  "status": "implemented for local POSIX CAS (raw and seekable Zstandard encodings), token shards, Safetensors writers and PostgreSQL catalog v4 with integration, crash, concurrency, migration and backup/restore tests; multi-host backends not yet implemented",
   "local_layout": "objects/sha256/<first2>/<next2>/<64hex> for raw; objects/sha256-zstd/<first2>/<next2>/<64hex> for zstd",
-  "catalog_schema_version": 3
+  "catalog_schema_version": 4
 }

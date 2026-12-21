@@ -33,6 +33,9 @@ pub(super) enum Command {
     /// Owner-approved episodic memory admission and access control.
     #[command(subcommand)]
     Episode(EpisodeCmd),
+    /// Owner-reviewed semantic statements and their explicit relationships.
+    #[command(subcommand)]
+    Semantic(SemanticCmd),
     /// Measure hashing, ingest, verification and catalog throughput (E001).
     Bench(bench::BenchArgs),
 }

@@ -6,9 +6,11 @@
 
 mod episodes;
 mod integrity;
+mod memory;
 mod publish;
 mod representations;
 mod rights;
+mod semantic;
 mod session;
 mod types;
 
@@ -20,6 +22,7 @@ pub(crate) use integrity::*;
 pub(crate) use representations::CatalogedObject;
 pub use types::*;
 pub use episodes::{EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeSearch};
+pub use semantic::{ReviewStatus, SemanticApproval, SemanticInfo, SemanticReceipt, SemanticRelated};
 
 /// Rows fetched per cursor round trip when streaming the object table.
 const FETCH_ROWS: usize = 10_000;

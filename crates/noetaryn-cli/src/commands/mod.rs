@@ -5,8 +5,10 @@ mod cas;
 mod catalog;
 mod episode;
 mod manifest;
+mod semantic;
 
 pub(crate) use cas::*;
 pub(crate) use catalog::*;
 pub(crate) use episode::*;
 pub(crate) use manifest::*;
+pub(crate) use semantic::*;

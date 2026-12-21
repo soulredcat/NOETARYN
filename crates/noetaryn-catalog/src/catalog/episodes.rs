@@ -19,6 +19,7 @@ use tokio_postgres::{Row, Transaction};
 
 use crate::error::CatalogError;
 use super::{Catalog, Verification};
+use super::memory::MemoryRegistration;
 
 const RECORD_ROLE: &str = "conversation.jsonl";
 const SUMMARY_ROLE: &str = "summary.json";
@@ -176,7 +177,7 @@ impl Catalog {
             ("checkpoint".into(), summary.checkpoint_sha256.to_hex()), ("tokenizer".into(), summary.tokenizer.to_hex())]);
         let summary_digest = record_summary.sha256;
         let encoded = Manifest::new(ManifestKind::Episode, vec![parent], vec![record, record_summary], attributes)?.encode()?;
-        let receipt = self.publish_registered(cas, &encoded, Verification::Full, jobs, Some(&registration)).await?;
+        let receipt = self.publish_registered(cas, &encoded, Verification::Full, jobs, Some(MemoryRegistration::Episode(&registration))).await?;
         Ok(EpisodeReceipt { episode: self.episode_info(&receipt.manifest).await?, summary: summary_digest,
             newly_published: receipt.newly_published })
     }

@@ -19,6 +19,7 @@ const VERSION: u32 = 1;
 pub enum Representation<'a> {
     Text { #[serde(borrow)] text: Cow<'a, str> },
     BpeTokens { tokenizer: Digest, #[serde(borrow)] ids: Cow<'a, [u32]> },
+    Concept { identity: Digest },
 }
 
 /// A message carries its explicit destination and representation across a

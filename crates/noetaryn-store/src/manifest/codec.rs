@@ -98,6 +98,11 @@ impl Manifest {
                 self.object_references[1].role != "summary.json" || self.object_references.iter().any(|r| r.bytes == 0)) {
             return invalid("episode manifest needs a checkpoint parent, checkpoint and tokenizer identities, and ordered record and summary objects");
         }
+        if self.kind == ManifestKind::Semantic &&
+            (self.parent_digests.is_empty() || self.attributes.get("format").map(String::as_str) != Some("noetaryn.semantic/1") ||
+                self.object_references.len() != 1 || self.object_references[0].role != "record.json" || self.object_references[0].bytes == 0) {
+            return invalid("semantic manifest needs provenance parents and one record object");
+        }
         Ok(())
     }
 

@@ -4,4 +4,5 @@
 pub mod conversation;
 pub mod message;
 pub mod retrieval;
+pub mod semantic;
 pub mod working;

@@ -28,6 +28,8 @@ The first versioned cognitive message and bounded working context are specified 
 
 Approved episodic records use the separate [B3](../phases/B3.md) catalog admission and expiry interface. Their approval cannot grant training rights, and the candidate cannot publish them.
 
+Reviewed semantic statements use the B3 versioned concept representation, immutable source-bound records and append-only catalog reviews. The `semantic-memory` receiver implements bounded retrieval along explicit relationships. Source rights, retention and supersession govern access; facts and unresolved or disputed claims remain distinguishable through the human review status. Current integration is through the operator CLI and generated fixtures. Candidate evidence assessment and verification remain separate research mechanisms.
+
 ## Evidence-based cognitive architecture (planned B4)
 
 ADR-029 and the [B4 research plan](../phases/B4.md) require evidence handling, verification, contradiction resolution and confidence assessment to participate in the existing cognitive communication architecture of GOAL.md sections 6–7. The plan extends the following region responsibilities through versioned messages and bounded, task-dependent routing.

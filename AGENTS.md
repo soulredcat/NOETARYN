@@ -60,13 +60,14 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-store/tests/` | Integration and crash-recovery tests of the object store |
 | `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |
 | `crates/noetaryn-catalog/src/` | Library root: error type, backup and restore |
-| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, episodic approval and retention, integrity |
+| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, integrity |
+| `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission, current source access, revision history and bounded relationship retrieval |
 | `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
 | `crates/noetaryn-catalog/tests/` | Integration test suites of the catalog |
 | `crates/noetaryn-catalog/tests/catalog/` | Catalog tests against ephemeral native PostgreSQL clusters |
 | `crates/noetaryn-cli/` | Crate: the `noetaryn-store` operator command line |
 | `crates/noetaryn-cli/src/` | Binary root and argument definitions |
-| `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog, episode |
+| `crates/noetaryn-cli/src/commands/` | One module per command group: cas, manifest, catalog, episode, semantic |
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
@@ -111,7 +112,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic and conversation protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
-| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing and bounded working context |
+| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, lexical retrieval and semantic record identities |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |
 | `crates/noetaryn-cognition/tests/` | CPU tests of cognitive message, context and record contracts |
 | `db/` | Database definitions |

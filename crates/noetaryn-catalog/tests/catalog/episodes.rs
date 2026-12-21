@@ -8,11 +8,11 @@ use noetaryn_cognition::conversation::{Limits, RecordHeader, RecordTurn, Samplin
 
 use super::*;
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u64
 }
 
-fn conversation(env: &Env, checkpoint: Digest, name: &str, timestamped: bool) -> (std::path::PathBuf, Vec<u8>) {
+pub(super) fn conversation(env: &Env, checkpoint: Digest, name: &str, timestamped: bool) -> (std::path::PathBuf, Vec<u8>) {
     let timestamp = now_ms() - 10;
     let header = RecordHeader::new(checkpoint, Digest::of(b"generated tokenizer"), 25, timestamp, 1024,
         Sampling { temperature: 0.0, top_p: 1.0, seed: 9 }, Limits { max_new: 32, max_seconds: 5.0 }).unwrap();
@@ -30,7 +30,7 @@ fn conversation(env: &Env, checkpoint: Digest, name: &str, timestamped: bool) ->
     (path, bytes)
 }
 
-fn approval(seconds: u64) -> EpisodeApproval {
+pub(super) fn approval(seconds: u64) -> EpisodeApproval {
     EpisodeApproval { reviewer: "fixture owner".into(), evidence: "explicit review of generated test record".into(),
         retain_until_unix_ms: now_ms() + 1000 * seconds }
 }

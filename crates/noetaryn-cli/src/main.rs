@@ -8,6 +8,7 @@ mod args;
 mod bench;
 mod commands;
 mod episode_args;
+mod semantic_args;
 
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -18,6 +19,7 @@ use serde_json::Value;
 use args::*;
 use commands::*;
 use episode_args::EpisodeCmd;
+use semantic_args::SemanticCmd;
 
 pub(crate) type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -39,6 +41,7 @@ fn run(cli: Cli) -> Res<u8> {
         Command::Manifest(cmd) => manifest_cmd(cmd),
         Command::Catalog(cmd) => runtime()?.block_on(catalog_cmd(cmd)),
         Command::Episode(cmd) => runtime()?.block_on(episode_cmd(cmd)),
+        Command::Semantic(cmd) => runtime()?.block_on(semantic_cmd(cmd)),
         Command::Bench(args) => bench::run(args),
     }
 }

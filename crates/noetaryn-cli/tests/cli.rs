@@ -52,7 +52,7 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(doc["attributes"]["step"], "10");
 
     let migrated = json_ok(cli(cwd, &pg, &["catalog", "migrate"]));
-    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3]));
+    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4]));
     let published = json_ok(cli(cwd, &pg, &["catalog", "publish", "--cas", root_s, &digest]));
     assert_eq!(published["newly_published"], true);
     let status = json_ok(cli(cwd, &pg, &["catalog", "status"]));
@@ -78,10 +78,28 @@ fn operator_workflow_publishes_and_detects_corruption() {
     let exported = cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]);
     assert!(exported.status.success());
     assert_eq!(exported.stdout, text.as_bytes());
+
+    let claim = serde_json::json!({"format":"noetaryn.semantic-record","format_version":1,
+        "subject":"fixture concept","relation":"fixture relationship","object":"fixture answer","context":"generated episode",
+        "observed_unix_ms":now-1,"valid_from_unix_ms":null,"valid_until_unix_ms":null,
+        "sources":[{"manifest":episode,"object":admitted["episode"]["record"]}],"supersedes":null});
+    fs::write(cwd.join("claim.json"), serde_json::to_vec_pretty(&claim).unwrap()).unwrap();
+    let reviewed = json_ok(cli(cwd, &pg, &["semantic", "import", "--cas", root_s, "--record", "claim.json",
+        "--review-status", "uncertain", "--reviewer", "fixture owner", "--review-evidence", "explicit fixture review",
+        "--retain-until-unix-ms", &deadline]));
+    let semantic = reviewed["claim"]["manifest"].as_str().unwrap();
+    assert_eq!(reviewed["claim"]["active"], true);
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "related", "--concept", "fixture concept"]))["claims"][0]["manifest"], semantic);
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "export", "--cas", root_s, semantic])), claim);
+
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "revoke", episode, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "info", episode]))["active"], false);
     assert!(!cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]).status.success());
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question"]))["hits"], serde_json::json!([]));
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "info", semantic]))["sources_active"], false);
+    assert!(!cli(cwd, &pg, &["semantic", "export", "--cas", root_s, semantic]).status.success());
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "related", "--concept", "fixture concept"]))["claims"], serde_json::json!([]));
+    assert_eq!(json_ok(cli(cwd, &pg, &["semantic", "revoke", semantic, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
 
     // Damage one object: fsck finds it (exit 3) and quarantines it; the
     // catalog then reports the reference as missing (exit 3).

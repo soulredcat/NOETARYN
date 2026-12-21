@@ -18,7 +18,7 @@ pub mod error;
 
 pub use catalog::{
     Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeSearch, IntegrityReport, ProvenanceRecord, PublishReceipt,
-    ReconcileReport, RightsStatus, Verification,
+    ReconcileReport, ReviewStatus, RightsStatus, SemanticApproval, SemanticInfo, SemanticReceipt, SemanticRelated, Verification,
 };
 pub use database::connection::ConnectionSpec;
 pub use error::CatalogError;
