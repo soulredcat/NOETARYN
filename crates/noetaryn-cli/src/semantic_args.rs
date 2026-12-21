@@ -36,6 +36,15 @@ pub(super) enum SemanticCmd {
         pg: PgArg,
         manifest: Digest,
     },
+    /// List reviewed audit metadata in manifest order, including inactive claims.
+    List {
+        #[command(flatten)]
+        pg: PgArg,
+        #[arg(long)]
+        after: Option<Digest>,
+        #[arg(long, default_value_t = 100)]
+        limit: u32,
+    },
     /// Retrieve reviewed current relationships incident to an exact concept.
     Related {
         #[command(flatten)]

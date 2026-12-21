@@ -19,7 +19,7 @@ pub mod error;
 pub use catalog::{
     Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits, IntegrityReport, ProvenanceRecord, PublishReceipt,
     ReconcileReport, ReviewStatus, RightsStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo,
-    SemanticPathNode, SemanticReceipt, SemanticRelated, Verification,
+    SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry, Verification,
 };
 pub use database::connection::ConnectionSpec;
 pub use error::CatalogError;

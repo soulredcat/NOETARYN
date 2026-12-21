@@ -22,7 +22,7 @@ pub(crate) use integrity::*;
 pub(crate) use representations::CatalogedObject;
 pub use types::*;
 pub use episodes::{EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits};
-pub use semantic::{ReviewStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated};
+pub use semantic::{ReviewStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry};
 
 /// Rows fetched per cursor round trip when streaming the object table.
 const FETCH_ROWS: usize = 10_000;

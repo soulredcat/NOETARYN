@@ -6,13 +6,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use noetaryn_cognition::semantic::SemanticSource;
 use noetaryn_store::Digest;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::CatalogError;
 
 /// An explicit human assessment of a statement's support, independent of
 /// permission to retain it. Verification by a cognitive mechanism is future work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewStatus {
     Supported,
@@ -49,7 +49,8 @@ pub struct SemanticApproval {
 
 /// Identity and review metadata without the record's text. A superseded
 /// statement can remain readable for explicit historical inspection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SemanticInfo {
     pub manifest: Digest,
     pub record: Digest,
@@ -67,6 +68,7 @@ pub struct SemanticInfo {
     pub review_status: ReviewStatus,
     pub reviewer: String,
     pub revoked: bool,
+    pub retained: bool,
     pub sources_active: bool,
     pub readable: bool,
     pub active: bool,
@@ -78,6 +80,16 @@ pub struct SemanticReceipt {
     pub newly_published: bool,
 }
 
+/// A claim examined under the bounded relationship scan, including a claim
+/// excluded because its source access has ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticScanEntry {
+    pub manifest: Digest,
+    pub record: Digest,
+    pub depth: u32,
+    pub active: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SemanticRelated {
     pub concept: Digest,
@@ -85,6 +97,7 @@ pub struct SemanticRelated {
     pub scan_limit_reached: bool,
     pub scanned: usize,
     pub inactive_sources: usize,
+    pub attempts: Vec<SemanticScanEntry>,
     pub claims: Vec<SemanticInfo>,
 }
 
@@ -116,6 +129,7 @@ pub struct SemanticAssociations {
     pub scan_budget_exhausted: bool,
     pub scanned: usize,
     pub inactive_sources: usize,
+    pub attempts: Vec<SemanticScanEntry>,
     pub nodes: Vec<SemanticPathNode>,
     pub associations: Vec<SemanticAssociation>,
 }

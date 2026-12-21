@@ -13,7 +13,7 @@ use crate::catalog::{Catalog, parse_digest};
 use crate::error::CatalogError;
 
 use super::sources::active_sources;
-use super::types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticRelated, semantic_error, to_millis};
+use super::types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticRelated, SemanticScanEntry, semantic_error, to_millis};
 
 const SELECT_INFO: &str = "SELECT c.manifest_sha256,c.record_sha256,c.subject_sha256,c.relation_sha256,c.object_sha256,c.scope_sha256,
     c.observed_at,c.valid_from_unix_ms,c.valid_until_unix_ms,c.retain_until,c.supersedes,c.superseded_by,c.review_status,c.reviewer,
@@ -42,7 +42,7 @@ fn info(row: Row) -> Result<SemanticInfo, CatalogError> {
         sources, observed_unix_ms: to_millis(row.get(6))?, valid_from_unix_ms: row.get::<_, Option<i64>>(7).map(|v| v as u64),
         valid_until_unix_ms: row.get::<_, Option<i64>>(8).map(|v| v as u64), retain_until_unix_ms: to_millis(row.get(9))?,
         supersedes: optional_digest(10)?, superseded_by, review_status: row.get::<_, &str>(12).parse()?, reviewer: row.get(13),
-        revoked: row.get(14), sources_active: false, readable: retained, active: retained && superseded_by.is_none() })
+        revoked: row.get(14), retained, sources_active: false, readable: retained, active: retained && superseded_by.is_none() })
 }
 
 async fn infos(client: &impl GenericClient, rows: Vec<Row>) -> Result<Vec<SemanticInfo>, CatalogError> {
@@ -78,6 +78,21 @@ impl Catalog {
         Ok(result)
     }
 
+    /// Bounded, digest-ordered audit metadata, including expired, withdrawn
+    /// and superseded claims. Each page uses one current read snapshot.
+    pub async fn semantic_inventory(&mut self, after: Option<Digest>, limit: u32) -> Result<Vec<SemanticInfo>, CatalogError> {
+        if !(1..=10_000).contains(&limit) {
+            return Err(semantic_error("semantic inventory limit must be in 1..=10000"));
+        }
+        let after = after.map(|digest| digest.to_hex());
+        let tx = self.client.build_transaction().isolation_level(IsolationLevel::RepeatableRead).read_only(true).start().await?;
+        let rows = tx.query(&format!("{SELECT_INFO} WHERE ($1::text IS NULL OR c.manifest_sha256 COLLATE \"C\" > $1::text COLLATE \"C\")
+            ORDER BY c.manifest_sha256 COLLATE \"C\" LIMIT $2"), &[&after, &i64::from(limit)]).await?;
+        let entries = infos(&tx, rows).await?;
+        tx.commit().await?;
+        Ok(entries)
+    }
+
     /// One-hop associative retrieval along explicitly reviewed relationships.
     /// Scans a bounded, digest-ordered set incident to an exact concept identity;
     /// conflicting statements stay distinct. No new statement is inferred.
@@ -90,9 +105,14 @@ impl Catalog {
         let scan_limit_reached = rows.len() > scan_limit as usize;
         rows.truncate(scan_limit as usize);
         let scanned = rows.len();
-        let claims: Vec<_> = infos(&tx, rows).await?.into_iter().filter(|e| e.active).collect();
+        let entries = infos(&tx, rows).await?;
+        let attempts = entries.iter().map(|entry| SemanticScanEntry {
+            manifest: entry.manifest, record: entry.record, depth: 1, active: entry.active,
+        }).collect();
+        let claims: Vec<_> = entries.into_iter().filter(|entry| entry.active).collect();
         tx.commit().await?;
-        Ok(SemanticRelated { concept, scan_limit, scan_limit_reached, scanned, inactive_sources: scanned - claims.len(), claims })
+        Ok(SemanticRelated { concept, scan_limit, scan_limit_reached, scanned,
+            inactive_sources: scanned - claims.len(), attempts, claims })
     }
 
     /// Breadth-first associative traversal along explicitly reviewed edges.
@@ -111,6 +131,7 @@ impl Catalog {
         let mut examined = BTreeSet::new();
         let mut nodes = vec![SemanticPathNode { concept, depth: 0, from_concept: None, via_claim: None }];
         let mut associations = Vec::new();
+        let mut attempts = Vec::new();
         let mut depth_budget_exhausted = false;
         for depth in 1..=depth_limit {
             let remaining = scan_limit as usize - examined.len();
@@ -125,6 +146,7 @@ impl Catalog {
             let mut next = BTreeSet::new();
             for claim in infos(&tx, rows).await? {
                 examined.insert(claim.manifest);
+                attempts.push(SemanticScanEntry { manifest: claim.manifest, record: claim.record, depth, active: claim.active });
                 if !claim.active {
                     continue;
                 }
@@ -147,7 +169,7 @@ impl Catalog {
         let scanned = examined.len();
         Ok(SemanticAssociations { concept, depth_limit, scan_limit, depth_budget_exhausted,
             scan_budget_exhausted: scanned == scan_limit as usize, scanned,
-            inactive_sources: scanned - associations.len(), nodes, associations })
+            inactive_sources: scanned - associations.len(), attempts, nodes, associations })
     }
 
     /// Explicit operator read of a canonical observation, including readable

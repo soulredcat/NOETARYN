@@ -102,7 +102,7 @@ async fn semantic_admission_binds_review_sources_and_revision_scope() {
         approval(ReviewStatus::Uncertain, 120), JOBS).await.unwrap();
     assert_eq!(replacement.claim.supersedes, Some(id));
     let old = c.semantic_info(&id).await.unwrap();
-    assert!(!old.active && old.readable && old.superseded_by == Some(replacement.claim.manifest));
+    assert!(!old.active && old.retained && old.readable && old.superseded_by == Some(replacement.claim.manifest));
     assert_eq!(c.read_semantic(env.store(), &id).await.unwrap(), first.canonical_bytes().unwrap());
     assert!(c.related_semantic(query("fixture object"), 20).await.unwrap().claims.is_empty());
     let other_revision = SemanticRecord { object: "another correction".into(), ..revised.clone() };
@@ -112,7 +112,15 @@ async fn semantic_admission_binds_review_sources_and_revision_scope() {
     assert!(c.revoke_semantic(&replacement.claim.manifest, "fixture owner", "withdraw revision").await.unwrap());
     assert!(!c.revoke_semantic(&replacement.claim.manifest, "fixture owner", "repeat withdrawal").await.unwrap());
     assert!(c.read_semantic(env.store(), &replacement.claim.manifest).await.is_err());
-    assert_eq!(c.related_semantic(query("fixture subject"), 20).await.unwrap().claims, vec![competition.claim]);
+    assert_eq!(c.related_semantic(query("fixture subject"), 20).await.unwrap().claims, vec![competition.claim.clone()]);
+    let history = c.semantic_inventory(None, 20).await.unwrap();
+    assert_eq!(history.len(), 3);
+    assert!(history.contains(&old));
+    assert!(history.contains(&competition.claim));
+    let withdrawn = history.iter().find(|entry| entry.manifest == replacement.claim.manifest).unwrap();
+    assert!(withdrawn.revoked && !withdrawn.retained && withdrawn.review_status == ReviewStatus::Uncertain);
+    let decoded: Vec<noetaryn_catalog::SemanticInfo> = serde_json::from_slice(&serde_json::to_vec(&history).unwrap()).unwrap();
+    assert_eq!(decoded, history);
     assert!(!c.semantic_info(&id).await.unwrap().active);
     c.decide_rights(rights, RightsStatus::Withdrawn, "fixture upstream withdrawal", "fixture owner").await.unwrap();
     assert!(c.related_semantic(query("fixture subject"), 20).await.unwrap().claims.is_empty());
@@ -259,13 +267,26 @@ async fn associative_traversal_preserves_paths_and_never_crosses_withdrawn_sourc
     }
     c.decide_rights(withdrawn_rights, RightsStatus::Withdrawn, "fixture withdrawal", "fixture owner").await.unwrap();
 
+    let inventory = c.semantic_inventory(None, 20).await.unwrap();
+    assert_eq!(inventory.len(), 7);
+    assert!(inventory.windows(2).all(|pair| pair[0].manifest < pair[1].manifest));
+    let withdrawn = inventory.iter().find(|claim| claim.manifest == edges[&("delta", "epsilon")]).unwrap();
+    assert!(withdrawn.retained && !withdrawn.sources_active && !withdrawn.active && !withdrawn.readable);
+    let first = c.semantic_inventory(None, 2).await.unwrap();
+    let rest = c.semantic_inventory(Some(first[1].manifest), 20).await.unwrap();
+    assert_eq!([first, rest].concat(), inventory);
+    assert!(c.semantic_inventory(Some(inventory.last().unwrap().manifest), 1).await.unwrap().is_empty());
+    assert!(c.semantic_inventory(None, 0).await.is_err());
+
     let one = c.associate_semantic(query("alpha"), 1, 20).await.unwrap();
     assert!(one.depth_budget_exhausted && !one.scan_budget_exhausted);
     assert_eq!((one.nodes.len(),one.scanned,one.associations.len()), (2,1,1));
     let beta = concept_identity("beta").unwrap();
     assert_eq!(one.nodes[1].concept, beta);
     assert_eq!(one.nodes[1].via_claim, Some(edges[&("alpha", "beta")]));
-    assert_eq!(one.associations[0].claim.manifest, c.related_semantic(query("alpha"), 20).await.unwrap().claims[0].manifest);
+    let related = c.related_semantic(query("alpha"), 20).await.unwrap();
+    assert_eq!(one.associations[0].claim.manifest, related.claims[0].manifest);
+    assert_eq!(one.attempts, related.attempts);
 
     let all = c.associate_semantic(query("alpha"), 8, 20).await.unwrap();
     assert!(!all.depth_budget_exhausted && !all.scan_budget_exhausted);
@@ -274,13 +295,26 @@ async fn associative_traversal_preserves_paths_and_never_crosses_withdrawn_sourc
     assert_eq!((delta.depth,delta.from_concept,delta.via_claim), (2,Some(beta),Some(edges[&("delta", "beta")])));
     assert!(all.nodes.iter().all(|n| n.concept != concept_identity("epsilon").unwrap() && n.concept != concept_identity("zeta").unwrap()));
     assert_eq!(all.associations.iter().map(|a| a.claim.manifest).collect::<std::collections::BTreeSet<_>>().len(), 5);
+    assert_eq!(all.attempts.len(), all.scanned);
+    assert_eq!(all.attempts.iter().filter(|entry| !entry.active).count(), 1);
+    let inactive = all.attempts.iter().find(|entry| !entry.active).unwrap();
+    assert_eq!((inactive.manifest, inactive.record, inactive.depth), (withdrawn.manifest, withdrawn.record, 3));
+    assert_eq!(all.attempts.iter().filter(|entry| entry.active).map(|entry| entry.manifest).collect::<Vec<_>>(),
+        all.associations.iter().map(|entry| entry.claim.manifest).collect::<Vec<_>>());
+    assert!(all.attempts.iter().all(|entry| entry.manifest != edges[&("epsilon", "zeta")]));
     assert_eq!(c.associate_semantic(query("alpha"), 8, 20).await.unwrap(), all);
 
     let limited = c.associate_semantic(query("alpha"), 8, 2).await.unwrap();
     assert!(limited.scan_budget_exhausted && !limited.depth_budget_exhausted);
     assert_eq!((limited.scanned, limited.associations.len()), (2, 2));
+    assert_eq!(limited.attempts, all.attempts[..2]);
     assert!(limited.nodes.len() <= 3);
     assert!(c.associate_semantic(query("alpha"), 0, 20).await.is_err());
     assert!(c.associate_semantic(query("alpha"), 9, 20).await.is_err());
     assert!(c.associate_semantic(query("alpha"), 1, 0).await.is_err());
+    assert!(c.revoke_semantic(&edges[&("alpha", "beta")], "fixture owner", "fixture claim withdrawal").await.unwrap());
+    let retained = c.semantic_inventory(None, 20).await.unwrap();
+    let revoked = retained.iter().find(|claim| claim.manifest == edges[&("alpha", "beta")]).unwrap();
+    assert!(revoked.revoked && !revoked.retained && !revoked.active);
+    assert!(c.related_semantic(query("alpha"), 20).await.unwrap().attempts.is_empty());
 }
