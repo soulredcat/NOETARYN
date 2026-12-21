@@ -521,3 +521,55 @@ The supervisor collected 9,804 resource samples over the run. Device energy inte
 The installed evaluator's signed B1 training-pool exclusion receipts and the admitted token-corpus lineage were verified again at final reporting. A bounded native chat smoke loaded the exact final checkpoint and tokenizer, recorded one complete generated-input conversation pair and successfully inspected its timestamps, stop reason and checkpoint binding. This tests frozen inference and record integrity. B1's real independent factual, instruction, language, dialogue and abstention assessments and its assistant-only tuning stage remain pending. Internal validation does not establish independent conversational or scientific qualification.
 
 The exact private plan, supervisor state and resource measurements, training log, final checkpoint and internal evaluation report were published to the local catalog. The experiment references the admitted token manifest, the checkpoint references the experiment, and the internal evaluation references the checkpoint and token manifest. Final catalog verification checked 9,360 objects and 95,937,057,703 logical bytes with zero missing, corrupt or size-mismatched objects. The finished service was disabled after successful exit. The supervisor's restart implementation was validated on generated fixtures; the registered run required no recovery.
+
+## E011 — B1 packed dialogue tuning (b1-dialogue-packed)
+
+Pre-registered in [B1-DIALOGUE.md](docs/experiments/B1-DIALOGUE.md) (commit `0b88ef0`) before any actual dialogue weight update. The owner authorized the 125,184,000-parameter E010 base as the frozen parent, context 1,024, 15,447 updates, 63,270,912 physical positions and a two-hour runtime limit. The source revision `630f5b7` was measured and the algorithm table frozen. The objective uses assistant and end-of-turn targets with independent packed context, a new optimizer and the registered learning-rate schedule.
+
+Status: **completed; pipeline criteria and the internal assistant learning hypothesis passed.** The registered schedule completed on the first attempt and used 32,431,766 supervised targets (51.26% of physical positions). The total elapsed time was 2,451.4 seconds (40.86 minutes) within the 7,200-second budget, including waiting for sufficient device memory. Training and scoring inside the native loop took 1,990.6 seconds (33.18 minutes). All 16 checkpoint receipts verified; the version-4 final checkpoint bound the unchanged E010 parent, tokenizer, corpus, model and packing objective, and native verification passed. Every logged metric was finite. Training loss decreased from 2.791482 nats per target at step 1 to 2.275899 at step 15,447.
+
+The fixed internal dialogue split contains 34 documents and 42,662 assistant text bytes. The frozen base measures 1.0307365229205654 assistant bits per byte on this split.
+
+| Step | Physical training positions | Assistant bits per byte |
+|---:|---:|---:|
+| 1,000 | 4,096,000 | 1.010471 |
+| 2,000 | 8,192,000 | 1.012932 |
+| 3,000 | 12,288,000 | 1.006855 |
+| 4,000 | 16,384,000 | 1.014991 |
+| 5,000 | 20,480,000 | 1.022560 |
+| 6,000 | 24,576,000 | 1.012127 |
+| 7,000 | 28,672,000 | 1.012260 |
+| 8,000 | 32,768,000 | 1.009324 |
+| 9,000 | 36,864,000 | 1.008870 |
+| 10,000 | 40,960,000 | 1.007593 |
+| 11,000 | 45,056,000 | 1.001566 |
+| 12,000 | 49,152,000 | 0.993588 |
+| 13,000 | 53,248,000 | 0.996900 |
+| 14,000 | 57,344,000 | 1.002874 |
+| 15,000 | 61,440,000 | 1.002247 |
+| 15,447 | 63,270,912 | 1.003642 |
+
+The final assistant score of 1.0036418201988633 is 2.63% lower than the frozen base score and was reproduced exactly by the separate frozen-checkpoint validator. The lowest intermediate score was 0.9935879652308242 at step 12,000. The pre-registered final checkpoint is retained as the dialogue candidate. The small internal validation split and single seed limit the conclusion to this run; the independent B1 evaluation measures generalization and the separately authored task families.
+
+**General-language retention regressed.** The separate frozen-checkpoint FP32 measurement on the exact same 6,418-document, 23,279,167-byte internal general validation split returned 1.459035442240874 bits per byte, compared with E010's 0.9703196667929854. The increase is 0.488716 bits per byte (50.37%). The assistant-only tuning configuration yields a small improvement on its own target distribution and substantial degradation on the earlier general distribution. This mixed result makes preservation of general language competence an open research problem. Retain the base and tuned checkpoint lineages unchanged for the pre-registered independent comparison. The internal result is not the independent article-retention verdict (K1).
+
+| Resource measure | Observed value |
+|---|---:|
+| Effective physical positions/s (supervisor wall time) | 25,810 |
+| Native physical positions/s (training, validation and checkpoints) | 31,786 |
+| Median logged physical positions/s | 34,123 |
+| Effective supervised positions/s (native loop) | 16,293 |
+| Peak sampled training-process VRAM | 3.672 GiB |
+| Peak observed training-process RSS | 4.951 GiB |
+| Mean sampled device utilization | 94.67% |
+| Maximum sampled device temperature | 65 °C |
+| Minimum available host memory | 14.171 GiB |
+| Minimum available disk space | 28.420 GiB |
+| Sampled training-process CPU time | 1,931.41 s |
+| Observed device energy | 0.137 kWh |
+
+The 196 resource samples cover the active attempt. Observed device energy integrates whole-device power over 1,986.6 seconds and includes other activity on the shared device. The packed window accounting and measured throughput are recorded separately from learned capability. Two pre-registration read-only-table refusals and the corrective engine validation are documented in B1-DIALOGUE.md and ACCELERATION.md; the actual run had no restart or parameter change. Raw measurements and hardware identities remain private.
+
+The native CUDA conversation smoke loaded the exact tuned checkpoint and tokenizer, recorded a complete generated-input conversation pair and stopped at its 24-token limit. The streaming record inspector verified the checkpoint and timestamps. The smoke establishes operation of the local interface. The independently authored B1 examination and signed decision remain pending, and the tuned candidate has not been promoted.
+
+The private experiment manifest binds the admitted token manifest and the E010 base checkpoint manifest. The final checkpoint and internal evaluation are child lineages. The complete catalog integrity verification checked 9,385 objects and 97,442,060,222 logical bytes with zero missing, corrupt or size-mismatched objects. The supervisor was disabled after successful completion. Both original checkpoint identities, the private pre-registration, all logs and validation reports remain available for the independent examination and subsequent research.
