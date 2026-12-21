@@ -15,5 +15,6 @@ pub mod conversation;
 pub mod custody;
 pub mod exam;
 pub mod holdout;
+pub mod memory;
 pub mod protocol;
 pub mod sign;

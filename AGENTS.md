@@ -107,10 +107,11 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/` | Library root: custody (account, permissions) and signing |
 | `crates/noetaryn-eval/tests/` | End-to-end evaluator commands and signed receipt verification |
 | `crates/noetaryn-eval/src/conversation/` | B1 protocols, verified corpus bindings, privately authored tasks and aggregate scoring |
+| `crates/noetaryn-eval/src/memory/` | B3 private episodic retrieval protocols, relevance judgments and aggregate ranking comparisons |
 | `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
-| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic and conversation protocols, held-out pools, signed logs, verification |
+| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
 | `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, lexical retrieval and semantic record identities |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |

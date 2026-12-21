@@ -8,6 +8,7 @@ mod conversation;
 mod declared;
 mod dispatch;
 mod log;
+mod memory;
 mod pools;
 mod verify;
 

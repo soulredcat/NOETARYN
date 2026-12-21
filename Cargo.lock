@@ -601,6 +601,7 @@ dependencies = [
  "clap",
  "getrandom",
  "libc",
+ "noetaryn-cognition",
  "noetaryn-learn",
  "noetaryn-store",
  "noetaryn-text",

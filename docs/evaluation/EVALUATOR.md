@@ -37,6 +37,7 @@ The statement kinds are:
 - `holdout`: the unsplit pool, its document counts, the rates per kind, the held-out counts and text bytes, and the SHA-256 of the held-out identities.
 - `training-pool`: one training pool checked against a hold-out: its digest, document counts, the deduplication policy, and the identity, exact and near-duplicate violations with the first identities of each.
 - `declare-conversation`, `seal-conversation`, `score-conversation`, `decision-conversation`: the B1 corpus binding, sealed question digest and counts, aggregate candidate metrics and the decision under the declared rules.
+- `declare-memory`, `seal-memory`, `score-memory`: the B3 examiner-approved ranking protocol, private exam identity and aggregate retrieval metrics with the declared rule outcomes.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
 
@@ -165,6 +166,28 @@ python3 tools/evaluator/b1_evaluate.py PRIVATE_ROOT PRIVATE_ROOT/b1-protocol.jso
 ```
 
 The script verifies current corpus admission, the installed binary and signing key, the exact binding, receipt sequence and candidate identities. It resumes declaration, sealing, scoring and decision from the verified log without consuming another role slot for a completed submission. The private receipts directory is `PRIVATE_ROOT/data/private/b1/evaluation-<protocol>/`.
+
+## Episodic retrieval protocols (B3)
+
+The B3 ranking evaluation measures the existing CPU lexical retrieval implementation over a fixed set of independently provisioned records. It invokes the same `LexicalQuery` used by the catalog's episodic receiver. The independent evaluator supplies both the records and the relevance judgments; only query text and record bytes reach this retrieval implementation. It compares lexical ranking with a query-independent observation-order control over the same bounded set and output limit. Ground truth includes relevant records outside that bounded set, so a missed record still reduces recall.
+
+The examiner, through operating-system access, places `memory-protocols/NAME.json` inside the evaluator's private state directory **before** authoring or selecting the exam. This is an owner-approved protocol, with the following fields:
+
+- `format: noetaryn.memory-protocol`, `format_version: 1`, `name`, and the SHA-256 of the installed evaluator binary as `evaluator_sha256`.
+- `scan_limit` (1–1,000 records), `top` (1–scan limit), `minimum_queries_per_class` (1–333) and `max_total_scanned_bytes` (lexical record bytes over all queries, at most 16 GiB).
+- `minimum_direct_recall`, `minimum_paraphrase_recall`, `maximum_absent_hit_rate` and `minimum_mrr_gain`; these are rates in [0, 1]. The gain is the difference in mean reciprocal rank between the two methods, averaged equally over the two positive query classes.
+
+The owner decides these thresholds and budgets before signing the declaration. After registration, the examiner supplies `memory-exams/NAME.json` with `format: noetaryn.memory-exam`, `format_version: 1`, `records` (complete typed JSONL conversation records represented as strings, at most 1,000 records and 1 MiB per record), and `queries` (at most 1,000). Each query has its text in `query`, a `class` of `direct`, `paraphrase` or `absent`, and `relevant` containing the exact SHA-256 identities of all independently judged relevant transcript records. Absent queries have an empty relevance set. Use independently authored synthetic records or explicitly authorized private episodes; the candidate must have no access to the exam, its relevance judgments or its authoring material. Both examiner directories must have mode 0700 and the supplied files must be private regular files owned by the evaluator.
+
+```sh
+tools/evaluator/run.sh declare-memory --protocol NAME
+tools/evaluator/run.sh score-memory --protocol NAME
+tools/evaluator/run.sh log --protocol NAME > memory-receipts.jsonl
+```
+
+No protocol or exam contents are accepted on standard input. The declaration pins the exact protocol bytes and running binary. The scorer validates the exam, seals its private bytes by digest before scoring and returns an existing signed result on repeat. A recovery after sealing checks the exact exam digest again. Logs contain aggregate outcomes and identities only.
+
+The scored set is ordered by observation time and then record digest. Direct and paraphrase results report macro recall, precision, reciprocal rank and hit counts. Hit and nonempty-result rates include Wilson 95% intervals. The absent category reports how often any result was returned and leaves relevance-based metrics undefined. A returned distractor is therefore visible even where there is no relevant record. The receipt records common record preparation time, per-method retrieval time, actual lexical records and bytes scanned, and elapsed evaluation time. This is a ranking-layer comparison using transcript identities. Catalog rights, CAS integrity, retention enforcement and graph traversal are separately tested through their actual interfaces. End-to-end knowledge retention, learned retrieval, and downstream answer quality require separately registered experiments through the same independent authority. The installed B1 evaluator and its protocol remain preserved until the owner approves an evaluator upgrade.
 
 ## Use (researcher)
 ```sh

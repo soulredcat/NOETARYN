@@ -85,6 +85,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-provisioned B3 memory retrieval protocol.
+    DeclareMemory {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Seal and evaluate the private B3 memory retrieval exam once.
+    ScoreMemory {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]
