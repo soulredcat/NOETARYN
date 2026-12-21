@@ -38,6 +38,7 @@ The statement kinds are:
 - `training-pool`: one training pool checked against a hold-out: its digest, document counts, the deduplication policy, and the identity, exact and near-duplicate violations with the first identities of each.
 - `declare-conversation`, `seal-conversation`, `score-conversation`, `decision-conversation`: the B1 corpus binding, sealed question digest and counts, aggregate candidate metrics and the decision under the declared rules.
 - `declare-memory`, `seal-memory`, `score-memory`: the B3 examiner-approved ranking protocol, private exam identity and aggregate retrieval metrics with the declared rule outcomes.
+- `declare-retention`, `seal-retention`, `score-retention`: the B3 frozen working-context comparison, private paired trial identity, registered checkpoint and aggregate recall outcomes.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
 
@@ -188,6 +189,27 @@ tools/evaluator/run.sh log --protocol NAME > memory-receipts.jsonl
 No protocol or exam contents are accepted on standard input. The declaration pins the exact protocol bytes and running binary. The scorer validates the exam, seals its private bytes by digest before scoring and returns an existing signed result on repeat. A recovery after sealing checks the exact exam digest again. Logs contain aggregate outcomes and identities only.
 
 The scored set is ordered by observation time and then record digest. Direct and paraphrase results report macro recall, precision, reciprocal rank and hit counts. Hit and nonempty-result rates include Wilson 95% intervals. The absent category reports how often any result was returned and leaves relevance-based metrics undefined. A returned distractor is therefore visible even where there is no relevant record. The receipt records common record preparation time, per-method retrieval time, actual lexical records and bytes scanned, and elapsed evaluation time. This is a ranking-layer comparison using transcript identities. Catalog rights, CAS integrity, retention enforcement and graph traversal are separately tested through their actual interfaces. End-to-end knowledge retention, learned retrieval, and downstream answer quality require separately registered experiments through the same independent authority. The installed B1 evaluator and its protocol remain preserved until the owner approves an evaluator upgrade.
+
+## Working-context retention protocols (B3)
+
+A working-context retention protocol measures one immutable tokenizer-v2 checkpoint under three prompt conditions. The examiner places `retention-protocols/NAME.json` in the private evaluator state directory before authoring the exam. The binding contains `protocol`, the exact canonical `tokenizer_spec_json` string and `merges` byte array. The protocol fields are:
+
+- `format: noetaryn.retention-protocol`, `format_version: 1`, `name`, and `evaluator_sha256`.
+- `checkpoint_sha256`, `checkpoint_bytes` and `tokenizer` identify the one frozen candidate and its tokenizer. The `scoring` field selects `cpu` or `cuda` before scoring.
+- `context_tokens` (5–65,536, within the candidate's context), `max_answer_tokens` (1–256), `max_total_positions` (the sum of all three prompt lengths and reserved generated positions per trial, at most 2^30) and `minimum_queries_per_class` (1–333).
+- `minimum_immediate_accuracy`, `minimum_interference_accuracy`, `minimum_absent_accuracy`, and `minimum_positive_gain` are owner-declared rates in [0, 1]. The gain is paired positive-query accuracy with the relevant history minus accuracy with its matched control.
+
+After declaration, the examiner supplies `retention-exams/NAME.json` with `format: noetaryn.retention-exam`, `format_version: 1` and `tasks` (at most 1,000). A task contains `class` (`immediate`, `interference`, or `absent`), `history` and `control_history` (distinct complete typed timestamped JSONL conversation records as strings, at most 1 MiB each), `query`, `answers` (1–32 nonempty accepted strings), and `evidence_turn` (zero-based user/assistant pair index, or null for absent trials). Use new independently authored material or records whose use was explicitly authorized. For positive tasks the evaluator requires an accepted answer to occur in the designated pair only, and none to appear in the query or matched control. The immediate pair must be the last pair; interference requires a later pair. Absent tasks use examiner-authored acceptable abstention answers. The examiner determines the correct relevance and answer semantics. Histories are re-encoded from their stored text and must have the same number of pairs and produce equal-length framed prompts. The exact transcript bytes remain in the private exam. Both provision directories and files follow the evaluator's existing private ownership and mode requirements.
+
+```sh
+tools/evaluator/run.sh declare-retention --protocol NAME
+tools/evaluator/run.sh score-retention --protocol NAME < PRIVATE/frozen-checkpoint.safetensors
+tools/evaluator/run.sh log --protocol NAME > retention-receipts.jsonl
+```
+
+The declaration pins the binding bytes and running evaluator binary. The scorer checks the candidate digest and tokenizer before sealing the exam by digest. It runs all three conditions through the same frozen model with the same answer limit. The history and matched-control prompts consume equal input positions; the offline control has only the new query. Different generated lengths and actual per-condition decoding time are recorded. Correctness uses the examiner's normalized exact answers; invalid special-token outputs fail the trial. Per-class hit rates include Wilson 95% intervals, and the result counts positive trials improved or regressed against the matched control. The receipt records position consumption and elapsed evaluation time, and contains no private prompt, history, answer or training seed. Completed scores are recovered from the existing signed log and the sealed exam digest is rechecked after an interrupted score.
+
+The comparison measures fixed-weight working-context recall and interference. Learned retrieval and persistent neural consolidation require separate experiments, and the actual independent exam requires owner authorization. The B1 evaluation protocol and installed evaluator remain preserved until a separately approved upgrade.
 
 ## Use (researcher)
 ```sh

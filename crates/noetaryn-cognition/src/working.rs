@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The bounded token working context of one language conversation.
 
-use std::io;
+use std::borrow::Cow;
+use std::io::{self, BufRead};
 
 use noetaryn_store::Digest;
-use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
+use noetaryn_tokenizer::bpe::{Bpe, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
+
+use crate::conversation::{visit_record, RecordSummary, RecordTurn};
 
 use crate::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 
@@ -31,6 +34,40 @@ impl WorkingContext {
             return Err(invalid("a conversation needs a role-aware vocabulary and at least five context tokens"));
         }
         Ok(Self { tokenizer, vocabulary, capacity, tokens: vec![BOS], cached: 0, open_turn: false })
+    }
+
+    /// Replay the exact text of a complete, timestamped historical record
+    /// through the receiving tokenizer and the same role and capacity checks
+    /// as an interactive conversation. The caller supplies the record identity
+    /// and is responsible for its approval and current access.
+    pub fn replay_record(bpe: &Bpe, capacity: usize, expected: Digest, reader: impl BufRead,
+                         max_line_bytes: usize) -> io::Result<(Self, RecordSummary)> {
+        let mut context = Self::new(bpe.digest(), bpe.vocab_size(), capacity)?;
+        let mut encoder = bpe.encoder();
+        let report = visit_record(reader, max_line_bytes, |turn| {
+            match turn {
+                RecordTurn::User { text, .. } => {
+                    let mut ids = Vec::new();
+                    encoder.text(text, &mut ids);
+                    context.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
+                        Representation::BpeTokens { tokenizer: context.tokenizer, ids: Cow::Owned(ids) })?)?;
+                }
+                RecordTurn::Assistant { text, .. } => {
+                    let mut ids = Vec::new();
+                    encoder.text(text, &mut ids);
+                    for id in ids {
+                        context.push_reply(id)?;
+                    }
+                    context.finish_turn()?;
+                }
+            }
+            Ok(())
+        })?;
+        if report.record_sha256 != expected || !report.complete_pairs || !report.timestamps_complete
+            || !report.timestamps_monotonic || report.user_turns == 0 {
+            return Err(invalid("historical record is incomplete or differs from its approved identity"));
+        }
+        Ok((context, report))
     }
 
     /// Begin a user turn and reserve the assistant's end-of-turn marker.

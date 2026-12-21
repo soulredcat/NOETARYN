@@ -40,7 +40,7 @@ pub enum ResponseFormat {
     Lines { count: usize },
 }
 
-fn normalized(text: &str) -> String {
+pub(crate) fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 

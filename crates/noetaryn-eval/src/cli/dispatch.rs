@@ -239,9 +239,11 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::ConversationStatus { protocol } => conversation::status(&state, &protocol),
         Cmd::DeclareMemory { protocol } => memory::declare(&state, &protocol),
         Cmd::ScoreMemory { protocol } => memory::score(&state, &protocol),
+        Cmd::DeclareRetention { protocol } => memory::declare_retention(&state, &protocol),
+        Cmd::ScoreRetention { protocol } => memory::score_retention(&state, &protocol),
         Cmd::Log { protocol: Some(protocol), .. } => {
             let dir = state.protocol_dir(&protocol)?;
-            if dir.join("binding.json").is_file() || dir.join("memory-protocol.json").is_file() {
+            if dir.join("binding.json").is_file() || dir.join("memory-protocol.json").is_file() || dir.join("retention-binding.json").is_file() {
                 log::print_log(&dir.join("log.jsonl"))
             } else {
                 log::print_log(&Declared::open(&state, &protocol)?.log_path())

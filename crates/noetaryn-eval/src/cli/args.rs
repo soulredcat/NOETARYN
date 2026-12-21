@@ -95,6 +95,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-provisioned frozen working-memory comparison.
+    DeclareRetention {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score the registered checkpoint (on stdin) on the private retention trials.
+    ScoreRetention {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]
