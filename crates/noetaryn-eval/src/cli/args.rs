@@ -135,6 +135,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare a frozen reviewed-graph answer evaluation.
+    DeclareSemanticRecall {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score the registered frozen checkpoint (stdin) using reviewed semantic context.
+    ScoreSemanticRecall {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

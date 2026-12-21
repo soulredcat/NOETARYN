@@ -108,10 +108,10 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/` | Library root: custody (account, permissions) and signing |
 | `crates/noetaryn-eval/tests/` | End-to-end evaluator commands and signed receipt verification |
 | `crates/noetaryn-eval/src/conversation/` | B1 protocols, verified corpus bindings, privately authored tasks and aggregate scoring |
-| `crates/noetaryn-eval/src/cli/memory/` | Examiner-private episodic ranking, catalog retrieval, frozen retention, catalog recall and reviewed-graph evaluation commands |
+| `crates/noetaryn-eval/src/cli/memory/` | Examiner-private episodic ranking, catalog retrieval, frozen retention, catalog recall and reviewed-graph retrieval and recall commands |
 | `crates/noetaryn-eval/src/memory/` | B3 private episodic, catalog retrieval, working-context retention, recall and semantic graph comparisons |
 | `crates/noetaryn-eval/src/memory/recall/` | Frozen catalog-conditioned recall protocols, bounded history assembly and aggregate scoring |
-| `crates/noetaryn-eval/src/memory/semantic/` | Independent reviewed-graph protocols, scan/path reference audit and scoring |
+| `crates/noetaryn-eval/src/memory/semantic/` | Independent reviewed-graph protocols, scan/path reference audit, bounded semantic context and frozen answer scoring |
 | `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |

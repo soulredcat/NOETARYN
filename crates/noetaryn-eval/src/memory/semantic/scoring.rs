@@ -7,7 +7,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Instant;
 
-use noetaryn_catalog::{Catalog, SemanticInfo};
+use noetaryn_catalog::{Catalog, SemanticAssociations, SemanticInfo, SemanticRelated};
 use noetaryn_cognition::message::{CognitiveMessage, Representation};
 use noetaryn_cognition::semantic::{MAX_SEMANTIC_RECORD_BYTES, SEMANTIC_COMPONENT};
 use noetaryn_store::{Digest, ObjectStore};
@@ -76,6 +76,7 @@ impl GraphMetrics {
 #[derive(Default)]
 struct VerifiedClaims {
     manifests: BTreeSet<Digest>,
+    records: Option<BTreeMap<Digest, Vec<u8>>>,
     bytes: u64,
     seconds: f64,
 }
@@ -101,6 +102,9 @@ impl VerifiedClaims {
             return Err(invalid("private semantic record changed or lost access during verification"));
         }
         self.manifests.insert(claim.manifest);
+        if let Some(records) = &mut self.records {
+            records.insert(claim.manifest, bytes);
+        }
         self.bytes += size;
         self.seconds += started.elapsed().as_secs_f64();
         Ok(())
@@ -130,21 +134,39 @@ fn adjacent_concepts(root: Digest, claims: &[SemanticInfo]) -> Vec<Digest> {
         .filter(|id| distinct.insert(*id)).collect()
 }
 
-pub async fn evaluate_semantic_memory(catalog: &mut Catalog, cas: Arc<dyn ObjectStore>,
-                                      protocol: &SemanticMemoryProtocol, exam: &SemanticMemoryExam) -> io::Result<SemanticMemoryEvaluation> {
-    let started = Instant::now();
-    exam.validate(protocol)?;
-    exam.check_catalog(catalog).await?;
-    let preparation_seconds = started.elapsed().as_secs_f64();
-    let mut adjacency = GraphMetrics::default();
-    let mut association = GraphMetrics::default();
-    let mut verified = VerifiedClaims::default();
-    let mut reference_seconds = 0.0;
-    for query in &exam.queries {
+/// Shared, sealed retrieval and reference audit. Language-context evaluation
+/// retains the verified canonical bytes within the same verification budget.
+pub(super) struct SemanticAudit<'a> {
+    protocol: &'a SemanticMemoryProtocol,
+    exam: &'a SemanticMemoryExam,
+    adjacency: GraphMetrics,
+    association: GraphMetrics,
+    verified: VerifiedClaims,
+    preparation_seconds: f64,
+    reference_seconds: f64,
+    audited_queries: usize,
+}
+
+impl<'a> SemanticAudit<'a> {
+    pub async fn prepare(catalog: &mut Catalog, protocol: &'a SemanticMemoryProtocol,
+                         exam: &'a SemanticMemoryExam, retain_records: bool) -> io::Result<Self> {
         let started = Instant::now();
-        let expected_related = reference::related(&exam.claims, query.root, protocol.scan_limit);
-        let expected_associated = reference::associated(&exam.claims, query.root, protocol.depth_limit, protocol.scan_limit);
-        reference_seconds += started.elapsed().as_secs_f64();
+        exam.validate(protocol)?;
+        exam.check_catalog(catalog).await?;
+        Ok(Self { protocol, exam, adjacency: GraphMetrics::default(), association: GraphMetrics::default(),
+            verified: VerifiedClaims { records: retain_records.then(BTreeMap::new), ..VerifiedClaims::default() },
+            preparation_seconds: started.elapsed().as_secs_f64(), reference_seconds: 0.0, audited_queries: 0 })
+    }
+
+    pub async fn retrieve_next(&mut self, catalog: &mut Catalog, cas: Arc<dyn ObjectStore>)
+        -> io::Result<(SemanticRelated, SemanticAssociations)> {
+        let query = self.exam.queries.get(self.audited_queries)
+            .ok_or_else(|| invalid("semantic audit exceeds its registered queries"))?;
+        let protocol = self.protocol;
+        let started = Instant::now();
+        let expected_related = reference::related(&self.exam.claims, query.root, protocol.scan_limit);
+        let expected_associated = reference::associated(&self.exam.claims, query.root, protocol.depth_limit, protocol.scan_limit);
+        self.reference_seconds += started.elapsed().as_secs_f64();
         let message = || CognitiveMessage::new(SEMANTIC_COMPONENT, Representation::Concept { identity: query.root });
         let started = Instant::now();
         let related = catalog.related_semantic(message()?, protocol.scan_limit).await
@@ -153,7 +175,7 @@ pub async fn evaluate_semantic_memory(catalog: &mut Catalog, cas: Arc<dyn Object
         if related != expected_related {
             return Err(invalid("native adjacency scan differs from the sealed graph"));
         }
-        adjacency.add(query, &GraphResult { concepts: adjacent_concepts(query.root, &related.claims),
+        self.adjacency.add(query, &GraphResult { concepts: adjacent_concepts(query.root, &related.claims),
             claims: related.claims.iter().collect(), scanned: related.scanned, inactive: related.inactive_sources,
             scan_stop: related.scan_limit_reached, depth_stop: false, seconds });
 
@@ -164,36 +186,70 @@ pub async fn evaluate_semantic_memory(catalog: &mut Catalog, cas: Arc<dyn Object
         if associated != expected_associated {
             return Err(invalid("native association scan or discovery paths differ from the sealed graph"));
         }
-        association.add(query, &GraphResult {
+        self.association.add(query, &GraphResult {
             concepts: associated.nodes.iter().skip(1).map(|node| node.concept).collect(),
             claims: associated.associations.iter().map(|entry| &entry.claim).collect(), scanned: associated.scanned,
             inactive: associated.inactive_sources, scan_stop: associated.scan_budget_exhausted,
             depth_stop: associated.depth_budget_exhausted, seconds,
         });
         for claim in related.claims.iter().chain(associated.associations.iter().map(|entry| &entry.claim)) {
-            verified.verify(catalog, Arc::clone(&cas), claim, protocol.max_verified_bytes).await?;
+            self.verified.verify(catalog, Arc::clone(&cas), claim, protocol.max_verified_bytes).await?;
         }
+        self.audited_queries += 1;
+        Ok((related, associated))
     }
-    exam.check_catalog(catalog).await?;
-    adjacency.finish();
-    association.finish();
-    let direct = &association.classes[&SemanticQueryClass::Direct];
-    let multi = &association.classes[&SemanticQueryClass::Multihop];
-    let absent = &association.classes[&SemanticQueryClass::Absent];
-    let gain = multi.concepts.mean_recall.unwrap_or_default()
-        - adjacency.classes[&SemanticQueryClass::Multihop].concepts.mean_recall.unwrap_or_default();
-    let rules = BTreeMap::from([
-        ("direct_recall", direct.concepts.mean_recall.unwrap_or_default() >= protocol.minimum_direct_recall),
-        ("multihop_recall", multi.concepts.mean_recall.unwrap_or_default() >= protocol.minimum_multihop_recall),
-        ("claim_recall", (direct.claims.mean_recall.unwrap_or_default() + multi.claims.mean_recall.unwrap_or_default()) / 2.0
-            >= protocol.minimum_claim_recall),
-        ("absent_hit_rate", absent.claims.nonempty_rate.map_or(0.0, |rate| rate.rate) <= protocol.maximum_absent_hit_rate),
-        ("multihop_gain", gain >= protocol.minimum_multihop_gain),
-    ]);
-    Ok(SemanticMemoryEvaluation {
-        inventory_sha256: Digest::of(&serde_json::to_vec(&exam.claims).map_err(io::Error::other)?),
-        inventory_claims: exam.claims.len(), audited_queries: exam.queries.len(), adjacency, association,
-        verified_claims: verified.manifests.len(), verified_bytes: verified.bytes, verification_seconds: verified.seconds,
-        preparation_seconds, reference_seconds, multihop_recall_gain: gain, accepted: rules.values().all(|passed| *passed), rules,
-    })
+
+    /// Reuse the exact bytes verified by the retrieval audit, checking
+    /// current access again before supplying them to a language context.
+    pub async fn cached_record(&self, catalog: &mut Catalog, claim: &SemanticInfo) -> io::Result<&[u8]> {
+        let bytes = self.verified.records.as_ref().and_then(|records| records.get(&claim.manifest))
+            .ok_or_else(|| invalid("semantic context requested a claim outside its verified record cache"))?;
+        let current = catalog.semantic_info(&claim.manifest).await
+            .map_err(|_| invalid("private semantic context access recheck failed"))?;
+        if !current.active || current != *claim {
+            return Err(invalid("private semantic context claim changed or lost access"));
+        }
+        Ok(bytes)
+    }
+
+    pub async fn finish(mut self, catalog: &mut Catalog) -> io::Result<SemanticMemoryEvaluation> {
+        if self.audited_queries != self.exam.queries.len() {
+            return Err(invalid("semantic audit did not execute every sealed query"));
+        }
+        self.exam.check_catalog(catalog).await?;
+        self.adjacency.finish();
+        self.association.finish();
+        let direct = &self.association.classes[&SemanticQueryClass::Direct];
+        let multi = &self.association.classes[&SemanticQueryClass::Multihop];
+        let absent = &self.association.classes[&SemanticQueryClass::Absent];
+        let gain = multi.concepts.mean_recall.unwrap_or_default()
+            - self.adjacency.classes[&SemanticQueryClass::Multihop].concepts.mean_recall.unwrap_or_default();
+        let p = self.protocol;
+        let rules = BTreeMap::from([
+            ("direct_recall", direct.concepts.mean_recall.unwrap_or_default() >= p.minimum_direct_recall),
+            ("multihop_recall", multi.concepts.mean_recall.unwrap_or_default() >= p.minimum_multihop_recall),
+            ("claim_recall", (direct.claims.mean_recall.unwrap_or_default() + multi.claims.mean_recall.unwrap_or_default()) / 2.0
+                >= p.minimum_claim_recall),
+            ("absent_hit_rate", absent.claims.nonempty_rate.map_or(0.0, |rate| rate.rate) <= p.maximum_absent_hit_rate),
+            ("multihop_gain", gain >= p.minimum_multihop_gain),
+        ]);
+        Ok(SemanticMemoryEvaluation {
+            inventory_sha256: Digest::of(&serde_json::to_vec(&self.exam.claims).map_err(io::Error::other)?),
+            inventory_claims: self.exam.claims.len(), audited_queries: self.audited_queries,
+            adjacency: self.adjacency, association: self.association,
+            verified_claims: self.verified.manifests.len(), verified_bytes: self.verified.bytes,
+            verification_seconds: self.verified.seconds, preparation_seconds: self.preparation_seconds,
+            reference_seconds: self.reference_seconds, multihop_recall_gain: gain,
+            accepted: rules.values().all(|passed| *passed), rules,
+        })
+    }
+}
+
+pub async fn evaluate_semantic_memory(catalog: &mut Catalog, cas: Arc<dyn ObjectStore>,
+                                      protocol: &SemanticMemoryProtocol, exam: &SemanticMemoryExam) -> io::Result<SemanticMemoryEvaluation> {
+    let mut audit = SemanticAudit::prepare(catalog, protocol, exam, false).await?;
+    for _ in &exam.queries {
+        audit.retrieve_next(catalog, Arc::clone(&cas)).await?;
+    }
+    audit.finish(catalog).await
 }

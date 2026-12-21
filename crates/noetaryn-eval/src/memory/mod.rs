@@ -22,4 +22,4 @@ pub use catalog::{evaluate_catalog_memory, CatalogMemoryBinding, CatalogMemoryEv
 
 pub use recall::{CatalogRecallBinding, CatalogRecallExam, evaluate_catalog_recall, CatalogRecallEvaluation};
 
-pub use semantic::{evaluate_semantic_memory, SemanticMemoryEvaluation, SemanticMemoryExam, SemanticMemoryProtocol, SemanticQuery, SemanticQueryClass};
+pub use semantic::{evaluate_semantic_memory, SemanticMemoryEvaluation, SemanticMemoryExam, SemanticMemoryProtocol, SemanticQuery, SemanticQueryClass, SemanticRecallBinding, SemanticRecallExam, SemanticRecallTask, evaluate_semantic_recall, SemanticRecallEvaluation};
