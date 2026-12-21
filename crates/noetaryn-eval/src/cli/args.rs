@@ -105,6 +105,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-owned catalog episodic retrieval protocol.
+    DeclareCatalogMemory {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Seal and score the examiner's private catalog retrieval exam once.
+    ScoreCatalogMemory {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

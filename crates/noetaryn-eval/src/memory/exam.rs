@@ -62,7 +62,8 @@ pub enum QueryClass {
 pub struct RetrievalQuery {
     pub class: QueryClass,
     pub query: String,
-    /// Independently judged relevant records, identified by exact transcript bytes.
+    /// Independently judged relevance in the exam's identity namespace:
+    /// transcript digests for ranking-layer exams, manifests for catalog exams.
     pub relevant: BTreeSet<Digest>,
 }
 
@@ -119,21 +120,7 @@ impl MemoryExam {
         records.sort_by_key(|record| (record.created, record.digest));
         records.truncate(protocol.scan_limit);
 
-        let mut unique_queries = BTreeSet::new();
-        for query in &self.queries {
-            if query.query.len() > 16 << 10 || !unique_queries.insert(query.query.trim().to_lowercase())
-                || query.relevant.is_empty() != (query.class == QueryClass::Absent)
-                || !query.relevant.is_subset(&identities)
-            {
-                return Err(invalid("invalid or repeated private query or relevance judgment"));
-            }
-            query.lexical_query()?;
-        }
-        for class in [QueryClass::Direct, QueryClass::Paraphrase, QueryClass::Absent] {
-            if self.queries.iter().filter(|query| query.class == class).count() < protocol.minimum_queries_per_class {
-                return Err(invalid("insufficient private queries in a declared class"));
-            }
-        }
+        validate_queries(protocol, &self.queries, &identities)?;
         let scanned_bytes = records.iter().map(|record| record.bytes.len() as u64).sum::<u64>()
             * self.queries.len() as u64;
         if scanned_bytes > protocol.max_total_scanned_bytes {
@@ -145,4 +132,28 @@ impl MemoryExam {
     pub fn validate(&self, protocol: &MemoryProtocol) -> io::Result<()> {
         self.prepared(protocol).map(|_| ())
     }
+}
+
+/// Validate the independently authored relevance judgments against the sealed
+/// identity set, including records outside the bounded retrieval prefix.
+pub(super) fn validate_queries(protocol: &MemoryProtocol, queries: &[RetrievalQuery], identities: &BTreeSet<Digest>) -> io::Result<()> {
+    if !(1..=1_000).contains(&queries.len()) {
+        return Err(invalid("invalid private query count"));
+    }
+    let mut unique_queries = BTreeSet::new();
+    for query in queries {
+        if query.query.len() > 16 << 10 || !unique_queries.insert(query.query.trim().to_lowercase())
+            || query.relevant.is_empty() != (query.class == QueryClass::Absent)
+            || !query.relevant.is_subset(identities)
+        {
+            return Err(invalid("invalid or repeated private query or relevance judgment"));
+        }
+        query.lexical_query()?;
+    }
+    for class in [QueryClass::Direct, QueryClass::Paraphrase, QueryClass::Absent] {
+        if queries.iter().filter(|query| query.class == class).count() < protocol.minimum_queries_per_class {
+            return Err(invalid("insufficient private queries in a declared class"));
+        }
+    }
+    Ok(())
 }
