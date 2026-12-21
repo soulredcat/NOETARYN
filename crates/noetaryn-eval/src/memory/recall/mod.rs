@@ -85,7 +85,7 @@ impl CatalogRecallExam {
     }
 }
 
-mod context;
+pub(super) mod context;
 mod score;
 
 pub use score::{evaluate_catalog_recall, CatalogRecallEvaluation};

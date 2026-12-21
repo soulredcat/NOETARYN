@@ -251,11 +251,14 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::ScoreSemanticRecall { protocol } => memory::score_semantic_recall(&state, &protocol),
         Cmd::DeclareProcedureTransfer { protocol } => memory::declare_procedure_transfer(&state, &protocol),
         Cmd::ScoreProcedureTransfer { protocol } => memory::score_procedure_transfer(&state, &protocol),
+        Cmd::DeclarePersistentRetention { protocol } => memory::declare_persistent_retention(&state, &protocol),
+        Cmd::ScorePersistentRetention { protocol } => memory::score_persistent_retention(&state, &protocol),
         Cmd::Log { protocol: Some(protocol), .. } => {
             let dir = state.protocol_dir(&protocol)?;
             if dir.join("binding.json").is_file() || dir.join("memory-protocol.json").is_file() || dir.join("retention-binding.json").is_file()
                 || dir.join("catalog-memory-binding.json").is_file() || dir.join("catalog-recall-binding.json").is_file() || dir.join("semantic-memory-protocol.json").is_file()
-                || dir.join("semantic-recall-binding.json").is_file() || dir.join("procedure-transfer-binding.json").is_file() {
+                || dir.join("semantic-recall-binding.json").is_file() || dir.join("procedure-transfer-binding.json").is_file()
+                || dir.join("persistent-retention-binding.json").is_file() {
                 log::print_log(&dir.join("log.jsonl"))
             } else {
                 log::print_log(&Declared::open(&state, &protocol)?.log_path())

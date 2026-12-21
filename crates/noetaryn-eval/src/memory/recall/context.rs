@@ -18,12 +18,12 @@ use crate::custody::invalid;
 use super::super::catalog::{CatalogMemoryRecord, CatalogScan};
 use super::super::exam::{QueryClass, RetrievalQuery, MAX_RECORD_BYTES};
 use super::super::frozen::append_query;
-use super::CatalogRecallBinding;
+use super::super::frozen::FrozenContextSpec;
 
 #[derive(Debug, Default)]
-pub(super) struct HistoryUse {
+pub(in crate::memory) struct HistoryUse {
     pub prompt: Vec<u32>,
-    included: Vec<Digest>,
+    pub included: Vec<Digest>,
     included_bytes: u64,
     read_records: u64,
     read_bytes: u64,
@@ -33,7 +33,7 @@ pub(super) struct HistoryUse {
 }
 
 #[derive(Debug, Default, Serialize)]
-pub(super) struct ContextMetrics {
+pub(in crate::memory) struct ContextMetrics {
     pub queries_with_history: u64,
     pub records_read: u64,
     pub bytes_read: u64,
@@ -46,7 +46,7 @@ pub(super) struct ContextMetrics {
 }
 
 #[derive(Debug, Default)]
-pub(super) struct ContextMeasurements {
+pub(in crate::memory) struct ContextMeasurements {
     metrics: ContextMetrics,
     positives: BTreeMap<QueryClass, (u64, u64)>,
 }
@@ -78,24 +78,26 @@ impl ContextMeasurements {
 
 /// The same verified catalog read, transcript replay and ordered context
 /// assembly is used by both retrieval and observation-order histories.
-pub(super) struct RecallContext<'a> {
+pub(in crate::memory) struct RecallContext<'a> {
     pub catalog: &'a Catalog,
     pub cas: Arc<dyn ObjectStore>,
     pub scan: &'a CatalogScan<'a>,
-    pub binding: &'a CatalogRecallBinding,
+    pub candidate: &'a FrozenContextSpec,
+    pub max_history_bytes: u64,
+    pub max_total_replay_bytes: u64,
     pub bpe: &'a Bpe,
     pub total_replay_bytes: u64,
 }
 
 impl RecallContext<'_> {
     pub fn offline(&self, query: &str) -> io::Result<Vec<u32>> {
-        let p = &self.binding.candidate;
+        let p = self.candidate;
         append_query(WorkingContext::new(p.tokenizer, self.bpe.vocab_size(), p.context_tokens)?, self.bpe, p, query)
     }
 
     pub async fn history(&mut self, identities: &[Digest], query: &str, offline_tokens: usize) -> io::Result<HistoryUse> {
         let started = Instant::now();
-        let p = &self.binding.candidate;
+        let p = self.candidate;
         // The offline prompt already includes BOS and the new query's role
         // boundaries. Reserve the full answer and the closing marker.
         let mut history_room = p.context_tokens.checked_sub(offline_tokens + p.max_answer_tokens + 1)
@@ -109,11 +111,11 @@ impl RecallContext<'_> {
             }
             let entry = self.scan.prefix.iter().find(|entry| &entry.manifest == identity)
                 .ok_or_else(|| invalid("history identity is outside the sealed scan prefix"))?;
-            if entry.bytes > self.binding.max_history_bytes - used.read_bytes {
+            if entry.bytes > self.max_history_bytes - used.read_bytes {
                 used.byte_limit_reached = true;
                 break;
             }
-            if entry.bytes > self.binding.max_total_replay_bytes - self.total_replay_bytes {
+            if entry.bytes > self.max_total_replay_bytes - self.total_replay_bytes {
                 return Err(invalid("catalog recall exceeds its registered total replay-byte budget"));
             }
             self.total_replay_bytes += entry.bytes;

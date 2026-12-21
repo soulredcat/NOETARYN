@@ -58,16 +58,29 @@ pub(in crate::cli) fn declare_catalog_memory(state: &State, name: &str) -> io::R
 
 /// The examiner controls the local connection independently of the candidate.
 /// Neither the connection settings nor paths are part of the public receipt.
-pub(super) fn catalog_inputs(state: &State, name: &str) -> io::Result<(ConnectionSpec, PathBuf)> {
+fn catalog_directory(state: &State, name: &str) -> io::Result<PathBuf> {
     let root = state.root().join("catalog-memory-catalogs");
     check_private_dir(&root)?;
     let dir = root.join(name);
-    let bytes = private_input(&dir, "connection", 16 << 10)?;
+    check_private_dir(&dir)?;
+    Ok(dir)
+}
+
+fn catalog_inputs_at(dir: &Path) -> io::Result<(ConnectionSpec, PathBuf)> {
+    let bytes = private_input(dir, "connection", 16 << 10)?;
     let conninfo = std::str::from_utf8(&bytes).map_err(|_| invalid("invalid private catalog connection input"))?;
     let spec = ConnectionSpec::parse(conninfo.trim()).map_err(|_| invalid("invalid private catalog connection input"))?;
     let cas = dir.join("cas");
     check_private_dir(&cas)?;
     Ok((spec, cas))
+}
+
+pub(super) fn catalog_inputs(state: &State, name: &str) -> io::Result<(ConnectionSpec, PathBuf)> {
+    catalog_inputs_at(&catalog_directory(state, name)?)
+}
+
+pub(super) fn snapshot_inputs(state: &State, name: &str, snapshot: &str) -> io::Result<(ConnectionSpec, PathBuf)> {
+    catalog_inputs_at(&catalog_directory(state, name)?.join(snapshot))
 }
 
 pub(super) async fn connect_read_only(spec: &ConnectionSpec) -> io::Result<Catalog> {

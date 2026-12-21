@@ -13,6 +13,7 @@ use crate::conversation::normalized;
 use crate::custody::{check_name, invalid};
 
 use super::super::frozen::FrozenContextSpec;
+use super::super::exam::contains_phrase;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,21 +91,6 @@ pub struct ProcedureTransferExam {
     pub format_version: u32,
     pub procedures: Vec<ProcedureInfo>,
     pub tasks: Vec<ProcedureTransferTask>,
-}
-
-/// Whole phrases are checked without mistaking a short numeric answer for
-/// a substring of a different operand. This is a literal exposure check.
-pub(super) fn contains_phrase(text: &str, phrase: &str) -> bool {
-    let text = normalized(text);
-    let phrase = normalized(phrase);
-    text.match_indices(&phrase).any(|(start, _)| {
-        let end = start + phrase.len();
-        let begins_inside_word = phrase.starts_with(char::is_alphanumeric)
-            && text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
-        let ends_inside_word = phrase.ends_with(char::is_alphanumeric)
-            && text[end..].chars().next().is_some_and(char::is_alphanumeric);
-        !begins_inside_word && !ends_inside_word
-    })
 }
 
 impl ProcedureTransferExam {

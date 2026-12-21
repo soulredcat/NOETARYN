@@ -64,7 +64,7 @@ pub struct CatalogMemoryExam {
 }
 
 impl CatalogMemoryExam {
-    fn prefix(&self, binding: &CatalogMemoryBinding) -> &[CatalogMemoryRecord] {
+    pub(super) fn prefix(&self, binding: &CatalogMemoryBinding) -> &[CatalogMemoryRecord] {
         let mut bytes = 0;
         let count = self.records.iter().take(binding.protocol.scan_limit).take_while(|entry| {
             bytes += entry.bytes;

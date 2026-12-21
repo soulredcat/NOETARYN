@@ -52,7 +52,8 @@ pub async fn evaluate_catalog_recall(scorer: &mut impl WindowScorer, catalog: &C
     let retrieval = &exam.retrieval;
     let scan = CatalogScan::prepare(catalog, &binding.catalog, retrieval).await?;
     let mut comparison = MemoryComparison::new(retrieval.records.len(), scan.prefix.len(), started.elapsed().as_secs_f64());
-    let mut context = RecallContext { catalog, cas: Arc::clone(&cas), scan: &scan, binding, bpe: &bpe, total_replay_bytes: 0 };
+    let mut context = RecallContext { catalog, cas: Arc::clone(&cas), scan: &scan, candidate: p, max_history_bytes: binding.max_history_bytes,
+        max_total_replay_bytes: binding.max_total_replay_bytes, bpe: &bpe, total_replay_bytes: 0 };
     let mut retrieved_context = ContextMeasurements::default();
     let mut order_context = ContextMeasurements::default();
     let mut retrieved_prompts = Vec::with_capacity(retrieval.queries.len());

@@ -13,7 +13,8 @@ use serde::Serialize;
 use crate::custody::invalid;
 
 use super::audit::ProcedureAudit;
-use super::protocol::{contains_phrase, ProcedureTransferClass, ProcedureTransferTask};
+use super::protocol::{ProcedureTransferClass, ProcedureTransferTask};
+use super::super::exam::contains_phrase;
 use noetaryn_cognition::reviewed_context::{ContextBudget, ContextUse, ReviewedContext};
 
 #[derive(Debug)]

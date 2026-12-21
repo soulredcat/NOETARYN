@@ -12,8 +12,27 @@ use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::custody::{check_name, invalid};
+use crate::conversation::normalized;
 
 pub(super) const MAX_RECORD_BYTES: usize = 1 << 20;
+
+/// Whole phrases are checked without mistaking a short numeric answer for
+/// a substring of a different operand. This is a literal exposure check.
+pub(in crate::memory) fn contains_phrase(text: &str, phrase: &str) -> bool {
+    contains_normalized_phrase(&normalized(text), &normalized(phrase))
+}
+
+pub(in crate::memory) fn contains_normalized_phrase(text: &str, phrase: &str) -> bool {
+    if phrase.is_empty() { return false; }
+    text.match_indices(phrase).any(|(start, _)| {
+        let end = start + phrase.len();
+        let begins_inside_word = phrase.starts_with(char::is_alphanumeric)
+            && text[..start].chars().next_back().is_some_and(char::is_alphanumeric);
+        let ends_inside_word = phrase.ends_with(char::is_alphanumeric)
+            && text[end..].chars().next().is_some_and(char::is_alphanumeric);
+        !begins_inside_word && !ends_inside_word
+    })
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

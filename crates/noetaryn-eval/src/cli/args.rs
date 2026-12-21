@@ -155,6 +155,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare frozen persistent retention over baseline and matched growth catalogs.
+    DeclarePersistentRetention {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Score one frozen checkpoint on the sealed retention snapshots.
+    ScorePersistentRetention {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

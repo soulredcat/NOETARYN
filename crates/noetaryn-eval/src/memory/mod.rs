@@ -10,6 +10,7 @@ mod retention;
 mod retention_score;
 mod recall;
 mod procedure;
+mod persistence;
 mod semantic;
 
 pub use frozen::FrozenContextSpec;
@@ -26,3 +27,5 @@ pub use recall::{CatalogRecallBinding, CatalogRecallExam, evaluate_catalog_recal
 pub use semantic::{evaluate_semantic_memory, SemanticMemoryEvaluation, SemanticMemoryExam, SemanticMemoryProtocol, SemanticQuery, SemanticQueryClass, SemanticRecallBinding, SemanticRecallExam, SemanticRecallTask, evaluate_semantic_recall, SemanticRecallEvaluation};
 
 pub use procedure::{ProcedureTransferBinding, ProcedureTransferClass, ProcedureTransferExam, ProcedureTransferTask, evaluate_procedure_transfer, ProcedureTransferEvaluation};
+
+pub use persistence::{PersistentRetentionBinding, PersistentRetentionExam, evaluate_persistent_retention, PersistentRetentionEvaluation, RetentionCatalogs, RetentionCatalog};
