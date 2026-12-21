@@ -17,7 +17,7 @@ pub mod database;
 pub mod error;
 
 pub use catalog::{
-    Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeSearch, IntegrityReport, ProvenanceRecord, PublishReceipt,
+    Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits, IntegrityReport, ProvenanceRecord, PublishReceipt,
     ReconcileReport, ReviewStatus, RightsStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo,
     SemanticPathNode, SemanticReceipt, SemanticRelated, Verification,
 };

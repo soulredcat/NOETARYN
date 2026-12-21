@@ -3,7 +3,7 @@
 
 use std::io::Read;
 
-use noetaryn_catalog::EpisodeApproval;
+use noetaryn_catalog::{EpisodeApproval, EpisodeSearchLimits};
 use noetaryn_cognition::conversation::{Limits, RecordHeader, RecordTurn, Sampling, Stop};
 
 use super::*;
@@ -47,6 +47,7 @@ async fn episodic_admission_binds_checkpoint_and_retention_without_training_righ
     let receipt = c.register_episode(env.store(), path.clone(), ckpt.digest, approval.clone(), 4096, JOBS).await.unwrap();
     assert!(receipt.newly_published && receipt.episode.active);
     assert_eq!(receipt.episode.record, Digest::of(&record));
+    assert_eq!(receipt.episode.record_bytes, record.len() as u64);
     assert_eq!(receipt.episode.checkpoint, weights.sha256);
     assert_eq!(receipt.episode.checkpoint_manifest, ckpt.digest);
     assert!(!c.object_admitted(&receipt.episode.record).await.unwrap());
@@ -54,6 +55,11 @@ async fn episodic_admission_binds_checkpoint_and_retention_without_training_righ
     assert_eq!(c.active_episodes(10).await.unwrap(), vec![receipt.episode.clone()]);
     let search = c.search_episodes(env.store(), "approved answer", 10, 3, 4096).await.unwrap();
     assert_eq!(search.scanned, 1);
+    assert_eq!(search.scanned_bytes, record.len() as u64);
+    assert_eq!(search.reserved_bytes, record.len() as u64);
+    assert_eq!(search.attempts[0].manifest, receipt.episode.manifest);
+    assert_eq!(search.attempts[0].record, receipt.episode.record);
+    assert!(search.attempts[0].scanned);
     assert_eq!(search.hits[0].episode, receipt.episode.manifest);
     assert_eq!(search.hits[0].matched_terms, 2);
     let mut exported = Vec::new();
@@ -124,4 +130,49 @@ async fn elapsed_episode_retention_blocks_new_access() {
     assert!(!expired.active && !expired.revoked);
     assert!(c.open_episode(env.store(), &receipt.episode.manifest).await.is_err());
     assert!(c.active_episodes(10).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn episodic_byte_ceiling_binds_attempts_and_stops_before_the_next_record() {
+    let env = env_or_skip!();
+    let mut c = env.catalog().await;
+    let weights = env.put("checkpoint.safetensors", b"generated scan ceiling checkpoint");
+    let ckpt = manifest(ManifestKind::Checkpoint, vec![], vec![weights.clone()]);
+    c.publish(env.store(), &ckpt, Verification::Full, JOBS).await.unwrap();
+    for name in ["first", "second", "third"] {
+        let (path, _) = conversation(&env, weights.sha256, name, true);
+        c.register_episode(env.store(), path, ckpt.digest, approval(60), 4096, JOBS).await.unwrap();
+    }
+    let active = c.active_episodes(10).await.unwrap();
+    let first_bytes = active[0].record_bytes;
+    let total_bytes: u64 = active.iter().map(|entry| entry.record_bytes).sum();
+    let limits = EpisodeSearchLimits { scan_limit: 10, top: 3, max_line_bytes: 4096, max_scan_bytes: Some(first_bytes) };
+    let result = c.search_episodes_bounded(env.store(), "fixture", limits).await.unwrap();
+    assert_eq!((result.scanned, result.scanned_bytes, result.reserved_bytes), (1, first_bytes, first_bytes));
+    assert!(result.byte_limit_reached && !result.scan_limit_reached);
+    assert_eq!(result.attempts.len(), 1);
+    assert_eq!(result.attempts[0].manifest, active[0].manifest);
+    assert_eq!(result.attempts[0].record, active[0].record);
+    assert!(result.attempts[0].scanned);
+    assert_eq!(result.hits[0].episode, active[0].manifest);
+
+    let all = c.search_episodes_bounded(env.store(), "fixture", EpisodeSearchLimits {
+        max_scan_bytes: Some(total_bytes), ..limits
+    }).await.unwrap();
+    assert_eq!(all.scanned_bytes, total_bytes);
+    assert!(!all.byte_limit_reached);
+    assert_eq!(all.attempts.iter().map(|entry| entry.manifest).collect::<Vec<_>>(),
+        active.iter().map(|entry| entry.manifest).collect::<Vec<_>>());
+    let too_small = c.search_episodes_bounded(env.store(), "fixture", EpisodeSearchLimits {
+        max_scan_bytes: Some(first_bytes - 1), ..limits
+    }).await.unwrap();
+    assert!(too_small.byte_limit_reached && too_small.attempts.is_empty() && too_small.hits.is_empty());
+    assert_eq!((too_small.reserved_bytes, too_small.scanned_bytes), (0, 0));
+    c.revoke_episode(&active[0].manifest, "fixture owner", "fixture withdrawal").await.unwrap();
+    let after = c.search_episodes_bounded(env.store(), "fixture", EpisodeSearchLimits {
+        max_scan_bytes: Some(total_bytes), ..limits
+    }).await.unwrap();
+    assert_eq!(after.attempts.len(), 2);
+    assert!(after.attempts.iter().all(|entry| entry.manifest != active[0].manifest));
+    assert_eq!(after.scanned_bytes, total_bytes - first_bytes);
 }

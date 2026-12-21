@@ -61,6 +61,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |
 | `crates/noetaryn-catalog/src/` | Library root: error type, backup and restore |
 | `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, integrity |
+| `crates/noetaryn-catalog/src/catalog/episodes/` | Explicit episodic admission, access and bounded lexical retrieval |
 | `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission, current source access, revision history and bounded relationship retrieval |
 | `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
 | `crates/noetaryn-catalog/tests/` | Integration test suites of the catalog |

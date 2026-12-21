@@ -4,7 +4,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use noetaryn_catalog::{Catalog, EpisodeApproval};
+use noetaryn_catalog::{Catalog, EpisodeApproval, EpisodeSearchLimits};
 use noetaryn_store::ObjectStore;
 use serde_json::json;
 
@@ -28,10 +28,17 @@ pub(crate) async fn episode_cmd(cmd: EpisodeCmd) -> Res<u8> {
             let catalog = Catalog::open(&pg.spec()?).await?;
             print(&json!(catalog.active_episodes(limit).await?))?;
         }
-        EpisodeCmd::Search { pg, cas, query, scan_limit, top, max_line_bytes } => {
+        EpisodeCmd::Search { pg, cas, query, scan_limit, top, max_line_bytes, max_scan_bytes } => {
             let catalog = Catalog::open(&pg.spec()?).await?;
             let store: Arc<dyn ObjectStore> = open_cas(&cas, false)?;
-            print(&json!(catalog.search_episodes(store, &query, scan_limit, top, max_line_bytes).await?))?;
+            let result = if max_scan_bytes.is_some() {
+                catalog.search_episodes_bounded(store, &query, EpisodeSearchLimits {
+                    scan_limit, top, max_line_bytes, max_scan_bytes,
+                }).await?
+            } else {
+                catalog.search_episodes(store, &query, scan_limit, top, max_line_bytes).await?
+            };
+            print(&json!(result))?;
         }
         EpisodeCmd::Export { pg, cas, manifest } => {
             let catalog = Catalog::open(&pg.spec()?).await?;

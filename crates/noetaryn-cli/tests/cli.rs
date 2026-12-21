@@ -74,7 +74,14 @@ fn operator_workflow_publishes_and_detects_corruption() {
     let episode = admitted["episode"]["manifest"].as_str().unwrap();
     assert_eq!(admitted["episode"]["active"], true);
     assert_eq!(json_ok(cli(cwd, &pg, &["episode", "list"]))[0]["manifest"], episode);
-    assert_eq!(json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question"]))["hits"][0]["episode"], episode);
+    let search = json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question"]));
+    assert_eq!(search["hits"][0]["episode"], episode);
+    assert_eq!(search["scanned_bytes"], text.len());
+    assert_eq!(search["attempts"][0]["record"], admitted["episode"]["record"]);
+    let too_small = json_ok(cli(cwd, &pg, &["episode", "search", "--cas", root_s, "--query", "question", "--max-scan-bytes", "1"]));
+    assert_eq!(too_small["byte_limit_reached"], true);
+    assert_eq!(too_small["scanned_bytes"], 0);
+    assert_eq!(too_small["hits"], serde_json::json!([]));
     let exported = cli(cwd, &pg, &["episode", "export", "--cas", root_s, episode]);
     assert!(exported.status.success());
     assert_eq!(exported.stdout, text.as_bytes());

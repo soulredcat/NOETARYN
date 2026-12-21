@@ -26,7 +26,7 @@ Use the permanent contracts in STORAGE.md, HARDWARE.md and LANGUAGES.md from the
 
 The first versioned cognitive message and bounded working context are specified in [B2](../phases/B2.md). The existing local language component is the first consumer. Its opt-in conversation record has a streaming, read-only integrity inspector for future approved episodic memory. Cognitive messages and the context grant no execution or publication authority.
 
-Approved episodic records use the separate [B3](../phases/B3.md) catalog admission and expiry interface. Their approval cannot grant training rights, and the candidate cannot publish them.
+Approved episodic records use the separate [B3](../phases/B3.md) catalog admission and expiry interface. Their approval cannot grant training rights, and the candidate cannot publish them. The lexical retrieval receiver exposes an optional logical-byte ceiling, the exact attempted manifest and transcript identities, and scan completion and access metadata for reproducible evaluation.
 
 Reviewed semantic statements use the B3 versioned concept representation, immutable source-bound records and append-only catalog reviews. The `semantic-memory` receiver implements bounded adjacency lookup and breadth-first associative traversal along explicit relationships, with exact claim identities on discovery paths and shared depth and scan limits. Source rights, retention and supersession govern access; facts and unresolved or disputed claims remain distinguishable through the human review status. Current integration is through the operator CLI and generated fixtures. Candidate evidence assessment and verification remain separate research mechanisms.
 

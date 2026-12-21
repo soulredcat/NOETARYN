@@ -54,6 +54,9 @@ pub(super) enum EpisodeCmd {
         scan_limit: u32,
         #[arg(long, default_value_t = 10)]
         top: u32,
+        /// Maximum cataloged logical bytes reserved for scan attempts.
+        #[arg(long)]
+        max_scan_bytes: Option<u64>,
         #[arg(long, default_value_t = 16 * 1024 * 1024)]
         max_line_bytes: usize,
     },

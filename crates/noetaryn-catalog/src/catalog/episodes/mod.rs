@@ -2,24 +2,26 @@
 //! Owner-approved episodic records, with immutable checkpoint provenance and
 //! a separate bounded memory-access decision. No training rights are granted.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use noetaryn_cognition::conversation::{inspect_record, RecordSummary};
-use noetaryn_cognition::message::{CognitiveMessage, Representation};
-use noetaryn_cognition::retrieval::{LexicalQuery, RetrievalHit, EPISODIC_COMPONENT};
-use noetaryn_store::{Digest, Manifest, ManifestKind, ObjectRef, ObjectStore, VerifyOutcome};
+use noetaryn_store::{Digest, Manifest, ManifestKind, ObjectRef, ObjectStore};
 use serde::Serialize;
-use tokio_postgres::{Row, Transaction};
+use tokio_postgres::Transaction;
 
 use crate::error::CatalogError;
 use super::{Catalog, Verification};
 use super::memory::MemoryRegistration;
+
+mod access;
+mod search;
+
+pub use search::{EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits};
 
 const RECORD_ROLE: &str = "conversation.jsonl";
 const SUMMARY_ROLE: &str = "summary.json";
@@ -35,6 +37,7 @@ pub struct EpisodeApproval {
 pub struct EpisodeInfo {
     pub manifest: Digest,
     pub record: Digest,
+    pub record_bytes: u64,
     pub checkpoint_manifest: Digest,
     pub checkpoint: Digest,
     pub created_unix_ms: u64,
@@ -50,16 +53,6 @@ pub struct EpisodeReceipt {
     pub episode: EpisodeInfo,
     pub summary: Digest,
     pub newly_published: bool,
-}
-
-/// Lexical baseline over a bounded, explicitly reported active subset.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct EpisodeSearch {
-    pub scan_limit: u32,
-    pub scan_limit_reached: bool,
-    pub scanned: usize,
-    pub access_ended: usize,
-    pub hits: Vec<RetrievalHit>,
 }
 
 pub(super) struct EpisodeRegistration {
@@ -147,15 +140,6 @@ fn stage_record(cas: &dyn ObjectStore, path: PathBuf, max_line_bytes: usize) -> 
         ObjectRef { role: SUMMARY_ROLE.into(), sha256: receipt.digest, bytes: receipt.bytes }))
 }
 
-const INFO_COLUMNS: &str = "manifest_sha256, record_sha256, checkpoint_manifest_sha256, checkpoint_sha256,
-    created_at,last_turn_at,retain_until,reviewer,active,revoked_at IS NOT NULL";
-
-fn info(row: Row) -> Result<EpisodeInfo, CatalogError> {
-    let digest = |idx: usize| Digest::parse_hex(row.get::<_, &str>(idx)).map_err(|e| episode_error(e.to_string()));
-    Ok(EpisodeInfo { manifest: digest(0)?, record: digest(1)?, checkpoint_manifest: digest(2)?, checkpoint: digest(3)?,
-        created_unix_ms: to_millis(row.get(4))?, last_turn_unix_ms: to_millis(row.get(5))?,
-        retain_until_unix_ms: to_millis(row.get(6))?, reviewer: row.get(7), active: row.get(8), revoked: row.get(9) })
-}
 
 impl Catalog {
     /// Admit an explicitly reviewed private conversation into episodic
@@ -180,95 +164,5 @@ impl Catalog {
         let receipt = self.publish_registered(cas, &encoded, Verification::Full, jobs, Some(MemoryRegistration::Episode(&registration))).await?;
         Ok(EpisodeReceipt { episode: self.episode_info(&receipt.manifest).await?, summary: summary_digest,
             newly_published: receipt.newly_published })
-    }
-
-    /// Audit metadata survives expiry or revocation; the transcript does not
-    /// become available through this metadata operation.
-    pub async fn episode_info(&self, manifest: &Digest) -> Result<EpisodeInfo, CatalogError> {
-        let query = format!("SELECT {INFO_COLUMNS} FROM noetaryn.episode_access WHERE manifest_sha256=$1");
-        let row = self.client.query_opt(&query, &[&manifest.to_hex()]).await?
-            .ok_or_else(|| episode_error("unknown approved episode"))?;
-        info(row)
-    }
-
-    /// A bounded list of currently available episodes ordered by observation.
-    pub async fn active_episodes(&self, limit: u32) -> Result<Vec<EpisodeInfo>, CatalogError> {
-        if !(1..=10_000).contains(&limit) {
-            return Err(episode_error("episode list limit must be in 1..=10000"));
-        }
-        let query = format!("SELECT {INFO_COLUMNS} FROM noetaryn.episode_access WHERE active ORDER BY created_at,manifest_sha256 LIMIT $1");
-        self.client.query(&query, &[&i64::from(limit)]).await?.into_iter().map(info).collect()
-    }
-
-    /// Irreversibly withdraw memory access without rewriting or deleting
-    /// immutable lineage. A repeat withdrawal is idempotent.
-    pub async fn revoke_episode(&mut self, manifest: &Digest, reviewer: &str, evidence: &str) -> Result<bool, CatalogError> {
-        if reviewer.trim().is_empty() || evidence.trim().is_empty() {
-            return Err(episode_error("episode revocation needs a reviewer and evidence"));
-        }
-        Ok(self.client.execute("INSERT INTO noetaryn.episode_revocation(manifest_sha256,reviewer,evidence)
-            VALUES ($1,$2,$3) ON CONFLICT (manifest_sha256) DO NOTHING", &[&manifest.to_hex(),&reviewer,&evidence]).await? == 1)
-    }
-
-    /// Verify a record before opening its contents, and recheck the current
-    /// access decision after verification. Only an active episode can open.
-    pub async fn open_episode(&self, cas: Arc<dyn ObjectStore>, manifest: &Digest) -> Result<Box<dyn Read + Send>, CatalogError> {
-        let entry = self.episode_info(manifest).await?;
-        if !entry.active {
-            return Err(episode_error("episode access has expired or been revoked"));
-        }
-        let store = Arc::clone(&cas);
-        let digest = entry.record;
-        let outcome = tokio::task::spawn_blocking(move || store.verify(&digest)).await??;
-        if !matches!(outcome, VerifyOutcome::Valid { .. }) {
-            return Err(episode_error("episode record failed integrity verification"));
-        }
-        if !self.episode_info(manifest).await?.active {
-            return Err(episode_error("episode access ended during verification"));
-        }
-        Ok(cas.open(&digest)?)
-    }
-
-    /// CPU lexical retrieval control on the first `scan_limit` active
-    /// episodes in observation order. Access is rechecked for returned hits.
-    pub async fn search_episodes(&self, cas: Arc<dyn ObjectStore>, query: &str, scan_limit: u32,
-                                 top: u32, max_line_bytes: usize) -> Result<EpisodeSearch, CatalogError> {
-        if top == 0 || top > scan_limit {
-            return Err(episode_error("search top must be positive and at most the scan limit"));
-        }
-        let query = LexicalQuery::new(CognitiveMessage::new(EPISODIC_COMPONENT, Representation::Text { text: Cow::Borrowed(query) })?)?;
-        let entries = self.active_episodes(scan_limit).await?;
-        let scan_limit_reached = entries.len() == scan_limit as usize;
-        let mut docs = Vec::with_capacity(entries.len());
-        let mut access_ended = 0;
-        for entry in entries {
-            let reader = match self.open_episode(Arc::clone(&cas), &entry.manifest).await {
-                Ok(reader) => reader,
-                Err(error) => {
-                    if self.episode_info(&entry.manifest).await?.active { return Err(error); }
-                    access_ended += 1;
-                    continue;
-                }
-            };
-            let scanner = query.clone();
-            let manifest = entry.manifest;
-            let doc = tokio::task::spawn_blocking(move || scanner.scan(manifest, entry.record, BufReader::new(reader), max_line_bytes)).await??;
-            docs.push((manifest, doc));
-        }
-        let scanned = docs.len();
-        let mut active_docs = Vec::with_capacity(scanned);
-        for (manifest, doc) in docs {
-            if self.episode_info(&manifest).await?.active { active_docs.push(doc); } else { access_ended += 1; }
-        }
-        let mut hits = Vec::new();
-        for hit in query.rank(&active_docs)? {
-            if hits.len() == top as usize { break; }
-            if self.episode_info(&hit.episode).await?.active {
-                hits.push(hit);
-            } else {
-                access_ended += 1;
-            }
-        }
-        Ok(EpisodeSearch { scan_limit, scan_limit_reached, scanned, access_ended, hits })
     }
 }
