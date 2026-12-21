@@ -263,3 +263,41 @@ fn measured_algorithms_keep_the_summand_and_are_reused_bitwise() {
     assert_eq!(fs::read_to_string(&copied).unwrap(), text, "a recorded product is not measured again");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn recorded_qkv_bias_algorithm_reopens_a_read_only_table() {
+    let _device = device_lock();
+    let Some(dev) = device() else { return };
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("measured");
+    let g = Gemm { out: Elem::Bf16, epilogue: Epilogue::Bias, ..Gemm::new(1024, 2304, 768, false, false) };
+    let mut rng = Rng::stream(41, "lt-qkv-reopen");
+    let (a, ah) = dev.bf16(&random(&mut rng, g.m * g.k));
+    let (b, bh) = dev.bf16(&random(&mut rng, g.k * g.n));
+    let (bias, bias_h) = dev.bf16(&random(&mut rng, g.n));
+    let run = |dir: &std::path::Path| {
+        let lt = Lt::measured(dev.stream.clone(), Some(dir)).unwrap();
+        let d = dev.stream.alloc_zeros::<u16>(g.m * g.n).unwrap();
+        let ops = Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), bias: dev.ptr(&bias), ..Operands::default() };
+        // SAFETY: all operands hold the exact shapes and types of g.
+        unsafe { lt.run(g, ops) }.unwrap();
+        dev.bf16s(&d)
+    };
+    let first = run(&dir);
+    let first_row = product(&Gemm { m: 1, ..g }, &ah[..g.k], &bh);
+    let want: Vec<_> = first_row.iter().zip(&bias_h).map(|(x, b)| x + f64::from(*b)).collect();
+    assert!(max_rel(&first[..g.n], &want) < 8e-3);
+    let table = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+    let text = fs::read(&table).unwrap();
+    for index in 0..3 {
+        let reopened = root.path().join(format!("reopened-{index}"));
+        fs::create_dir(&reopened).unwrap();
+        let path = reopened.join(table.file_name().unwrap());
+        fs::write(&path, &text).unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms).unwrap();
+        assert_eq!(run(&reopened), first);
+        assert_eq!(fs::read(&path).unwrap(), text);
+    }
+}

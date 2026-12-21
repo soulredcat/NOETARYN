@@ -43,6 +43,33 @@ unsafe fn set<T>(desc: sys::cublasLtMatmulDesc_t, attr: sys::cublasLtMatmulDescA
 }
 
 impl Plan {
+    /// Check a stored descriptor independently of the current top-N
+    /// heuristic results. cuBLASLt can change their opaque representation
+    /// or ranking between handles even for an unchanged operation.
+    pub(super) fn supports_algorithm(&self, handle: sys::cublasLtHandle_t, algo: &sys::cublasLtMatmulAlgo_t, workspace: usize) -> bool {
+        use sys::cublasLtMatmulAlgoCapAttributes_t as C;
+        use sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS;
+        // SAFETY: the heuristic result is plain output data.
+        let mut result = unsafe { std::mem::zeroed::<sys::cublasLtMatmulHeuristicResult_t>() };
+        // SAFETY: the descriptors, handle, stored algorithm and result are live.
+        let status = unsafe {
+            sys::cublasLtMatmulAlgoCheck(handle, self.desc, self.lt_a, self.lt_b, self.d, self.d, algo, &mut result)
+        };
+        if status != CUBLAS_STATUS_SUCCESS || result.state != CUBLAS_STATUS_SUCCESS || result.workspaceSize > workspace {
+            return false;
+        }
+        let attributes = [C::CUBLASLT_ALGO_CAP_MIN_ALIGNMENT_A_BYTES, C::CUBLASLT_ALGO_CAP_MIN_ALIGNMENT_B_BYTES,
+                          C::CUBLASLT_ALGO_CAP_MIN_ALIGNMENT_C_BYTES, C::CUBLASLT_ALGO_CAP_MIN_ALIGNMENT_D_BYTES];
+        attributes.into_iter().all(|attribute| {
+            let (mut alignment, mut written) = (0u32, 0usize);
+            // SAFETY: each attribute is a uint32_t and the output buffer
+            // has that size. The stored algorithm is live for the check.
+            let status = unsafe { sys::cublasLtMatmulAlgoCapGetAttribute(algo, attribute, (&raw mut alignment).cast(),
+                size_of::<u32>(), &mut written) };
+            status == CUBLAS_STATUS_SUCCESS && written == size_of::<u32>() && u64::from(alignment) <= ALIGN
+        })
+    }
+
     pub(super) fn new(handle: sys::cublasLtHandle_t, g: &Gemm, workspace: usize) -> Result<Self, GpuError> {
         use sys::cublasLtEpilogue_t as E;
         use sys::cublasLtMatmulDescAttributes_t as A;

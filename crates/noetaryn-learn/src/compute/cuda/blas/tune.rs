@@ -116,15 +116,15 @@ impl Table {
         Ok(Self { name })
     }
 
-    /// The recorded algorithm of `g`, if cuBLASLt still offers it.
-    pub(super) fn get(&self, g: &Gemm, candidates: &[Algo]) -> Option<Algo> {
-        tables()[&self.name].get(&key(g)).copied().filter(|a| candidates.contains(a))
+    /// The recorded algorithm of `g`, if it is still supported.
+    pub(super) fn get(&self, g: &Gemm, supported: impl Fn(&Algo) -> bool) -> Option<Algo> {
+        tables()[&self.name].get(&key(g)).copied().filter(supported)
     }
 
     /// Records `measured` as the algorithm of `g`, unless the file already
-    /// holds a choice cuBLASLt still offers (recorded by another process
+    /// holds a supported choice (recorded by another process
     /// since this one read it); returns the algorithm to issue.
-    pub(super) fn record(&self, g: &Gemm, measured: Algo, candidates: &[Algo]) -> Result<Algo, GpuError> {
+    pub(super) fn record(&self, g: &Gemm, measured: Algo, supported: impl Fn(&Algo) -> bool) -> Result<Algo, GpuError> {
         let k = key(g);
         let mut tables = tables();
         let choices = tables.get_mut(&self.name).expect("tables are opened before use");
@@ -132,12 +132,13 @@ impl Table {
         if let Some(path) = &self.name.0 {
             let fail = io_error(path);
             fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(&fail)?;
-            let mut f = OpenOptions::new().read(true).append(true).create(true).open(path).map_err(&fail)?;
+            let mut f = OpenOptions::new().read(true).append(true).create(true).open(path)
+                .map_err(|e| GpuError(format!("algorithm table {} product {k}: {e}", path.display())))?;
             f.lock().map_err(&fail)?;
             let mut text = String::new();
             f.read_to_string(&mut text).map_err(&fail)?;
             let recorded = parse(&text);
-            match recorded.get(&k).filter(|a| candidates.contains(a)) {
+            match recorded.get(&k).filter(|a| supported(a)) {
                 Some(&a) => chosen = a,
                 None => {
                     let header = if text.is_empty() { "# NOETARYN cuBLASLt algorithm table: product, algorithm\n" } else { "" };

@@ -106,11 +106,14 @@ impl Lt {
     /// # Safety
     /// As for [`Lt::run`].
     unsafe fn choose(&self, table: &Table, g: &Gemm, plan: &Plan, ops: Operands) -> Result<Algo, GpuError> {
-        if let Some(algo) = table.get(g, &plan.candidates) {
+        // SAFETY: the plan is live; the operands are guaranteed by the caller.
+        unsafe { plan.set_pointers(g, ops) }?;
+        let supported = |algo: &Algo| plan.candidates.contains(algo) || plan.supports_algorithm(self.handle, algo, WORKSPACE_BYTES);
+        if let Some(algo) = table.get(g, supported) {
             return Ok(algo);
         }
         if plan.candidates.len() == 1 {
-            return table.record(g, plan.candidates[0], &plan.candidates);
+            return table.record(g, plan.candidates[0], supported);
         }
         if self.stream.capture_status().map_err(err)? != CUstreamCaptureStatus::CU_STREAM_CAPTURE_STATUS_NONE {
             return Err(GpuError(format!("cuBLASLt product {g:?} is first issued while capturing a graph: its algorithm cannot be measured")));
@@ -130,8 +133,6 @@ impl Lt {
         }
         let timed = || self.stream.record_event(Some(CUevent_flags::CU_EVENT_DEFAULT)).map_err(err);
         let mut best = (f32::INFINITY, plan.candidates[0]);
-        // SAFETY: the plan is live; the operands are guaranteed by the caller.
-        unsafe { plan.set_pointers(g, ops) }?;
         for algo in &plan.candidates {
             // A candidate that refuses these operands is passed over.
             // SAFETY: as above.
@@ -155,7 +156,7 @@ impl Lt {
         if let Some(k) = &kept {
             copy(ops.d, k.ptr)?;
         }
-        table.record(g, best.1, &plan.candidates)
+        table.record(g, best.1, supported)
     }
 
     /// Issues `g` with `algo`.
