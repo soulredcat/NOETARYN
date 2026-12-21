@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Independently authored evaluation of episodic ranking and working-context
-//! retention. Private relevance judgments and answer keys stay with the scorer.
+//! Independently authored episodic, semantic and working-context evaluation.
+//! Private relevance judgments and answer keys stay with the scorer.
 
 mod catalog;
 mod exam;
@@ -9,8 +9,7 @@ mod scoring;
 mod retention;
 mod retention_score;
 mod recall;
-mod recall_context;
-mod recall_score;
+mod semantic;
 
 pub use frozen::FrozenContextSpec;
 pub use exam::{MemoryExam, MemoryProtocol, QueryClass, RetrievalQuery};
@@ -21,5 +20,6 @@ pub use retention_score::{evaluate_retention, RetentionEvaluation};
 
 pub use catalog::{evaluate_catalog_memory, CatalogMemoryBinding, CatalogMemoryEvaluation, CatalogMemoryExam, CatalogMemoryRecord};
 
-pub use recall::{CatalogRecallBinding, CatalogRecallExam};
-pub use recall_score::{evaluate_catalog_recall, CatalogRecallEvaluation};
+pub use recall::{CatalogRecallBinding, CatalogRecallExam, evaluate_catalog_recall, CatalogRecallEvaluation};
+
+pub use semantic::{evaluate_semantic_memory, SemanticMemoryEvaluation, SemanticMemoryExam, SemanticMemoryProtocol, SemanticQuery, SemanticQueryClass};

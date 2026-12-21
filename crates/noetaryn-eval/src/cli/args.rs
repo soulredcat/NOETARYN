@@ -125,6 +125,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-owned reviewed-graph retrieval protocol.
+    DeclareSemanticMemory {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Seal and evaluate private semantic and associative retrieval once.
+    ScoreSemanticMemory {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Every signed statement of a protocol or of a held-out pool, one per line.
     Log {
         #[arg(long, required_unless_present = "pool", conflicts_with = "pool")]

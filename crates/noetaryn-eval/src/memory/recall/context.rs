@@ -15,10 +15,10 @@ use serde::Serialize;
 
 use crate::custody::invalid;
 
-use super::catalog::{CatalogMemoryRecord, CatalogScan};
-use super::exam::{QueryClass, RetrievalQuery, MAX_RECORD_BYTES};
-use super::frozen::append_query;
-use super::recall::CatalogRecallBinding;
+use super::super::catalog::{CatalogMemoryRecord, CatalogScan};
+use super::super::exam::{QueryClass, RetrievalQuery, MAX_RECORD_BYTES};
+use super::super::frozen::append_query;
+use super::CatalogRecallBinding;
 
 #[derive(Debug, Default)]
 pub(super) struct HistoryUse {

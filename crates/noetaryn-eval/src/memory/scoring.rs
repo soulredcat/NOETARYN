@@ -2,7 +2,7 @@
 //! Evaluate the shared lexical engine and observation-order control over a
 //! fixed record set. Retain aggregates and resource measures only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::time::Instant;
 
@@ -13,35 +13,35 @@ use serde::Serialize;
 use super::exam::{MemoryExam, MemoryProtocol, QueryClass, RetrievalQuery, MAX_RECORD_BYTES};
 
 #[derive(Debug, Default, Serialize)]
-struct ClassMetrics {
+pub(super) struct ClassMetrics {
     queries: u64,
     relevant_hits: u64,
     nonempty_results: u64,
     relevant_hit_rate: Option<Proportion>,
-    nonempty_rate: Option<Proportion>,
-    mean_recall: Option<f64>,
+    pub nonempty_rate: Option<Proportion>,
+    pub mean_recall: Option<f64>,
     mean_precision: Option<f64>,
     mean_reciprocal_rank: Option<f64>,
 }
 
 impl ClassMetrics {
-    fn add(&mut self, query: &RetrievalQuery, returned: &[Digest]) {
+    pub fn add(&mut self, relevant: &BTreeSet<Digest>, returned: &[Digest]) {
         self.queries += 1;
         self.nonempty_results += u64::from(!returned.is_empty());
-        if query.class == QueryClass::Absent {
+        if relevant.is_empty() {
             return;
         }
-        let count = returned.iter().filter(|digest| query.relevant.contains(digest)).count();
+        let count = returned.iter().filter(|digest| relevant.contains(digest)).count();
         self.relevant_hits += u64::from(count > 0);
-        *self.mean_recall.get_or_insert(0.0) += count as f64 / query.relevant.len() as f64;
+        *self.mean_recall.get_or_insert(0.0) += count as f64 / relevant.len() as f64;
         *self.mean_precision.get_or_insert(0.0) += count as f64 / returned.len().max(1) as f64;
-        let reciprocal_rank = returned.iter().position(|digest| query.relevant.contains(digest))
+        let reciprocal_rank = returned.iter().position(|digest| relevant.contains(digest))
             .map_or(0.0, |rank| 1.0 / (rank + 1) as f64);
         *self.mean_reciprocal_rank.get_or_insert(0.0) += reciprocal_rank;
     }
 
-    fn finish(&mut self, class: QueryClass) {
-        self.relevant_hit_rate = (class != QueryClass::Absent).then(|| Proportion::new(self.relevant_hits, self.queries));
+    pub fn finish(&mut self) {
+        self.relevant_hit_rate = self.mean_recall.is_some().then(|| Proportion::new(self.relevant_hits, self.queries));
         self.nonempty_rate = Some(Proportion::new(self.nonempty_results, self.queries));
         let n = self.queries as f64;
         for mean in [&mut self.mean_recall, &mut self.mean_precision, &mut self.mean_reciprocal_rank].into_iter().flatten() {
@@ -86,7 +86,7 @@ impl RetrievalMetrics {
         self.seconds += result.seconds;
         self.records_scanned += result.records_scanned;
         self.bytes_scanned += result.bytes_scanned;
-        self.classes.entry(query.class).or_default().add(query, &result.identities);
+        self.classes.entry(query.class).or_default().add(&query.relevant, &result.identities);
     }
 }
 
@@ -115,8 +115,8 @@ impl MemoryComparison {
 
     pub fn finish(mut self, protocol: &MemoryProtocol) -> MemoryEvaluation {
         for metrics in [&mut self.lexical, &mut self.order] {
-            for (&class, values) in &mut metrics.classes {
-                values.finish(class);
+            for values in metrics.classes.values_mut() {
+                values.finish();
             }
         }
         let direct = &self.lexical.classes[&QueryClass::Direct];

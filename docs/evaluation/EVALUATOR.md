@@ -40,6 +40,7 @@ The statement kinds are:
 - `declare-memory`, `seal-memory`, `score-memory`: the B3 examiner-approved ranking protocol, private exam identity and aggregate retrieval metrics with the declared rule outcomes.
 - `declare-catalog-memory`, `seal-catalog-memory`, `score-catalog-memory`: the B3 examiner-owned native catalog retrieval protocol, private exam identity, active and scanned set digests and aggregate retrieval outcomes.
 - `declare-catalog-recall`, `seal-catalog-recall`, `score-catalog-recall`: the B3 native retrieval-conditioned recall protocol, frozen candidate, sealed record set, context use and aggregate answer outcomes.
+- `declare-semantic-memory`, `seal-semantic-memory`, `score-semantic-memory`: the B3 reviewed-graph protocol, sealed inventory and aggregate adjacency, association and path-integrity outcomes.
 - `declare-retention`, `seal-retention`, `score-retention`: the B3 frozen working-context comparison, private paired trial identity, registered checkpoint and aggregate recall outcomes.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
@@ -207,6 +208,28 @@ tools/evaluator/run.sh log --protocol NAME > catalog-memory-receipts.jsonl
 ```
 
 The scorer seals the private exam, verifies that the complete active catalog set matches the declared ordered identities and sizes, and checks each actual bounded scan against the exact expected prefix. Every attempted scan must have completed, without an ended access decision, and every returned identity must belong to that prefix. The full active set is checked again after scoring. A mismatch, revoked record, failed integrity check or violation of a declared budget prevents a score receipt; an interrupted score must still match the same sealed exam and active set on recovery. Signed score receipts identify the full active list and the expected scan prefix by digest, contain the established class aggregates and actual completed record and byte counts, and measure retrieval time including catalog and storage access. Only aggregate results and digests leave custody. This measures end-to-end episodic ranking through the permanent receiver. The catalog recall protocol provides the separate fixed-weight answer comparison using those retrieved histories.
+
+## Semantic and associative retrieval protocols (B3)
+
+This comparison invokes the real native catalog one-hop and breadth-first relationship receivers over the examiner's separate reviewed graph and CAS. The examiner places `semantic-memory-protocols/NAME.json` in private evaluator state before authoring the exam. The protocol contains:
+
+- `format: noetaryn.semantic-memory-protocol`, `format_version: 1`, `name`, and `evaluator_sha256`.
+- `scan_limit` (1–1,000 claims per invocation), `depth_limit` (1–8 for associative traversal), `max_total_scanned_claims` (at most 2,000,000), `max_verified_bytes` (logical bytes of unique returned claim records, at most 16 GiB), and `minimum_queries_per_class` (1–333). Before scoring, the total scan allowance must cover both full per-query scan ceilings for all sealed queries.
+- `minimum_direct_recall`, `minimum_multihop_recall`, `minimum_claim_recall`, `maximum_absent_hit_rate`, and `minimum_multihop_gain` are owner-declared rates in [0, 1]. Direct and multihop recall measure returned concept relevance in the associative condition. Claim recall averages the two positive class means equally. An absent-query hit is any returned active claim. Multihop gain compares the associative and adjacency mean concept recalls in the multihop class.
+
+After registration, the examiner supplies `semantic-memory-exams/NAME.json` with `format: noetaryn.semantic-memory-exam`, `format_version: 1`, `claims` (the complete reviewed semantic inventory in manifest digest order, at most 1,000 records, including expired, withdrawn and superseded claims), and `queries` (1–1,000). The inventory uses the same metadata representation produced by `noetaryn-store semantic list`; retain its access decisions, exact sources, scope, review status and revision identities. Each query contains an exact concept digest in `root`, a `class` of `direct`, `multihop` or `absent`, and independently judged relevant `relevant_concepts` and `relevant_claims` (concept and claim manifest digests, respectively). Positive targets must be reachable along active reviewed relationships; direct targets and claims are incident to the root, and a multihop query includes a target further than one edge. Absent queries have empty relevance sets. Traversal follows explicit relationships in either direction, as defined by the existing associative receiver. Relevance can include targets outside the declared scan or depth limits, and missing them contributes to recall.
+
+Provision the private read-only catalog connection and verified CAS under `catalog-memory-catalogs/NAME/` using the same separated authority as catalog episodic retrieval. No examination metadata or credentials are submitted by the candidate.
+
+```sh
+tools/evaluator/run.sh declare-semantic-memory --protocol NAME
+tools/evaluator/run.sh score-semantic-memory --protocol NAME
+tools/evaluator/run.sh log --protocol NAME > semantic-memory-receipts.jsonl
+```
+
+The evaluator seals the exact private inventory and queries. It checks the complete catalog inventory before and after scoring, and uses an independent metadata reference traversal to verify every actual scan attempt, inactive-source exclusion, retained claim, exact discovery path and budget boundary. The native catalog remains the measured retrieval path. Returned active claim records are verified through the CAS and catalog access interface once per unique manifest under the registered byte ceiling. A mismatch, loss of access, invalid canonical record or exceeded budget prevents a score. Completed scores are recovered from their existing signed receipt; an interrupted run requires the same sealed inventory and current access metadata.
+
+The signed outcome includes the inventory digest, direct, multihop and absent concept and claim relevance aggregates with hit-rate intervals and mean reciprocal rank, returned concept and claim counts, scanned and source-inaccessible claim counts, the receivers' reported depth and scan boundaries, actual unique claim verification bytes, retrieval, reference audit and verification time and the declared rule results. The receipt contains no individual claim, source, query or relevance identity. Review states and competing observations remain intact. This measures retrieval of explicitly reviewed relationships and exact record integrity; evidence verification and factual assessment remain separate B4 research objectives.
 
 ## Catalog retrieval-conditioned recall (B3)
 

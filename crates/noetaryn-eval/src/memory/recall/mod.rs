@@ -84,3 +84,8 @@ impl CatalogRecallExam {
         Ok(())
     }
 }
+
+mod context;
+mod score;
+
+pub use score::{evaluate_catalog_recall, CatalogRecallEvaluation};

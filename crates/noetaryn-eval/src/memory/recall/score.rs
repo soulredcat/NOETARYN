@@ -13,12 +13,12 @@ use serde::Serialize;
 
 use crate::custody::invalid;
 
-use super::catalog::{CatalogMemoryEvaluation, CatalogScan};
-use super::exam::QueryClass;
-use super::recall::{CatalogRecallBinding, CatalogRecallExam};
-use super::recall_context::{ContextMeasurements, ContextMetrics, RecallContext};
-use super::retention_score::{score_condition, ConditionMetrics};
-use super::scoring::MemoryComparison;
+use super::super::catalog::{CatalogMemoryEvaluation, CatalogScan};
+use super::super::exam::QueryClass;
+use super::{CatalogRecallBinding, CatalogRecallExam};
+use super::context::{ContextMeasurements, ContextMetrics, RecallContext};
+use super::super::retention_score::{score_condition, ConditionMetrics};
+use super::super::scoring::MemoryComparison;
 
 #[derive(Debug, Serialize)]
 struct RecallCondition {
