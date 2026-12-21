@@ -91,7 +91,17 @@ No experiment runs until this engine is built, validated against the oracle and 
      - per-document bits agree to about 1e-7 relative;
      - greedy outputs are identical, at the edges of the context and when batches split.
    - **Training validation** runs on the device from the master weights in place, in a fixed share of device memory or a pinned number of simultaneous validation sequences. The workspace is reserved before training.
-   - **Packed dialogue rows.** A registered packed sampler can combine independent assistant-target windows in one physical sequence, resetting relative positions and masking every preceding segment. No seam or padding contributes a target. The mixed engine stages these explicit slots and uses the existing attention-hole kernels, including support for an entirely masked prefix tile. CPU equivalence, GPU oracle checks and measured throughput are required before a packed training experiment.
+   - **Packed dialogue rows.** A registered packed sampler can combine independent assistant-target windows in one physical sequence, resetting relative positions and masking every preceding segment. No seam or padding contributes a target. The mixed engine stages these explicit slots and uses the existing attention-hole kernels, including support for an entirely masked prefix tile. CPU equivalence, GPU oracle and resume tests passed. A full 125,184,000-parameter shape `gpu-check --packed-targets --validation-sequences 1` on the source in `2f5a374` measured gradient relative L2 error 0.007666 (worst tensor 0.009277), relative NLL difference 6.02e-7, repeated gradients bitwise identical and all nine greedy comparisons identical. All five joint configurations produced finite validation scores after graph execution.
+
+     | Physical batch | Pinned micro-batch | Physical positions/s | Supervised positions/s |
+     |---:|---:|---:|---:|
+     | 1 | 1 | 25,132 | 12,517 |
+     | 2 | 2 | 22,418 | 11,165 |
+     | 4 | 2 | 33,578 | 16,724 |
+     | 8 | 2 | 30,807 | 15,343 |
+     | 16 | 2 | 30,570 | 15,225 |
+
+     These are generated-target engineering measurements with three warm-up and ten timed graph updates per configuration, a pinned one-sequence validation workspace and joint validation after the updates. Corpus accounting shows a 67.18% reduction in physical positions for one complete coverage of the dialogue window set. Real throughput, training and independent capability remain to be measured in a separately authorized dialogue experiment.
    - **The independent evaluator.** A protocol may declare `scoring: cuda`. Protocols declared before this, such as R1, score on the CPU as registered.
    - **Measured privately:** on the R1 model, scoring is about 50 times faster and greedy decoding several hundred times faster than the CPU scorer.
 6. **Measure, then replace: done.**
