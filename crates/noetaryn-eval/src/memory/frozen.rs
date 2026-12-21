@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Shared frozen-candidate binding and final-query framing for memory trials.
 
-use std::borrow::Cow;
 use std::io;
 
-use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 use noetaryn_cognition::working::WorkingContext;
 use noetaryn_learn::training::{load_frozen_checkpoint, FrozenCheckpoint};
 use noetaryn_store::Digest;
@@ -55,29 +53,6 @@ impl FrozenContextSpec {
     }
 }
 
-fn frame_query(mut context: WorkingContext, p: &FrozenContextSpec, ids: Vec<u32>) -> io::Result<Vec<u32>> {
-    context.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
-        Representation::BpeTokens { tokenizer: p.tokenizer, ids: Cow::Owned(ids) })?)?;
-    if context.reply_room() < p.max_answer_tokens {
-        return Err(invalid("private memory prompt exceeds its reserved context budget"));
-    }
-    Ok(context.pending().to_vec())
-}
-
 pub(super) fn append_query(context: WorkingContext, bpe: &Bpe, p: &FrozenContextSpec, query: &str) -> io::Result<Vec<u32>> {
-    let mut ids = Vec::new();
-    bpe.encoder().text(query, &mut ids);
-    frame_query(context, p, ids)
-}
-
-/// Frame a complete user message only if all its encoded text, role
-/// boundaries, answer budget and closing marker fit the registered context.
-pub(super) fn bounded_fresh_query(bpe: &Bpe, p: &FrozenContextSpec, text: &str) -> io::Result<Option<Vec<u32>>> {
-    let mut ids = Vec::new();
-    bpe.encoder().text(text, &mut ids);
-    if ids.len().saturating_add(5 + p.max_answer_tokens) > p.context_tokens {
-        return Ok(None);
-    }
-    let context = WorkingContext::new(p.tokenizer, bpe.vocab_size(), p.context_tokens)?;
-    frame_query(context, p, ids).map(Some)
+    context.frame_final_query(bpe, query, p.max_answer_tokens)
 }

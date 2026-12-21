@@ -34,6 +34,14 @@ impl Catalog {
         Ok(catalog)
     }
 
+    /// A local candidate or evaluator session with read-only transactions.
+    /// The caller supplies the separately provisioned database credentials.
+    pub async fn open_read_only(spec: &ConnectionSpec) -> Result<Self, CatalogError> {
+        let catalog = Self::open(spec).await?;
+        catalog.client.batch_execute("SET default_transaction_read_only = on").await?;
+        Ok(catalog)
+    }
+
     pub fn spec(&self) -> &ConnectionSpec {
         &self.spec
     }

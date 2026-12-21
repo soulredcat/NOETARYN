@@ -18,7 +18,7 @@ use super::audit::{ProcedureAudit, ProcedureAuditMetrics};
 use super::context::{self, ContextMeasurements, ProcedureContextMetrics};
 use super::protocol::{ProcedureTransferBinding, ProcedureTransferClass, ProcedureTransferExam};
 use super::super::retention_score::{score_condition, ConditionMetrics};
-use super::super::reviewed_context::ContextBudget;
+use noetaryn_cognition::reviewed_context::ContextBudget;
 use super::super::scoring::ClassMetrics;
 
 #[derive(Debug, Default, Serialize)]
@@ -100,8 +100,7 @@ pub async fn evaluate_procedure_transfer(scorer: &mut impl WindowScorer, catalog
     exam.validate_judgments(binding)?;
     let p = &binding.candidate;
     let mut audit = ProcedureAudit::prepare(catalog, binding, exam).await?;
-    let mut budget = ContextBudget { candidate: p, bpe: &bpe, max_context_bytes: binding.max_context_bytes,
-        max_total_context_bytes: binding.max_total_context_bytes, total_context_bytes: 0 };
+    let mut budget = ContextBudget::new(&bpe, p.context_tokens, p.max_answer_tokens, binding.max_context_bytes, binding.max_total_context_bytes)?;
     let mut target_lookup = LookupMetrics::default();
     let mut control_lookup = LookupMetrics::default();
     let mut target_context = ContextMeasurements::default();
@@ -173,7 +172,7 @@ pub async fn evaluate_procedure_transfer(scorer: &mut impl WindowScorer, catalog
         accepted: rules.values().all(|passed| *passed), audit,
         target: ProcedureCondition { lookup: target_lookup, context: target_context, answers: target },
         control: ProcedureCondition { lookup: control_lookup, context: control_context.finish(), answers: control },
-        offline, offline_preparation_seconds, matched_positive_prompts: matched, total_context_bytes: budget.total_context_bytes,
+        offline, offline_preparation_seconds, matched_positive_prompts: matched, total_context_bytes: budget.total_context_bytes(),
         reserved_positions, transfer_gain_over_control: gain_control, transfer_gain_over_offline: gain_offline, rules,
     })
 }

@@ -3,3 +3,4 @@
 
 pub mod chat;
 pub mod inspect_conversation;
+pub mod recall;

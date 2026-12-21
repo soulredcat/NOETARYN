@@ -121,11 +121,9 @@ impl RecallContext<'_> {
             used.read_records += 1;
             let reader = self.catalog.open_episode(Arc::clone(&self.cas), identity).await
                 .map_err(|_| invalid("private catalog history access failed"))?;
-            // The record is bounded by its sealed JSONL size. Byte-level BPE
-            // and the role framing cannot exceed that serialized record's
-            // length plus BOS, so replay validates the whole record before
-            // deciding whether its complete history fits the receiving model.
-            let (history, summary) = WorkingContext::replay_record(self.bpe, MAX_RECORD_BYTES + 1, entry.record,
+            // Verify the whole serialized record while bounding retained tokens
+            // by the remaining history capacity, including its leading BOS.
+            let (history, summary) = WorkingContext::replay_bounded(self.bpe, (history_room + 1).max(5), entry.record,
                 BufReader::new(reader.take(entry.bytes + 1)), MAX_RECORD_BYTES)
                 .map_err(|_| invalid("private catalog history failed verified replay"))?;
             let current = self.catalog.episode_info(identity).await
@@ -133,6 +131,10 @@ impl RecallContext<'_> {
             if summary.record_bytes != entry.bytes || !current.active || CatalogMemoryRecord::from(&current) != *entry {
                 return Err(invalid("private catalog history changed or lost access during replay"));
             }
+            let Some(history) = history else {
+                used.token_limit_reached = true;
+                break;
+            };
             let tokens = history.pending().len() - 1;
             if tokens > history_room {
                 used.token_limit_reached = true;

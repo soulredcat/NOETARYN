@@ -102,15 +102,16 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, explicit target windows, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
 | `crates/noetaryn/` | Crate: the `noetaryn` command line over frozen checkpoints (local only) |
-| `crates/noetaryn/src/` | Binary root and command dispatch |
+| `crates/noetaryn/src/` | Binary root, shared incremental decoder and command dispatch |
 | `crates/noetaryn/src/commands/` | One module per command |
-| `crates/noetaryn/src/commands/chat/` | `chat`: conversation sessions with role tokens, incremental decoding, sampling, limits and requested records |
+| `crates/noetaryn/src/commands/chat/` | `chat`: conversation sessions with role tokens, cache state, limits and requested records |
+| `crates/noetaryn/src/commands/recall/` | `recall`: explicit native memory routing, bounded prompt preparation, current access checks and frozen one-shot inference |
 | `crates/noetaryn-eval/` | Crate: the independent evaluator |
 | `crates/noetaryn-eval/src/` | Library root: custody (account, permissions) and signing |
 | `crates/noetaryn-eval/tests/` | End-to-end evaluator commands and signed receipt verification |
 | `crates/noetaryn-eval/src/conversation/` | B1 protocols, verified corpus bindings, privately authored tasks and aggregate scoring |
 | `crates/noetaryn-eval/src/cli/memory/` | Examiner-private episodic ranking, catalog retrieval, frozen retention, catalog recall, reviewed-graph retrieval and recall, and procedural transfer commands |
-| `crates/noetaryn-eval/src/memory/` | B3 private episodic, catalog retrieval, working-context retention, recall, shared reviewed context assembly, semantic graph and procedural transfer comparisons |
+| `crates/noetaryn-eval/src/memory/` | B3 private episodic, catalog retrieval, working-context retention, recall, semantic graph and procedural transfer comparisons |
 | `crates/noetaryn-eval/src/memory/recall/` | Frozen catalog-conditioned recall protocols, bounded history assembly and aggregate scoring |
 | `crates/noetaryn-eval/src/memory/procedure/` | Independent procedural transfer protocols, native lookup audit, bounded context matching and frozen answer scoring |
 | `crates/noetaryn-eval/src/memory/semantic/` | Independent reviewed-graph protocols, scan/path reference audit, bounded semantic context and frozen answer scoring |
@@ -119,7 +120,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
-| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, lexical retrieval, reviewed source identities, semantic and procedural records |
+| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, complete reviewed-record context assembly, lexical retrieval, reviewed source identities, semantic and procedural records |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |
 | `crates/noetaryn-cognition/tests/` | CPU tests of cognitive message, context and record contracts |
 | `db/` | Database definitions |

@@ -71,10 +71,7 @@ pub(super) fn catalog_inputs(state: &State, name: &str) -> io::Result<(Connectio
 }
 
 pub(super) async fn connect_read_only(spec: &ConnectionSpec) -> io::Result<Catalog> {
-    let catalog = Catalog::open(spec).await.map_err(|_| invalid("private catalog connection failed"))?;
-    catalog.client().batch_execute("SET default_transaction_read_only = on").await
-        .map_err(|_| invalid("cannot establish read-only catalog session"))?;
-    Ok(catalog)
+    Catalog::open_read_only(spec).await.map_err(|_| invalid("private read-only catalog connection failed"))
 }
 
 pub(super) fn open_cas(path: &Path) -> io::Result<Arc<LocalCas>> {

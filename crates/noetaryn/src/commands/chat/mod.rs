@@ -9,13 +9,12 @@
 
 mod command;
 mod record;
-mod sample;
 mod session;
 #[cfg(test)]
 mod tests;
 
 pub use command::*;
-use noetaryn_cognition::conversation::{Limits, Sampling, Stop};
+use noetaryn_cognition::conversation::{Limits, Sampling};
 use record::*;
-use sample::*;
+use crate::decoder::Sampler;
 use session::*;

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `noetaryn`: the local command line over frozen NOETARYN checkpoints. It
-//! runs on this machine only: it opens no network connection and never
-//! writes a checkpoint.
+//! uses only this machine and the local catalog, and never writes a checkpoint.
 
 mod commands;
+mod decoder;
 
 use std::process::ExitCode;
 
@@ -23,12 +23,15 @@ enum Cmd {
     Chat(commands::chat::ChatArgs),
     /// Verify and summarize an existing local conversation record without displaying its text.
     InspectConversation(commands::inspect_conversation::InspectArgs),
+    /// Answer one question from stdin with explicitly selected reviewed memory and local provenance.
+    Recall(commands::recall::RecallArgs),
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
         Cmd::Chat(a) => commands::chat::run(&a),
         Cmd::InspectConversation(a) => commands::inspect_conversation::run(&a),
+        Cmd::Recall(a) => commands::recall::run(&a),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

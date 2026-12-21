@@ -14,7 +14,7 @@ use crate::custody::invalid;
 
 use super::audit::ProcedureAudit;
 use super::protocol::{contains_phrase, ProcedureTransferClass, ProcedureTransferTask};
-use super::super::reviewed_context::{ContextBudget, ContextUse, ReviewedContext};
+use noetaryn_cognition::reviewed_context::{ContextBudget, ContextUse, ReviewedContext};
 
 #[derive(Debug)]
 pub(super) struct ProcedureContext {
@@ -62,8 +62,7 @@ pub(super) async fn build(budget: &mut ContextBudget<'_>, catalog: &mut Catalog,
         }
         step_count += entry.step_count;
     }
-    context.used.seconds = started.elapsed().as_secs_f64();
-    Ok(ProcedureContext { used: context.used, step_count })
+    Ok(ProcedureContext { used: context.finish(started.elapsed().as_secs_f64()), step_count })
 }
 
 #[derive(Debug, Default, Serialize)]

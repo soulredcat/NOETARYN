@@ -42,23 +42,42 @@ impl WorkingContext {
     /// and is responsible for its approval and current access.
     pub fn replay_record(bpe: &Bpe, capacity: usize, expected: Digest, reader: impl BufRead,
                          max_line_bytes: usize) -> io::Result<(Self, RecordSummary)> {
-        let mut context = Self::new(bpe.digest(), bpe.vocab_size(), capacity)?;
+        let (context, report) = Self::replay_bounded(bpe, capacity, expected, reader, max_line_bytes)?;
+        Ok((context.ok_or_else(|| invalid("historical record exceeds the receiving working context capacity"))?, report))
+    }
+
+    /// Verify the entire approved historical record even if it exceeds the
+    /// receiving context. Once it cannot fit, stop storing tokens while
+    /// finishing the streaming record and identity checks.
+    pub fn replay_bounded(bpe: &Bpe, capacity: usize, expected: Digest, reader: impl BufRead,
+                          max_line_bytes: usize) -> io::Result<(Option<Self>, RecordSummary)> {
+        let mut context = Some(Self::new(bpe.digest(), bpe.vocab_size(), capacity)?);
         let mut encoder = bpe.encoder();
         let report = visit_record(reader, max_line_bytes, |turn| {
-            match turn {
-                RecordTurn::User { text, .. } => {
-                    let mut ids = Vec::new();
-                    encoder.text(text, &mut ids);
-                    context.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
-                        Representation::BpeTokens { tokenizer: context.tokenizer, ids: Cow::Owned(ids) })?)?;
-                }
-                RecordTurn::Assistant { text, .. } => {
-                    let mut ids = Vec::new();
-                    encoder.text(text, &mut ids);
-                    for id in ids {
-                        context.push_reply(id)?;
+            if let Some(current) = &mut context {
+                match turn {
+                    RecordTurn::User { text, .. } => {
+                        let mut ids = Vec::new();
+                        encoder.text(text, &mut ids);
+                        if current.capacity - current.tokens.len() < ids.len().saturating_add(4) {
+                            context = None;
+                        } else {
+                            current.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
+                                Representation::BpeTokens { tokenizer: current.tokenizer, ids: Cow::Owned(ids) })?)?;
+                        }
                     }
-                    context.finish_turn()?;
+                    RecordTurn::Assistant { text, .. } => {
+                        let mut ids = Vec::new();
+                        encoder.text(text, &mut ids);
+                        if ids.len() > current.reply_room() {
+                            context = None;
+                        } else {
+                            for id in ids {
+                                current.push_reply(id)?;
+                            }
+                            current.finish_turn()?;
+                        }
+                    }
                 }
             }
             Ok(())
@@ -106,6 +125,38 @@ impl WorkingContext {
         self.tokens.extend([END_OF_TURN, ASSISTANT]);
         self.open_turn = true;
         Ok(())
+    }
+
+    /// Frame a final user query after any complete historical turns, with
+    /// room reserved for the full reply and its closing marker.
+    pub fn frame_final_query(self, bpe: &Bpe, query: &str, max_reply_tokens: usize) -> io::Result<Vec<u32>> {
+        let mut ids = Vec::new();
+        bpe.encoder().text(query, &mut ids);
+        self.frame_final_tokens(bpe.digest(), ids, max_reply_tokens)
+    }
+
+    /// Frame an entire fresh user message only when its text, roles, reply
+    /// allowance and closing marker all fit. No partial message is admitted.
+    pub fn bounded_fresh_query(bpe: &Bpe, capacity: usize, max_reply_tokens: usize, text: &str) -> io::Result<Option<Vec<u32>>> {
+        let mut ids = Vec::new();
+        bpe.encoder().text(text, &mut ids);
+        if ids.len().saturating_add(5).saturating_add(max_reply_tokens) > capacity {
+            return Ok(None);
+        }
+        let context = Self::new(bpe.digest(), bpe.vocab_size(), capacity)?;
+        context.frame_final_tokens(bpe.digest(), ids, max_reply_tokens).map(Some)
+    }
+
+    fn frame_final_tokens(mut self, tokenizer: Digest, ids: Vec<u32>, max_reply_tokens: usize) -> io::Result<Vec<u32>> {
+        if self.cached != 0 {
+            return Err(invalid("a prepared prompt requires an unacknowledged context"));
+        }
+        self.begin_turn(CognitiveMessage::new(LANGUAGE_COMPONENT,
+            Representation::BpeTokens { tokenizer, ids: Cow::Owned(ids) })?)?;
+        if self.reply_room() < max_reply_tokens {
+            return Err(invalid("the final query exceeds its reserved reply budget"));
+        }
+        Ok(self.tokens)
     }
 
     fn text_token(&self, id: u32) -> bool {

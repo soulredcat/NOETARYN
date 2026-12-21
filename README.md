@@ -27,7 +27,8 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `crates/noetaryn-data` | Offline corpus intake: rights review, normalization, deduplication, training pools, tokenizer fitting and token shards |
 | `crates/noetaryn-learn` | From-scratch training (native CUDA and cuBLAS, validated against a CPU reference), synthetic data generators, evaluation |
 | `crates/noetaryn-eval` | Independent evaluator: hidden exams, exposure exclusion, OpenSSH-signed scores and decisions |
-| `crates/noetaryn` | `noetaryn chat`: local conversation with a frozen checkpoint |
+| `crates/noetaryn-cognition` | Cognitive messages, bounded working context, reviewed semantic and procedural records |
+| `crates/noetaryn` | `noetaryn chat` and `noetaryn recall`: local frozen conversation and explicitly selected reviewed memory inference |
 | `db/migrations`, `contracts` | SQL schema and storage contract |
 | `noetaryn`, `tests`, `tools` | G0 Python reference harness and contract tests |
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |
@@ -42,6 +43,8 @@ cargo build --offline --release -p noetaryn-cli
 ```
 
 The catalog connection is read from `--pg`, `$NOETARYN_PG`, or `NOETARYN_PG` in a `.env` file in the working directory. Keep that file outside this repository (or git-ignored, mode 0600); a pre-commit check refuses secret files. Corpus ingestion and `noetaryn-learn train --tokens` use the `NOETARYN_PG` environment variable and check current catalog admission before processing training inputs.
+
+The experimental `noetaryn recall` command accepts one question on standard input and an explicitly selected episodic, semantic, associative or procedural memory route from the local operator-controlled catalog. The candidate uses a frozen tokenizer-v2 checkpoint, bounded verified memory context and the existing CUDA decoder. It emits the model answer and retrieval provenance as JSON. Use the current catalog schema and a dedicated read-only `NOETARYN_PG` connection. See [B3](docs/phases/B3.md) for commands, resource limits and the distinction between engineering fixtures and independently measured capabilities.
 
 ## License
 The software and documentation in this repository are licensed under the [Apache License 2.0](LICENSE) (SPDX: `Apache-2.0`); see also [NOTICE](NOTICE). This covers:

@@ -91,6 +91,11 @@ fn historical_replay_preserves_role_framing_and_rejects_unverified_bytes() {
     assert_eq!(summary.record_sha256, expected);
     assert!(WorkingContext::replay_record(&bpe, 128, Digest::of(b"different"), data.as_slice(), 4096).is_err());
     assert!(WorkingContext::replay_record(&bpe, framed.len() - 1, expected, data.as_slice(), 4096).is_err());
+    let (limited, summary) = WorkingContext::replay_bounded(&bpe, 5, expected, data.as_slice(), 4096).unwrap();
+    assert!(limited.is_none());
+    assert_eq!(summary.record_sha256, expected);
+    assert_eq!(summary.record_bytes, data.len() as u64);
+    assert!(WorkingContext::replay_bounded(&bpe, 5, Digest::of(b"different"), data.as_slice(), 4096).is_err());
     // A complete user line without its assistant reply cannot become history.
     let end = data.iter().enumerate().filter_map(|(i, byte)| (*byte == b'\n').then_some(i)).nth(1).unwrap() + 1;
     assert!(WorkingContext::replay_record(&bpe, 128, Digest::of(&data[..end]), &data[..end], 4096).is_err());

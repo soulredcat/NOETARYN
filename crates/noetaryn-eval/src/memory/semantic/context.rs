@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::exam::{SemanticQuery, SemanticQueryClass};
 use super::scoring::SemanticAudit;
-use super::super::reviewed_context::{ContextBudget, ContextUse, ReviewedContext};
+use noetaryn_cognition::reviewed_context::{ContextBudget, ContextUse, ReviewedContext};
 
 #[derive(Debug, Default, Serialize)]
 pub(super) struct ContextMetrics {
@@ -75,6 +75,5 @@ pub(super) async fn build<'a>(budget: &mut ContextBudget<'_>, catalog: &mut Cata
             break;
         }
     }
-    context.used.seconds = started.elapsed().as_secs_f64();
-    Ok(context.used)
+    Ok(context.finish(started.elapsed().as_secs_f64()))
 }

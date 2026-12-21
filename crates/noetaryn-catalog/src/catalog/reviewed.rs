@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::str::FromStr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use noetaryn_cognition::reviewed::MemorySource;
+pub use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_store::manifest::SEGMENT_ROLE;
 use noetaryn_store::{Digest, ObjectRef, ObjectStore};
-use serde::{Deserialize, Serialize};
 use tokio_postgres::GenericClient;
 
 use crate::catalog::{parse_digest, rights::admitted_manifests, integrity::verify_objects, Verification};
@@ -48,35 +47,6 @@ pub(in crate::catalog) async fn active_sources(client: &impl GenericClient, sour
     rows.into_iter().filter(|r| r.get::<_, &str>(2) == "episode" || admitted.contains(r.get::<_, &str>(0)))
         .map(|r| Ok((MemorySource { manifest: parse_digest(r.get(0))?, object: parse_digest(r.get(1))? }, r.get::<_, i64>(3) as u64)))
         .collect()
-}
-
-/// An explicit human assessment of a record's support, independent of
-/// permission to retain it. Verification by a cognitive mechanism is future work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReviewStatus {
-    Supported,
-    Uncertain,
-    Disputed,
-}
-
-impl ReviewStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Supported => "supported",
-            Self::Uncertain => "uncertain",
-            Self::Disputed => "disputed",
-        }
-    }
-}
-
-impl FromStr for ReviewStatus {
-    type Err = CatalogError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        [Self::Supported, Self::Uncertain, Self::Disputed].into_iter().find(|v| v.as_str() == s)
-            .ok_or_else(|| review_error("review status must be supported, uncertain or disputed"))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

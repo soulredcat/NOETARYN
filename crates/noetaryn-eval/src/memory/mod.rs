@@ -9,7 +9,6 @@ mod scoring;
 mod retention;
 mod retention_score;
 mod recall;
-mod reviewed_context;
 mod procedure;
 mod semantic;
 
