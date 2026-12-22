@@ -16,3 +16,4 @@ pub(super) use attention::*;
 pub(super) use delta::*;
 pub(super) use ffn::*;
 pub(super) use residual::*;
+pub(crate) use recurrence::predecessors;

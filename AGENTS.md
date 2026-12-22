@@ -269,6 +269,8 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/cuda/attention/` | NOETARYN's own causal attention kernels: tiled exact attention with online softmax on tensor cores, deterministic backward, optional attention holes |
 | `crates/noetaryn-learn/src/compute/cuda/infer/` | FP32 evaluation on the device: batched document scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer; one sequence extended incrementally with its full logits |
 | `crates/noetaryn-learn/src/compute/cuda/mixed/` | The mixed-precision training step: FP32 master weights, BF16 tensor-core products, fused row kernels, micro-batches |
+| `crates/noetaryn-learn/src/compute/cuda/backbone/` | The backbone engine prototype on CUDA: FP32 forward and backward of batches (stacks, attention, Gated DeltaNet-2, SwiGLU, recursion, head and objective) and its parity check against the CPU reference |
+| `crates/noetaryn-learn/src/compute/cuda/backbone/kernels/` | The engine's NVRTC kernels: row operations and the objective, the attention core, the Gated DeltaNet-2 convolution and recurrence |
 | `crates/noetaryn-learn/src/compute/cuda/muon/` | The backbone's Muon/AdamW hybrid update on the device (FP32 Newton–Schulz products) and its parity check against the CPU reference |
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
 | `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |

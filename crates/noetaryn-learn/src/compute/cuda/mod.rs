@@ -7,6 +7,7 @@
 //! - [`blas`]: cuBLASLt matrix products with fused epilogues and measured
 //!   algorithms.
 //! - [`attention`]: NOETARYN's own causal attention kernels.
+//! - [`backbone`]: the hybrid Gated DeltaNet-2 backbone (FP32 prototype).
 //! - [`mixed`]: the mixed-precision training step (BF16 products, FP32
 //!   master weights), replayed as one CUDA graph.
 //! - [`infer`]: FP32 evaluation with a key-value cache.
@@ -22,6 +23,7 @@
 mod buffers;
 mod launch;
 pub mod attention;
+pub mod backbone;
 pub mod blas;
 pub mod infer;
 pub mod mixed;

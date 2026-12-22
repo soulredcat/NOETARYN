@@ -39,6 +39,11 @@
   - `compute/cuda/muon` runs the same update on the device, with deterministic FP64 norms and FP32 cuBLASLt products.
   - Tests check the exact quintic action of Newton–Schulz on each singular value and its symmetry under transposition. `noetaryn-learn backbone-check --device N` checks the device update against the reference over consecutive steps.
   - All 238 Rust workspace tests, including native PostgreSQL and CUDA, passed, with clean clippy.
+- Backbone engine prototype on CUDA (P2a, docs/architecture/BACKBONE.md):
+  - `compute/cuda/backbone` runs FP32 forward and backward of batches of windows through the whole backbone. Products go through cuBLASLt, the rest are NVRTC kernels with fixed-order reductions.
+  - Tensor offsets of the backbone layout are now aligned to 8 elements, so every tensor is a cuBLASLt operand.
+  - `backbone-check --device N` compares the engine with the f64 reference. The backbone's gradient proved ill-conditioned: under FP32 roundoff of the parameters the reference gradient itself moves by up to about 1e-2. Each error is therefore bounded by that measured sensitivity, and the engine's errors track it in every tested setting.
+  - All 239 Rust workspace tests, including native PostgreSQL and CUDA, passed, with clean clippy.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.

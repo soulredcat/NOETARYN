@@ -31,24 +31,22 @@ fn config(vocab: usize, ctx: usize, steps: Steps) -> BackboneConfig {
 fn perturbed(config: BackboneConfig) -> (BackboneLayout, Vec<f32>) {
     let layout = BackboneLayout::new(config);
     let mut p = layout.init(5);
-    let mut rng = Rng::new(17);
-    for v in p.iter_mut() {
-        *v += (rng.normal() * 0.1) as f32;
-    }
+    layout.perturb(&mut p, &mut Rng::new(17), 0.1);
     (layout, p)
 }
 
 const WEIGHTS: Objective = Objective { entropy: 0.1, deep_supervision: 0.3 };
 
 #[test]
-fn layout_is_contiguous_and_plans_alternate_positions() {
+fn layout_is_aligned_and_plans_alternate_positions() {
     let layout = BackboneLayout::new(config(11, 6, Steps::Shared));
-    let mut end = 0;
+    let mut end = 0usize;
     for t in &layout.tensors {
-        assert_eq!(t.offset, end, "{}", t.name);
-        end += t.len();
+        assert_eq!(t.offset, end.next_multiple_of(ALIGN), "{} starts at the next aligned offset", t.name);
+        end = t.offset + t.len();
     }
     assert_eq!(end, layout.total);
+    assert!(layout.parameters() < layout.total, "the padding is not counted");
     let attention: Vec<bool> = layout.stages.iter().flatten().filter(|b| b.mixer == Mixer::Attention).map(|b| b.rope).collect();
     assert_eq!(attention, [true, false], "two attention mixers: RoPE-local, then NoPE-global");
     let single = BackboneConfig { prelude: Pattern::default(), ..config(11, 6, Steps::Shared) };

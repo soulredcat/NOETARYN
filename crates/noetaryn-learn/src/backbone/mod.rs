@@ -28,3 +28,4 @@ pub use layout::*;
 pub use network::*;
 pub use objective::{Loss, Objective};
 pub use optimizer::*;
+pub(crate) use sublayer::predecessors;

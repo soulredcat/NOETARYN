@@ -13,7 +13,7 @@
 use crate::model::Slot;
 
 /// Each token's predecessor on its visible chain.
-pub(super) fn predecessors(slots: &[Slot]) -> Vec<Option<usize>> {
+pub(crate) fn predecessors(slots: &[Slot]) -> Vec<Option<usize>> {
     slots
         .iter()
         .enumerate()

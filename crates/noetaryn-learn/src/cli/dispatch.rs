@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::time::Instant;
 
 use noetaryn_learn::backbone::{gradient_check, step_invariance, BackboneConfig, BackboneLayout, Hybrid, Objective};
-use noetaryn_learn::compute::cuda::muon;
+use noetaryn_learn::compute::cuda::{backbone as cuda_backbone, muon};
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::model::Steps;
 use noetaryn_learn::support::rng::Rng;
@@ -173,19 +173,18 @@ fn backbone_check(a: BackboneCheckArgs) -> io::Result<()> {
     let layout = BackboneLayout::new(config.clone());
     let mut params = layout.init(a.seed);
     let mut rng = Rng::stream(a.seed, "backbone-check");
-    for v in params.iter_mut() {
-        *v += (rng.normal() * a.noise) as f32;
-    }
+    layout.perturb(&mut params, &mut rng, a.noise);
     let window: Vec<u32> = (0..=config.ctx).map(|_| rng.below(config.vocab as u64) as u32).collect();
     let weights = Objective { entropy: a.entropy, deep_supervision: a.deep_supervision };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let gradient = gradient_check(&layout, &params, &window, weights, a.probes, a.step, a.seed, threads);
     let invariance = (config.steps == Steps::Isolated && config.vocab >= 257).then(|| step_invariance(&layout, &params)).transpose().map_err(invalid)?;
+    let engine = a.device.map(|device| cuda_backbone::parity(&layout, &params, weights, device, 2, a.seed)).transpose()?;
     let optimizer = a.device.map(|device| muon::parity(&layout, &params, Hybrid::default(), device, 3, a.seed)).transpose()?;
-    write_json(&a.out, &json!({"config": config, "parameters": layout.total, "noise": a.noise, "step": a.step, "gradient": gradient, "step_invariance": invariance, "optimizer": optimizer}))?;
-    let optimizer_passed = optimizer.as_ref().is_none_or(|o| o.passed);
-    if !gradient.passed || invariance == Some(false) || !optimizer_passed {
-        return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}, optimizer parity {optimizer_passed}", gradient.max_ratio)));
+    write_json(&a.out, &json!({"config": config, "parameters": layout.parameters(), "noise": a.noise, "step": a.step, "gradient": gradient, "step_invariance": invariance, "engine": engine, "optimizer": optimizer}))?;
+    let (engine_passed, optimizer_passed) = (engine.as_ref().is_none_or(|e| e.passed), optimizer.as_ref().is_none_or(|o| o.passed));
+    if !gradient.passed || invariance == Some(false) || !engine_passed || !optimizer_passed {
+        return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}, engine parity {engine_passed}, optimizer parity {optimizer_passed}", gradient.max_ratio)));
     }
     Ok(())
 }

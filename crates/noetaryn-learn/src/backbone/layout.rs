@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The backbone's flat parameter layout ([`BackboneLayout`]) and its random
-//! initialization. Weight matrices are stored `[in][out]`.
+//! initialization. Weight matrices are stored `[in][out]`. Every tensor
+//! starts at a multiple of [`ALIGN`] elements, so its device address meets
+//! the 16-byte alignment of cuBLASLt operands in FP32 and in BF16; the
+//! padding between tensors stays zero.
 
 use crate::model::TensorSpec;
 use crate::support::rng::Rng;
@@ -46,6 +49,9 @@ pub struct BackboneLayout {
     pub halt_b: usize,
 }
 
+/// Alignment of tensor offsets, in elements.
+pub const ALIGN: usize = 8;
+
 const STAGES: [(Stage, &str); 3] = [(Stage::Prelude, "prelude"), (Stage::Core, "core"), (Stage::Coda, "coda")];
 
 impl BackboneLayout {
@@ -56,7 +62,7 @@ impl BackboneLayout {
         let attention_count = c.mixers().filter(|m| *m == Mixer::Attention).count();
         let mut tensors: Vec<TensorSpec> = Vec::new();
         let mut add = |name: String, shape: Vec<usize>, decay: bool| -> usize {
-            let offset = tensors.last().map_or(0, |t| t.offset + t.len());
+            let offset = tensors.last().map_or(0, |t| (t.offset + t.len()).next_multiple_of(ALIGN));
             tensors.push(TensorSpec { name, shape, offset, decay });
             offset
         };
@@ -132,6 +138,21 @@ impl BackboneLayout {
         let halt_b = add("halt.b".into(), vec![1], false);
         let total = tensors.last().map_or(0, |t| t.offset + t.len());
         Self { config, tensors, total, tok, stages, stage_out, head_norm, halt_w, halt_b }
+    }
+
+    /// Adds N(0, std²) noise from `rng` to every parameter, in layout order,
+    /// leaving the padding zero.
+    pub fn perturb(&self, params: &mut [f32], rng: &mut Rng, std: f64) {
+        for t in &self.tensors {
+            for v in &mut params[t.offset..t.offset + t.len()] {
+                *v += (rng.normal() * std) as f32;
+            }
+        }
+    }
+
+    /// Number of parameters (the padding excluded).
+    pub fn parameters(&self) -> usize {
+        self.tensors.iter().map(TensorSpec::len).sum()
     }
 
     pub fn stage(&self, stage: Stage) -> &[BlockPlan] {

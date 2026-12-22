@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 
 /// Document separator of tokenizer v1.
 const BOS: u32 = 256;
-const QUERY: u32 = b'?' as u32;
-const OPEN: u32 = b'=' as u32;
-const STEP_ENDS: [u32; 2] = [b',' as u32, b';' as u32];
+pub(crate) const QUERY: u32 = b'?' as u32;
+pub(crate) const OPEN: u32 = b'=' as u32;
+pub(crate) const STEP_ENDS: [u32; 2] = [b',' as u32, b';' as u32];
 
 /// What the tokens of a reasoning trace attend to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: Apache-2.0
+// Row kernels of the backbone engine (FP32): embedding gather and its
+// adjoint, RMS and L2 normalization, Attention Residuals depth mixtures,
+// elementwise gates, adaptive SwiGLU, exit gates and the multi-objective
+// loss. Matches the f64 reference in crate::backbone. Each reduction has a
+// fixed order; parameter gradients of row kernels are written per row and
+// summed over rows by a matrix product, so no kernel uses atomics.
+
+#define THREADS 256
+#define EPS 1e-6f
+#define MAX_SOURCES 64
+#define MAX_STEPS 16
+#define NEG_INF __int_as_float(0xff800000)
+
+__device__ float block_sum(float v) {
+    __shared__ float s[THREADS];
+    s[threadIdx.x] = v;
+    __syncthreads();
+    for (int w = THREADS / 2; w > 0; w >>= 1) {
+        if (threadIdx.x < w) s[threadIdx.x] += s[threadIdx.x + w];
+        __syncthreads();
+    }
+    float total = s[0];
+    __syncthreads();
+    return total;
+}
+
+__device__ float block_max(float v) {
+    __shared__ float s[THREADS];
+    s[threadIdx.x] = v;
+    __syncthreads();
+    for (int w = THREADS / 2; w > 0; w >>= 1) {
+        if (threadIdx.x < w) s[threadIdx.x] = fmaxf(s[threadIdx.x], s[threadIdx.x + w]);
+        __syncthreads();
+    }
+    float total = s[0];
+    __syncthreads();
+    return total;
+}
+
+__device__ float sigmoidf(float x) {
+    if (x >= 0.0f) return 1.0f / (1.0f + expf(-x));
+    float e = expf(x);
+    return e / (1.0f + e);
+}
+
+// `out[r, :] = emb[tok[r], :]`.
+extern "C" __global__ void gather_rows(const float* emb, const int* tok, long n, int d, float* out) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x)
+        out[i] = emb[(long)tok[i / d] * d + i % d];
+}
+
+// Adjoint of the gather: token `ids[u]` collects the rows
+// `order[start[u]..start[u+1])` in that order.
+extern "C" __global__ void scatter_rows(const float* drows, const int* order, const int* start, const int* ids, int distinct, int d, float* g) {
+    long n = (long)distinct * d;
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        int u = i / d, e = i % d;
+        float acc = 0.0f;
+        for (int k = start[u]; k < start[u + 1]; k++) acc += drows[(long)order[k] * d + e];
+        g[(long)ids[u] * d + e] += acc;
+    }
+}
+
+// One block per row: `y = x / rms(x) · gain` (mean = 1) or `x / ‖x‖`
+// (mean = 0); `gain` may be null. Keeps the inverse norm.
+extern "C" __global__ void norm_forward(const float* x, const float* gain, int d, int mean, float* y, float* inv) {
+    const float* xr = x + (long)blockIdx.x * d;
+    float acc = 0.0f;
+    for (int i = threadIdx.x; i < d; i += THREADS) acc += xr[i] * xr[i];
+    float sum = block_sum(acc);
+    float k = 1.0f / sqrtf(sum / (mean ? (float)d : 1.0f) + EPS);
+    if (threadIdx.x == 0) inv[blockIdx.x] = k;
+    for (int i = threadIdx.x; i < d; i += THREADS) y[(long)blockIdx.x * d + i] = xr[i] * k * (gain ? gain[i] : 1.0f);
+}
+
+// Adjoint of norm_forward: `dx (+)= inv·g∘dy − x·inv³·(g∘dy · x)/div`, and
+// the gain gradient of each row into `dgain` (rows × d) when not null.
+extern "C" __global__ void norm_backward(const float* dy, const float* x, const float* inv, const float* gain, int d, int mean, int accumulate, float* dx, float* dgain) {
+    long base = (long)blockIdx.x * d;
+    float k0 = inv[blockIdx.x];
+    float acc = 0.0f;
+    for (int i = threadIdx.x; i < d; i += THREADS) acc += dy[base + i] * (gain ? gain[i] : 1.0f) * x[base + i];
+    float dot = block_sum(acc);
+    float k = k0 * k0 * k0 * dot / (mean ? (float)d : 1.0f);
+    for (int i = threadIdx.x; i < d; i += THREADS) {
+        float v = k0 * dy[base + i] * (gain ? gain[i] : 1.0f) - x[base + i] * k;
+        dx[base + i] = accumulate ? dx[base + i] + v : v;
+        if (dgain) dgain[base + i] = dy[base + i] * x[base + i] * k0;
+    }
+}
+
+// One block per row: `h = Σ_i softmax_i(w · key_i) v_i` over `m` sources.
+extern "C" __global__ void mix_forward(const float* const* vals, const float* const* keys, int m, const float* w, int d, float* h, float* alpha) {
+    __shared__ float a[MAX_SOURCES];
+    long base = (long)blockIdx.x * d;
+    for (int s = 0; s < m; s++) {
+        float acc = 0.0f;
+        for (int i = threadIdx.x; i < d; i += THREADS) acc += keys[s][base + i] * w[i];
+        float dot = block_sum(acc);
+        if (threadIdx.x == 0) a[s] = dot;
+    }
+    if (threadIdx.x == 0) {
+        float mx = a[0];
+        for (int s = 1; s < m; s++) mx = fmaxf(mx, a[s]);
+        float sum = 0.0f;
+        for (int s = 0; s < m; s++) {
+            a[s] = expf(a[s] - mx);
+            sum += a[s];
+        }
+        for (int s = 0; s < m; s++) {
+            a[s] /= sum;
+            alpha[(long)blockIdx.x * m + s] = a[s];
+        }
+    }
+    __syncthreads();
+    for (int i = threadIdx.x; i < d; i += THREADS) {
+        float acc = 0.0f;
+        for (int s = 0; s < m; s++) acc += a[s] * vals[s][base + i];
+        h[base + i] = acc;
+    }
+}
+
+// Adjoint of mix_forward: adds into each source's value and key gradients
+// and writes the row's pseudo-query gradient into `dw` (rows × d).
+extern "C" __global__ void mix_backward(const float* dh, const float* w, const float* const* vals, const float* const* keys, const float* alpha, int m, int d, float* const* dvals, float* const* dkeys, float* dw) {
+    __shared__ float ds[MAX_SOURCES];
+    long base = (long)blockIdx.x * d;
+    const float* a = alpha + (long)blockIdx.x * m;
+    for (int s = 0; s < m; s++) {
+        float acc = 0.0f;
+        for (int i = threadIdx.x; i < d; i += THREADS) acc += dh[base + i] * vals[s][base + i];
+        float dot = block_sum(acc);
+        if (threadIdx.x == 0) ds[s] = dot;
+    }
+    if (threadIdx.x == 0) {
+        float mean = 0.0f;
+        for (int s = 0; s < m; s++) mean += a[s] * ds[s];
+        for (int s = 0; s < m; s++) ds[s] = a[s] * (ds[s] - mean);
+    }
+    __syncthreads();
+    for (int i = threadIdx.x; i < d; i += THREADS) {
+        float acc = 0.0f;
+        for (int s = 0; s < m; s++) {
+            acc += ds[s] * keys[s][base + i];
+            dkeys[s][base + i] += ds[s] * w[i];
+            dvals[s][base + i] += a[s] * dh[base + i];
+        }
+        dw[base + i] = acc;
+    }
+}
+
+// `out = a + b (+ c)`; `c` may be null.
+extern "C" __global__ void add3(const float* a, const float* b, const float* c, long n, float* out) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x)
+        out[i] = a[i] + b[i] + (c ? c[i] : 0.0f);
+}
+
+// `out += x`.
+extern "C" __global__ void add_into(float* out, const float* x, long n) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) out[i] += x[i];
+}
+
+// Gates: `out = x · σ(z)` (kind 0) or `x · silu(z)` (kind 1).
+extern "C" __global__ void gate_forward(const float* x, const float* z, long n, int kind, float* out) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        float s = sigmoidf(z[i]);
+        out[i] = x[i] * (kind ? z[i] * s : s);
+    }
+}
+
+// Adjoint of gate_forward: overwrites `dx` and `dz`.
+extern "C" __global__ void gate_backward(const float* dout, const float* x, const float* z, long n, int kind, float* dx, float* dz) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        float s = sigmoidf(z[i]);
+        float g = kind ? z[i] * s : s;
+        float dg = kind ? s * (1.0f + z[i] * (1.0f - s)) : s * (1.0f - s);
+        dx[i] = dout[i] * g;
+        dz[i] = dout[i] * x[i] * dg;
+    }
+}
+
+// Adaptive SwiGLU: `hidden = a σ(β a) · b` with β per column of `f`.
+extern "C" __global__ void swiglu_forward(const float* gate, const float* up, const float* beta, int f, long n, float* hidden) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        float a = gate[i];
+        hidden[i] = a * sigmoidf(beta[i % f] * a) * up[i];
+    }
+}
+
+// Adjoint of swiglu_forward; the β gradient of each element into `dbeta`.
+extern "C" __global__ void swiglu_backward(const float* dh, const float* gate, const float* up, const float* beta, int f, long n, float* dgate, float* dup, float* dbeta) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        float a = gate[i], b = up[i], be = beta[i % f];
+        float s = sigmoidf(be * a);
+        float dact = dh[i] * b;
+        dup[i] = dh[i] * a * s;
+        dgate[i] = dact * (s + be * a * s * (1.0f - s));
+        dbeta[i] = dact * a * a * s * (1.0f - s);
+    }
+}
+
+// One block per row: the exit gate `λ = σ(yk · w + b)`.
+extern "C" __global__ void halt_forward(const float* yk, const float* w, const float* b, int d, float* lambda) {
+    float acc = 0.0f;
+    for (int i = threadIdx.x; i < d; i += THREADS) acc += yk[(long)blockIdx.x * d + i] * w[i];
+    float dot = block_sum(acc);
+    if (threadIdx.x == 0) lambda[blockIdx.x] = sigmoidf(dot + b[0]);
+}
+
+// Adjoint of halt_forward: the gate pre-activation gradient `dz` (rows)
+// and `dyk = dz · w` (rows × d).
+extern "C" __global__ void halt_backward(const float* dlambda, const float* lambda, const float* w, int rows, int d, float* dz, float* dyk) {
+    long n = (long)rows * d;
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        long r = i / d;
+        float l = lambda[r];
+        float g = dlambda[r] * l * (1.0f - l);
+        if (i % d == 0) dz[r] = g;
+        dyk[i] = g * w[i % d];
+    }
+}
+
+// One block per row: the multi-objective loss of crate::backbone::objective
+// over `steps` logits (steps × rows × vocab) and gates (steps × rows).
+// Writes the row's value and exit-weighted loss into `loss` (rows × 2) and,
+// with `grad`, replaces the logits by their gradients and writes the gate
+// gradients. A negative target is ignored.
+extern "C" __global__ void objective(float* logits, const float* lambda, const int* target, int rows, int vocab, int steps, float scale, float eta, float mu, int grad, float* dlambda, float* loss) {
+    __shared__ float mx[MAX_STEPS], sm[MAX_STEPS], ce[MAX_STEPS], k[MAX_STEPS];
+    int r = blockIdx.x, t = target[r];
+    if (t < 0) {
+        for (int j = 0; j < steps; j++) {
+            for (int i = threadIdx.x; i < vocab; i += THREADS) logits[((long)j * rows + r) * vocab + i] = 0.0f;
+            if (threadIdx.x == 0) dlambda[(long)j * rows + r] = 0.0f;
+        }
+        if (threadIdx.x == 0) loss[2 * r] = loss[2 * r + 1] = 0.0f;
+        return;
+    }
+    for (int j = 0; j < steps; j++) {
+        float* row = logits + ((long)j * rows + r) * vocab;
+        float m = NEG_INF;
+        for (int i = threadIdx.x; i < vocab; i += THREADS) m = fmaxf(m, row[i]);
+        m = block_max(m);
+        float acc = 0.0f;
+        for (int i = threadIdx.x; i < vocab; i += THREADS) acc += expf(row[i] - m);
+        float sum = block_sum(acc);
+        if (threadIdx.x == 0) {
+            mx[j] = m;
+            sm[j] = sum;
+            ce[j] = logf(sum) + m - row[t];
+        }
+    }
+    if (threadIdx.x == 0) {
+        double p[MAX_STEPS], rest = 1.0, nll = 0.0, ent = 0.0, all = 0.0;
+        for (int j = 0; j < steps; j++) {
+            double l = lambda[(long)j * rows + r];
+            p[j] = j == steps - 1 ? rest : rest * l;
+            rest *= 1.0 - l;
+            nll += p[j] * ce[j];
+            ent += p[j] * log(fmax(p[j], 1e-300));
+            all += ce[j];
+        }
+        loss[2 * r] = (float)(scale * (nll + eta * ent + mu / steps * all));
+        loss[2 * r + 1] = (float)nll;
+        double dp[MAX_STEPS];
+        for (int j = 0; j < steps; j++) {
+            dp[j] = scale * (ce[j] + eta * (log(fmax(p[j], 1e-300)) + 1.0));
+            k[j] = (float)(scale * (p[j] + mu / steps));
+        }
+        for (int q = 0; q < steps; q++) {
+            double reach = 1.0, later = 0.0;
+            for (int i = 0; i < q; i++) reach *= 1.0 - lambda[(long)i * rows + r];
+            for (int j = q + 1; j < steps; j++) {
+                double own = j + 1 == steps ? 1.0 : lambda[(long)j * rows + r], others = 1.0;
+                for (int i = 0; i < j; i++)
+                    if (i != q) others *= 1.0 - lambda[(long)i * rows + r];
+                later += dp[j] * own * others;
+            }
+            dlambda[(long)q * rows + r] = q + 1 < steps ? (float)(dp[q] * reach - later) : 0.0f;
+        }
+    }
+    __syncthreads();
+    if (!grad) return;
+    for (int j = 0; j < steps; j++) {
+        float* row = logits + ((long)j * rows + r) * vocab;
+        for (int i = threadIdx.x; i < vocab; i += THREADS) row[i] = (expf(row[i] - mx[j]) / sm[j] - (i == t ? 1.0f : 0.0f)) * k[j];
+    }
+}

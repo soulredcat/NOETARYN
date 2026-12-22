@@ -86,7 +86,7 @@ fn widen(p: &[f32]) -> Vec<f64> {
 
 /// Loss of one window (predicts `window[t+1]` from `window[..=t]`) under
 /// `weights`, without gradients.
-pub(super) fn loss(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Loss {
+pub(crate) fn loss(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Loss {
     let tokens = &window[..window.len() - 1];
     let slots = slots_of(layout, tokens);
     let pass = run(&Ctx { layout, p: p64, slots: &slots }, tokens);
@@ -106,7 +106,7 @@ pub fn readout(layout: &BackboneLayout, p: &[f32], tokens: &[u32]) -> Vec<f64> {
 
 /// Forward and backward of one window: the loss and the full gradient of
 /// its objective `value`.
-pub(super) fn gradient(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets: Option<&[u32]>, scale: f64, weights: Objective) -> (Loss, Vec<f64>) {
+pub(crate) fn gradient(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets: Option<&[u32]>, scale: f64, weights: Objective) -> (Loss, Vec<f64>) {
     let tokens = &window[..window.len() - 1];
     let targets = targets.unwrap_or(&window[1..]);
     let slots = slots_of(layout, tokens);
