@@ -13,10 +13,12 @@
 - Line limits: 200 for entry points (main.rs, lib.rs, mod.rs) and scripts
   in tools/; 300 for library modules; 400 for tests, SQL and CUDA sources.
 
-Without arguments the files staged for commit are checked against the
-placement and length rules and the folder map is checked in full; with
---all, every tracked and untracked (not ignored) file. Exit status 1 on any
-violation. Standard library only; run with `python3 -I`.
+Without arguments (the pre-commit hook) the files staged for commit are
+checked against the placement and length rules, and the folder map against
+the index, the tree the commit records: untracked files that other work
+leaves in a shared checkout are not part of the commit. With --all, every
+tracked and untracked (not ignored) file. Exit status 1 on any violation.
+Standard library only; run with `python3 -I`.
 """
 
 import re
@@ -133,7 +135,8 @@ def main(argv):
     if argv not in ([], ["--all"]):
         print("usage: layout.py [--all]", file=sys.stderr)
         return 2
-    everything = [p for p in git("ls-files", "--cached", "--others", "--exclude-standard") if (ROOT / p).is_file()]
+    listing = ["ls-files", "--cached"] + (["--others", "--exclude-standard"] if argv == ["--all"] else [])
+    everything = [p for p in git(*listing) if (ROOT / p).is_file()]
     if argv == ["--all"]:
         paths = everything
     else:

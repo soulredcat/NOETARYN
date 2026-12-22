@@ -14,8 +14,11 @@ covers what a single compilation cannot see:
 - dependencies a crate declares but never uses, and workspace dependencies
   no crate declares.
 
-Exit status 1 lists every finding. Standard library only; run with
-`python3 -I tools/checks/dead_code.py`.
+Without arguments every tracked and untracked (not ignored) file is checked.
+With --staged (the pre-commit hook) only the files in the index are: the
+tree the commit records, without untracked files that other work leaves in
+a shared checkout. Exit status 1 lists every finding. Standard library
+only; run with `python3 -I tools/checks/dead_code.py`.
 """
 
 import ast
@@ -37,9 +40,9 @@ SHELL_FN = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
 CONVENTIONAL = {"main", "setUp", "tearDown", "setUpClass", "tearDownClass"}
 
 
-def tracked():
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached", "--others", "--exclude-standard"],
-                         check=True, capture_output=True, text=True).stdout
+def tracked(staged):
+    listing = ["ls-files", "--cached"] + ([] if staged else ["--others", "--exclude-standard"])
+    out = subprocess.run(["git", "-C", str(ROOT), *listing], check=True, capture_output=True, text=True).stdout
     return [p for p in out.split("\n") if p and (ROOT / p).is_file()]
 
 
@@ -132,10 +135,10 @@ def dependency_findings(files):
 
 
 def main(argv):
-    if argv:
-        print("usage: dead_code.py", file=sys.stderr)
+    if argv not in ([], ["--staged"]):
+        print("usage: dead_code.py [--staged]", file=sys.stderr)
         return 2
-    files = tracked()
+    files = tracked(argv == ["--staged"])
     me = str(Path(__file__).resolve().relative_to(ROOT))
     code = [p for p in files if p.endswith((".rs", ".py", ".sh", ".cu", ".cuh")) and p != me]
     findings = []
