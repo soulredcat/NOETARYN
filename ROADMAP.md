@@ -2,6 +2,17 @@
 
 The charter is GOAL.md (ADR-023). The long-term research objective is artificial general intelligence; nothing here is a timeline or a claim that it has been achieved.
 
+## Capability phases (ADR-040)
+The owner's three phases set the order of the work. The Brain is built for all three from the start and implemented phase by phase, so nothing built for Phase 1 is discarded when Phase 2 begins.
+
+| Priority | Target | Focus | Phase | Stages |
+|---|---|---|---|---|
+| P1 | Running AI | Question answering and broad knowledge | 1 | 5 to 11 |
+| P2 | Intelligent AI | Reasoning, memory, learning, verification | 1 | 7 to 11 |
+| P3 | Self-improving AI | Research, coding, experimentation, optimization | 2 | 12, 13 |
+| P4 | Advanced autonomous AI | Self-development under supervision and validation | 2 | 14 |
+| P5 | AGI research | General intelligence | 3 | 15 |
+
 ## Development stages
 Development is a dependency-based stage-gate (ADR-035). AGENTS.md section 0 defines the gates:
 - an Entry Gate before a stage starts;
@@ -18,13 +29,17 @@ A stage advances on evidence, never on the number of modules built, and never au
 | 4. Frontier research and innovation | 3 | For each component: publications, limitations, alternatives, original candidates and the Innovation Gate protocol | Backbone design done ([BACKBONE](docs/architecture/BACKBONE.md)); other components not started |
 | 5. Neural architecture replacement | 4 | The Default Frontier Reference Architecture prototyped, gated, optimized and qualified against the Transformer, which is then removed | Design recorded (ADR-034); implementation in progress |
 | 6. Ultra-strict knowledge admission | 3 | The Unified Knowledge Admission Engine replaces text-quality filtering for every source and for memory admission | Entry Gate recorded and design done 2026-12-22 ([ADMISSION](docs/architecture/ADMISSION.md), ADR-038). The engine passed its Innovation Gate ([A1](docs/experiments/A1.md), EXPERIMENTS.md E012) and its Validation Gate. Corpus ingestion and memory admission run through it, and `en-v1` was removed (2026-12-22). The Exit Gate waits for the independent evaluator's re-run of A1 |
-| 7. Complete supporting Brain systems | 3, 4 | Neural memory, continual learning, plasticity, the memory hierarchy, world model, metacognition, verification, test-time adaptation and consolidation, built on the B2 and B3 groundwork | Groundwork in place (below) |
-| 8. Independent qualification | 5, 6, 7 | The integrated candidate scored by the independent evaluator on criteria fixed in advance: the G2 evidence of docs/evaluation/GATES.md | Not started |
+| 7. Phase 1 Brain systems | 3, 4 | The systems the first running AI needs (BRAIN.md, "Build order"): the working state, neural memory, plasticity and test-time adaptation, the memory hierarchy, learned retrieval, verification with calibrated confidence, continual learning and consolidation, built on the B2 and B3 groundwork | Groundwork in place (below) |
+| 8. Independent qualification | 5, 6, 7 | The integrated Phase 1 candidate scored by the independent evaluator on criteria fixed in advance: the G2 evidence of docs/evaluation/GATES.md | Not started |
 | 9. Removal of superseded implementations | 8 | Every replaced component deleted, one change per family; records kept outside the active tree | Not started |
 | 10. Full training authorization | 9 | Owner authorization for the qualified, profiled and optimized path with admitted data | Not started |
-| 11. Initial language training | 10 | The first full language training of the qualified Brain, then `noetaryn chat` on it | Not started |
+| 11. Initial language training | 10 | The first full language training of the qualified Brain, then `noetaryn chat` on it: the running AI of Phase 1 | Not started |
+| 12. Phase 2 Brain systems | 11 | The world model, the full metacognition, adaptive cognitive routing and autonomous planning, on the Phase 1 interfaces | Not started |
+| 13. Validated self-improvement | 12 | Self-research, self-reasoning, self-coding, self-evaluation, self-learning and self-optimization through the cycle of ADR-040, every significant change approved | Not started |
+| 14. Supervised autonomous development | 13 | Longer autonomous research and development within limits set outside the system | Not started |
+| 15. AGI research | 14 | Generalization, adaptation and transfer across fields | Not started |
 
-Research-assistant qualification under independent human review (G3–G4) follows stage 11.
+Research-assistant qualification under independent human review (G3–G4) follows stage 11 and precedes stage 13: a system that researches for itself first qualifies as a research assistant.
 
 ## Work carried into the stages
 The phases B0–B7 are retired as a sequence. Their work and functional objectives continue:

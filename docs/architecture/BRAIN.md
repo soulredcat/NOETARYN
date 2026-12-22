@@ -12,6 +12,7 @@ Nothing here is implemented or qualified yet. Each system enters only through it
 - **Bounded, decaying writes.** Every test-time write has a bounded size and a positive forgetting rate, and the rank of each memory state is monitored. This prevents the divergence and silent collapse shown by Léger et al. (arXiv:2612.29065).
 - **The safety envelope is not learned.** Permissions, resource budgets, rights, evaluation and deployment are enforced outside any learned component. A learned router chooses within the envelope and never widens it (M9).
 - **Candidate output is a claim.** Anything the Brain produces stays a claim or a proposal until review and admission accept it into durable memory (B4).
+- **Built for every phase.** The owner's capability phases (ADR-040) are implemented in order, but every interface serves all three from the start. Phase 2 adds systems behind the same envelope, memory, admission and evaluator interfaces, and no Phase 1 system is replaced because Phase 2 begins ("Self-improvement" below).
 
 ## Gate conventions
 Every Innovation Gate below follows the same rules:
@@ -216,15 +217,35 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Improved.** B2 messages become envelope version 2; working context gains the working state; lexical retrieval competes with learned retrieval.
 - **Replaced when a gate passes.** Explicit routing (it stays as the safety envelope); bounded traversal; any retrieval or routing path that loses its gate is removed in the same change (M5).
 
-## Build order (stage 7)
+## Build order
+Phase 1 (stage 7): the systems the first running AI needs (ADR-040).
 1. Envelope version 2 and the working state, on the qualified backbone.
 2. The neural-memory tournament (L2), including HOPE and the plasticity candidates; then test-time adaptation (L3).
 3. Learned episodic retrieval, neural-symbolic semantic memory, learned associations and skill vectors.
-4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory.
-5. The world model.
-6. Metacognition, which needs the signals of verification and the world model.
-7. Adaptive cognitive routing, which needs metacognition and systems to route between.
-8. Adaptive curriculum, continual learning and consolidation, which need verification, metacognition, episodic memory and the admission engine of stage 6.
+4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory. With it, metacognition's calibrated confidence and abstention, from the dimensions available without the world model.
+5. Adaptive curriculum, continual learning and consolidation, which need verification, calibrated confidence, episodic memory and the admission engine of stage 6.
+
+Phase 2 (stage 12), on the same interfaces:
+
+6. The world model.
+7. The full metacognition: the world model's prediction error joins the confidence head's inputs.
+8. Adaptive cognitive routing, which needs metacognition and systems to route between. Explicit routing stays the safety envelope.
+9. Autonomous planning by subgoals, on the world model's hierarchy and the router.
+
+## Self-improvement (stages 13 and 14)
+A change the system proposes for itself follows the cycle of ADR-040: weakness, research, a pre-registered proposal, isolated implementation, tests, independent comparison with the current version, approval of a significant change, then integration with removal of what it replaces. The system never approves its own significant change and never controls its evaluation (M9).
+
+Each foundation already provides, in Phase 1, what Phase 2 builds on:
+
+| Foundation | Phase 1 provides | Phase 2 uses it for |
+|---|---|---|
+| Backbone | Adaptive depth with halting; a byte-complete vocabulary that reads code as text | Self-reasoning on hard problems; reading and writing code |
+| Memory | Episodic records with provenance; reviewed procedures; L2 and L3 for long contexts | Long-term memory of experiments, results and their outcomes; learned skills |
+| Knowledge engine | Admission and verification of every claim, with evidence and statuses | Self-research: its findings enter as claims and are verified like any other |
+| Learning system | Consolidation and continual learning without retraining the whole model | Self-learning of the gaps it identifies |
+| Evaluator | Independent protocols with fixed criteria, the current version scored as a role | Self-evaluation and the comparison in step 6 of the cycle |
+| Experiment harness | Pre-registration, isolated worktrees, exports of recorded revisions, external resource limits | Self-coding and self-optimization in isolation |
+| Metacognition | Calibrated confidence and abstention | Identifying weaknesses and choosing what to learn next |
 
 ## Stage 3 Exit Gate
 Stage 3 passes when:

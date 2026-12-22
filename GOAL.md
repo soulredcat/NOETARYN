@@ -287,7 +287,7 @@ Compare capability at equivalent resource budgets where possible.
 Reject architectures that add complexity without demonstrated value.
 
 ## 9. Conversation-first milestone
-Natural-language interaction is the first capability trained once full training is authorized. Language training starts only after the supporting Brain systems and knowledge admission have passed their gates (ROADMAP.md, ADR-035).
+Natural-language interaction is the first capability trained once full training is authorized. Language training starts only after the Phase 1 Brain systems and knowledge admission have passed their gates (ROADMAP.md, ADR-035, ADR-040). It completes Phase 1: an AI that can be consulted in discussion and keeps widening its knowledge.
 
 Implement an independently trained conversational model.
 
@@ -462,13 +462,19 @@ Development is a dependency-based stage-gate (ADR-035); ROADMAP.md keeps each st
 4. Frontier research and innovation.
 5. Neural architecture replacement.
 6. Ultra-strict knowledge admission.
-7. Complete supporting Brain systems.
+7. Phase 1 Brain systems.
 8. Independent qualification.
 9. Removal of all superseded implementations.
 10. Full training authorization.
 11. Initial language training.
+12. Phase 2 Brain systems.
+13. Validated self-improvement.
+14. Supervised autonomous development.
+15. AGI research.
 
-Research-assistant qualification under independent human review follows initial language training.
+The owner's capability phases (ADR-040) order the stages: Phase 1, a running and intelligent AI, ends with stage 11; Phase 2, self-improvement, spans stages 12 to 14; Phase 3, AGI research, is stage 15. The Brain is built for all three phases from the start.
+
+Research-assistant qualification under independent human review follows initial language training and precedes stage 13.
 
 Progress is determined by evidence, not by completing a predetermined number of modules.
 
