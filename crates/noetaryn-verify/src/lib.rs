@@ -10,7 +10,9 @@
 //! - `argue`: the grounded labelling of an abstract argumentation framework,
 //!   whose undecided arguments are the disputed claims;
 //! - `logic`: propositional entailment through a Tseitin encoding and a DPLL
-//!   search that returns models or tree-resolution refutations.
+//!   search that returns models or tree-resolution refutations;
+//! - `rules`: first-order rule bases under the closed or the open world, with
+//!   least-depth proofs.
 //!
 //! An engine that cannot decide within its domain or budget says so: an
 //! overflow, a division by zero or an exhausted search is unknown, never a
@@ -19,6 +21,7 @@
 pub mod argue;
 pub mod arith;
 pub mod logic;
+pub mod rules;
 pub mod time;
 
 #[cfg(test)]

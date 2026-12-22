@@ -223,6 +223,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   - Time: half-open validity intervals and Allen's thirteen relations, which separate a contradiction (two values at one time in one scope) from a succession and from a different context.
   - Argumentation: the grounded labelling of the attack graph (Dung, 1995), whose undecided claims are the disputed ones.
   - Propositional logic: a deterministic Tseitin encoding and a DPLL search that answers with a countermodel or a tree-resolution refutation.
+  - Rule bases in the style of ProofWriter: function-free rules over the theory's constants, under the closed world (negation as failure over stratified predicates) or the open world (true, false, unknown or inconsistent). Every derived literal keeps a derivation of least depth, so the gate's split by proof depth is exact.
   - Each engine is checked against an independent brute-force reference: unreduced fractions, endpoint definitions of the relations, every complete labelling of small graphs, and truth tables.
 - **Alternatives weighed.** A learned verifier alone, which cannot be trusted to check itself; exact matching against sources, which fails on paraphrase.
 - **Innovation Gate.** Verdict accuracy on claims with known truth, including adversarial and paraphrased false claims, against a learned-only verifier. Contradiction detection is scored separately, on conflicts versus legitimately different contexts and successive states, as is resistance to support inflated by derivative sources.
