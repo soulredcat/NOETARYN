@@ -35,6 +35,7 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 Brain systems (stage 7, docs/architecture/BRAIN.md):
 - The neural-memory tournament (docs/research/NEURAL-MEMORY.md) needs a host family qualified at R5, engine contexts of several thousand tokens, one memory interface for the published write rules, and evaluator exam generators for MQAR, recall after interference and the needle tasks. Its thresholds are fixed after its screening round measures seed noise.
 - The test-time adaptation and retrieval gates (docs/research/TEST-TIME-ADAPTATION.md, RETRIEVAL.md) need the L2 decision first, generators for needles with distractors, synthetic biographies, two-hop composition, year swaps and TOFU-style retraction, and an index derived from the catalog with a deletion audit.
+- The continual-learning gate (docs/research/CONTINUAL-LEARNING.md) needs streams of facts, ripple queries, sequential skills, corpus domains and plasticity tasks, evaluation at every step, a union-retrained upper bound, and deterministic consolidation kernels for the deletion check.
 - The verification gate (docs/research/VERIFICATION.md) needs a claim-world generator whose exam seeds the evaluator holds, a parser trained from scratch from claims to solver programs, the solvers, and catalog support for attacks, validity intervals and copy probabilities.
 
 Knowledge admission (stage 6, docs/architecture/ADMISSION.md):

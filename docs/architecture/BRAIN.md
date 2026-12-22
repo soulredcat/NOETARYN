@@ -141,6 +141,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** Nested Learning treats the model as optimization problems nested at several update frequencies. Continual learning is therefore a property of the whole hierarchy rather than one module: L2 and L3 absorb new context quickly, and L4 changes only through verified consolidation. HOPE competes in the neural-memory tournament; this gate measures whether the winning hierarchy learns new knowledge without overwriting old knowledge.
 - **Sources.** Nested Learning and HOPE (Behrouz et al., arXiv:2512.24695).
 - **Alternatives weighed.** Elastic weight consolidation (Kirkpatrick et al., arXiv:1612.00796); replay of admitted data; frozen weights with external memory only.
+- **Stage 4 research.** [CONTINUAL-LEARNING](../research/CONTINUAL-LEARNING.md): replay as the baseline, the stability gap and loss of plasticity, and three original candidates.
 - **Innovation Gate.** Sequential learning of held-out knowledge domains: retention of earlier domains, forward transfer and new-domain accuracy, at matched compute, against replay and frozen-weights baselines.
 - **Validation Gate.** The retention measurements of B3 and B1 are reused; level frequencies are tested for determinism.
 
@@ -165,6 +166,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   
   Each step leaves a consolidation record in the catalog naming its sources, so a later revocation or tombstone finds everything consolidated from them.
 - **Sources.** Complementary learning systems (McClelland, McNaughton and O'Reilly, 1995); replay-based consolidation.
+- **Stage 4 research.** [CONTINUAL-LEARNING](../research/CONTINUAL-LEARNING.md): no study shows consolidated facts beating retrieval, so facts stay in L5 unless a consolidation that keeps deletion exact qualifies.
 - **Innovation Gate.** Retention and factual reliability after consolidation, against no consolidation and against unverified consolidation, with injected false claims that must not reach the weights.
 - **Validation Gate.** Every consolidated item traces back to its sources; revocation propagates to derived records.
 
@@ -177,6 +179,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   
   The selection policy, selected units, mixture and schedule are versioned and reproducible in the training artifacts. The candidate never changes admission or evaluation authority.
 - **Alternatives weighed.** Uniform sampling of admitted data; static mixtures; loss-based selection alone.
+- **Stage 4 research.** [CONTINUAL-LEARNING](../research/CONTINUAL-LEARNING.md): selection gains vanish against a fully decayed schedule at matched compute; a retention-priced score is the original candidate.
 - **Innovation Gate.** Learning per training token, retention and generalization against uniform sampling and a static mixture, with the total cost of selection included.
 - **Validation Gate.** Selection is deterministic given its recorded state; selected units stay inside the registered admitted corpus.
 
