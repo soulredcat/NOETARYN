@@ -38,7 +38,7 @@ pub(super) fn forward(c: &Ctx<'_>, plan: &BlockPlan, hn: u64, t: &AttnTape, out:
         dev.mm((rows, d, width), hn, c.at(off[i]), t.proj[i].ptr, false)?;
     }
     for (src, n, heads, gain) in [(&t.proj[0], &t.qn, x.heads, off[5]), (&t.proj[1], &t.kn, x.kvh, off[6])] {
-        dev.rows("norm_forward", rows * heads, &[A::P(src.ptr), A::P(c.at(gain)), int(x.dim), A::I(1), A::P(n.y.ptr), A::P(n.inv.ptr)])?;
+        dev.warp_rows("norm_forward", rows * heads, &[A::P(src.ptr), A::P(c.at(gain)), int(x.dim), A::I(1), A::P(n.y.ptr), A::P(n.inv.ptr)])?;
     }
     dev.copy(t.qr.ptr, t.qn.y.ptr, rows * hq)?;
     dev.copy(t.kr.ptr, t.kn.y.ptr, rows * hkv)?;
@@ -79,7 +79,7 @@ pub(super) fn backward(c: &Ctx<'_>, plan: &BlockPlan, hn: u64, t: &AttnTape, dou
     }
     for (dr, src, n, out, heads, gain) in [(dqr, &t.proj[0], &t.qn, dq, x.heads, off[5]), (dkr, &t.proj[1], &t.kn, dk, x.kvh, off[6])] {
         let args = [A::P(dr), A::P(src.ptr), A::P(n.inv.ptr), A::P(c.at(gain)), int(x.dim), A::I(1), A::I(0), A::P(out), A::P(s.contrib.ptr)];
-        dev.rows("norm_backward", rows * heads, &args)?;
+        dev.warp_rows("norm_backward", rows * heads, &args)?;
         dev.colsum(rows * heads, x.dim, s.contrib.ptr, c.grad(gain), None)?;
     }
     for (i, (g, width)) in [(dq, hq), (dk, hkv), (dv, hkv), (dgate, hq)].into_iter().enumerate() {

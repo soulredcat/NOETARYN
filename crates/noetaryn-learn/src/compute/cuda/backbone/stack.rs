@@ -61,7 +61,7 @@ fn part(c: &Ctx<'_>, tape: &StackTape, l: usize) -> (usize, usize, usize) {
 
 fn keys(c: &Ctx<'_>, tape: &StackTape, s: usize) -> Result<(), GpuError> {
     let src = &tape.sources[s];
-    c.dev.rows("norm_forward", c.x.rows, &[A::P(src.v.ptr), A::P(0), int(c.x.d), A::I(1), A::P(src.key.ptr), A::P(src.inv.ptr)])
+    c.dev.warp_rows("norm_forward", c.x.rows, &[A::P(src.v.ptr), A::P(0), int(c.x.d), A::I(1), A::P(src.key.ptr), A::P(src.inv.ptr)])
 }
 
 /// Runs the stack on `tape.sources[0].v`, already filled, into `tape.out`.
@@ -81,8 +81,8 @@ pub(super) fn forward(c: &Ctx<'_>, tape: &StackTape, freeze: Option<Freeze<'_>>)
     keys(c, tape, 0)?;
     for (l, sub) in tape.subs.iter().enumerate() {
         let (b, res, norm) = part(c, tape, l);
-        dev.rows("mix_forward", rows, &[A::P(tape.vals.ptr), A::P(tape.keys.ptr), int(l + 1), A::P(c.at(res)), int(d), A::P(sub.h.ptr), A::P(sub.alpha.ptr)])?;
-        dev.rows("norm_forward", rows, &[A::P(sub.h.ptr), A::P(c.at(norm)), int(d), A::I(1), A::P(sub.hn.y.ptr), A::P(sub.hn.inv.ptr)])?;
+        dev.warp_rows("mix_forward", rows, &[A::P(tape.vals.ptr), A::P(tape.keys.ptr), int(l + 1), A::P(c.at(res)), int(d), A::P(sub.h.ptr), A::P(sub.alpha.ptr)])?;
+        dev.warp_rows("norm_forward", rows, &[A::P(sub.h.ptr), A::P(c.at(norm)), int(d), A::I(1), A::P(sub.hn.y.ptr), A::P(sub.hn.inv.ptr)])?;
         if let Some(f) = freeze {
             dev.each("freeze_rows", rows * d, &[A::P(sub.hn.y.ptr), A::P(f.held[l].ptr), A::P(f.exit), int(f.step), long(rows * d), int(d)])?;
         }
@@ -96,14 +96,14 @@ pub(super) fn forward(c: &Ctx<'_>, tape: &StackTape, freeze: Option<Freeze<'_>>)
     }
     let m = tape.sources.len();
     let out_w = c.layout.stage_out[tape.stage as usize];
-    dev.rows("mix_forward", rows, &[A::P(tape.vals.ptr), A::P(tape.keys.ptr), int(m), A::P(c.at(out_w)), int(d), A::P(tape.out.ptr), A::P(tape.out_alpha.ptr)])
+    dev.warp_rows("mix_forward", rows, &[A::P(tape.vals.ptr), A::P(tape.keys.ptr), int(m), A::P(c.at(out_w)), int(d), A::P(tape.out.ptr), A::P(tape.out_alpha.ptr)])
 }
 
 /// Moves source `i`'s key gradient into its value gradient.
 fn settle(c: &Ctx<'_>, tape: &StackTape, s: &Scratch, i: usize) -> Result<(), GpuError> {
     let src = &tape.sources[i];
     let args = [A::P(s.dkey[i].ptr), A::P(src.v.ptr), A::P(src.inv.ptr), A::P(0), int(c.x.d), A::I(1), A::I(1), A::P(s.dv[i].ptr), A::P(0)];
-    c.dev.rows("norm_backward", c.x.rows, &args)
+    c.dev.warp_rows("norm_backward", c.x.rows, &args)
 }
 
 /// Adjoint of [`forward`] for the output gradient `dout`: adds parameter
@@ -132,7 +132,7 @@ pub(super) fn backward(c: &Ctx<'_>, tape: &StackTape, dout: u64, s: &Scratch) ->
             Mix::Delta(t) => delta::backward(c, &plan.mixer_tensors, hn, t, dv, s.dx.ptr, s)?,
         }
         let args = [A::P(s.dx.ptr), A::P(sub.h.ptr), A::P(sub.hn.inv.ptr), A::P(c.at(norm)), int(d), A::I(1), A::I(0), A::P(s.dh.ptr), A::P(s.contrib.ptr)];
-        dev.rows("norm_backward", rows, &args)?;
+        dev.warp_rows("norm_backward", rows, &args)?;
         dev.colsum(rows, d, s.contrib.ptr, c.grad(norm), None)?;
         mix(s.dh.ptr, res, sub.alpha.ptr, l + 1)?;
     }

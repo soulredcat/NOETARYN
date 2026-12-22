@@ -115,7 +115,7 @@ pub(super) fn forward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, out: u
         dev.each("act_forward", n, &[A::P(src.ptr), long(n), A::I(kind), A::P(dst.ptr)])?;
     }
     for (src, n) in [(&t.qa, &t.qn), (&t.ka, &t.kn)] {
-        dev.rows("norm_forward", rows * x.gh, &[A::P(src.ptr), A::P(0), int(x.gk), A::I(0), A::P(n.y.ptr), A::P(n.inv.ptr)])?;
+        dev.warp_rows("norm_forward", rows * x.gh, &[A::P(src.ptr), A::P(0), int(x.gk), A::I(0), A::P(n.y.ptr), A::P(n.inv.ptr)])?;
     }
     let args = [A::P(t.pre[5].ptr), A::P(c.at(off[12])), A::P(c.at(off[11])), long(rows * hk), int(hk), int(x.gk), A::P(t.u.ptr), A::P(t.decay.ptr), A::P(t.alpha.ptr)];
     dev.each("decay_forward", rows * hk, &args)?;
@@ -123,7 +123,7 @@ pub(super) fn forward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, out: u
     let shape = scan_shape(&x)?;
     let rest = [int(x.t), int(x.gh), int(x.gk), int(x.gv), int(shape.columns), A::P(t.o.ptr), A::P(t.r.ptr), A::P(t.keep.ptr)];
     dev.launch("recur_scan", scan(&x, shape, 0), &[&inputs[..], &rest[..]].concat())?;
-    dev.rows("norm_forward", rows * x.gh, &[A::P(t.o.ptr), A::P(c.at(off[13])), int(x.gv), A::I(1), A::P(t.on.y.ptr), A::P(t.on.inv.ptr)])?;
+    dev.warp_rows("norm_forward", rows * x.gh, &[A::P(t.o.ptr), A::P(c.at(off[13])), int(x.gv), A::I(1), A::P(t.on.y.ptr), A::P(t.on.inv.ptr)])?;
     dev.each("gate_forward", rows * hv, &[A::P(t.on.y.ptr), A::P(t.pre[6].ptr), long(rows * hv), A::I(1), A::P(t.gated.ptr)])?;
     dev.mm((rows, hv, d), t.gated.ptr, c.at(off[7]), out, false)
 }
@@ -138,7 +138,7 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
     dev.mm_dw((rows, hv, d), t.gated.ptr, dout, c.grad(off[7]))?;
     dev.each("gate_backward", rows * hv, &[A::P(w(0)), A::P(t.on.y.ptr), A::P(t.pre[6].ptr), long(rows * hv), A::I(1), A::P(w(1)), A::P(w(2))])?;
     let args = [A::P(w(1)), A::P(t.o.ptr), A::P(t.on.inv.ptr), A::P(c.at(off[13])), int(x.gv), A::I(1), A::I(0), A::P(w(3)), A::P(s.contrib.ptr)];
-    dev.rows("norm_backward", rows * x.gh, &args)?;
+    dev.warp_rows("norm_backward", rows * x.gh, &args)?;
     dev.colsum(rows * x.gh, x.gv, s.contrib.ptr, c.grad(off[13]), None)?;
     // The recurrence: gradients of q, k, the erase gate and α per key
     // channel, of the write gate and v per value.
@@ -159,7 +159,7 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
     dev.each("act_backward", rows * hv, &[A::P(w(5)), A::P(t.write.ptr), long(rows * hv), A::I(0), A::P(w(13))])?;
     // q and k: L2 normalization, then SiLU; v: SiLU. Then the convolutions.
     for (dn, src, n, conv, dconv) in [(w(7), &t.qa, &t.qn, &t.conv[0], w(7)), (w(8), &t.ka, &t.kn, &t.conv[1], w(8))] {
-        dev.rows("norm_backward", rows * x.gh, &[A::P(dn), A::P(src.ptr), A::P(n.inv.ptr), A::P(0), int(x.gk), A::I(0), A::I(0), A::P(w(15)), A::P(0)])?;
+        dev.warp_rows("norm_backward", rows * x.gh, &[A::P(dn), A::P(src.ptr), A::P(n.inv.ptr), A::P(0), int(x.gk), A::I(0), A::I(0), A::P(w(15)), A::P(0)])?;
         dev.each("act_backward", rows * hk, &[A::P(w(15)), A::P(conv.ptr), long(rows * hk), A::I(1), A::P(dconv)])?;
     }
     dev.each("act_backward", rows * hv, &[A::P(w(6)), A::P(t.conv[2].ptr), long(rows * hv), A::I(1), A::P(w(15))])?;

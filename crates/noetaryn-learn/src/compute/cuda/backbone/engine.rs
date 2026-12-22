@@ -225,7 +225,7 @@ impl BackboneEngine {
         let (dev, x, b, l) = (c.dev, self.x, &self.batch, &self.layout);
         let (n, d) = (x.rows * x.d, x.d);
         dev.each("gather_rows", n, &[A::P(c.at(l.tok)), A::P(b.tok.ptr), long(n), int(d), A::P(b.raw.ptr)])?;
-        dev.rows("norm_forward", x.rows, &[A::P(b.raw.ptr), A::P(0), int(d), A::I(1), A::P(b.x0.y.ptr), A::P(b.x0.inv.ptr)])?;
+        dev.warp_rows("norm_forward", x.rows, &[A::P(b.raw.ptr), A::P(0), int(d), A::I(1), A::P(b.x0.y.ptr), A::P(b.x0.inv.ptr)])?;
         dev.copy(self.prelude.sources[0].v.ptr, b.x0.y.ptr, n)?;
         stack::forward(c, &self.prelude, None)?;
         let freeze = |j: usize, app: usize| halt.filter(|_| j > 0).map(|h| Freeze { exit: h.exit.ptr, step: j, held: &h.held[app] });
@@ -245,8 +245,8 @@ impl BackboneEngine {
             y = tape.out.ptr;
             dev.copy(o.coda.sources[0].v.ptr, y, n)?;
             stack::forward(c, &o.coda, freeze(j, l.config.recursion.inner + 1))?;
-            dev.rows("norm_forward", x.rows, &[A::P(o.coda.out.ptr), A::P(c.at(l.head_norm)), int(d), A::I(1), A::P(o.head.y.ptr), A::P(o.head.inv.ptr)])?;
-            dev.rows("norm_forward", x.rows, &[A::P(y), A::P(0), int(d), A::I(1), A::P(o.yk.y.ptr), A::P(o.yk.inv.ptr)])?;
+            dev.warp_rows("norm_forward", x.rows, &[A::P(o.coda.out.ptr), A::P(c.at(l.head_norm)), int(d), A::I(1), A::P(o.head.y.ptr), A::P(o.head.inv.ptr)])?;
+            dev.warp_rows("norm_forward", x.rows, &[A::P(y), A::P(0), int(d), A::I(1), A::P(o.yk.y.ptr), A::P(o.yk.inv.ptr)])?;
             dev.rows("halt_forward", x.rows, &[A::P(o.yk.y.ptr), A::P(c.at(l.halt_w)), A::P(c.at(l.halt_b)), int(d), A::P(b.lambda.at(j * x.rows))])?;
             if let Some(h) = halt {
                 dev.each("halt_update", x.rows, &[A::P(b.lambda.ptr), A::P(h.exit.ptr), int(x.rows), int(j), int(self.outer.len()), A::F(h.threshold)])?;
@@ -268,7 +268,7 @@ impl BackboneEngine {
             dev.mm((rows, x.vocab, d), dl, c.at(l.tok), k.dhn.ptr, false)?;
             dev.mm_dw((rows, x.vocab, d), dl, o.head.y.ptr, c.grad(l.tok))?;
             let args = [A::P(k.dhn.ptr), A::P(o.coda.out.ptr), A::P(o.head.inv.ptr), A::P(c.at(l.head_norm)), int(d), A::I(1), A::I(0), A::P(k.dc.ptr), A::P(s.contrib.ptr)];
-            dev.rows("norm_backward", rows, &args)?;
+            dev.warp_rows("norm_backward", rows, &args)?;
             dev.colsum(rows, d, s.contrib.ptr, c.grad(l.head_norm), None)?;
             let din = stack::backward(c, &o.coda, k.dc.ptr, s)?;
             dev.copy(k.dyj.ptr, din, n)?;
@@ -277,7 +277,7 @@ impl BackboneEngine {
             dev.colsum(rows, 1, k.dzh.ptr, c.grad(l.halt_b), None)?;
             dev.colsum(rows, d, o.yk.y.ptr, c.grad(l.halt_w), Some(k.dzh.ptr))?;
             let args = [A::P(k.dyk.ptr), A::P(y_tape.out.ptr), A::P(o.yk.inv.ptr), A::P(0), int(d), A::I(1), A::I(1), A::P(k.dyj.ptr), A::P(0)];
-            dev.rows("norm_backward", rows, &args)?;
+            dev.warp_rows("norm_backward", rows, &args)?;
             dev.each("add_into", n, &[A::P(k.dy.ptr), A::P(k.dyj.ptr), long(n)])?;
             let din = stack::backward(c, y_tape, k.dy.ptr, s)?;
             dev.copy(k.dy.ptr, din, n)?;
@@ -290,7 +290,7 @@ impl BackboneEngine {
             }
         }
         let dx0 = stack::backward(c, &self.prelude, k.de.ptr, s)?;
-        dev.rows("norm_backward", rows, &[A::P(dx0), A::P(b.raw.ptr), A::P(b.x0.inv.ptr), A::P(0), int(d), A::I(1), A::I(0), A::P(k.dc.ptr), A::P(0)])?;
+        dev.warp_rows("norm_backward", rows, &[A::P(dx0), A::P(b.raw.ptr), A::P(b.x0.inv.ptr), A::P(0), int(d), A::I(1), A::I(0), A::P(k.dc.ptr), A::P(0)])?;
         dev.each("scatter_rows", distinct * d, &[A::P(k.dc.ptr), A::P(b.order.ptr), A::P(b.start.ptr), A::P(b.ids.ptr), int(distinct), int(d), A::P(c.grad(l.tok))])
     }
 }

@@ -4,7 +4,10 @@
 // elementwise gates, adaptive SwiGLU, exit gates and the multi-objective
 // loss. Matches the f64 reference in crate::backbone. Each reduction has a
 // fixed order; parameter gradients of row kernels are written per row and
-// summed over rows by a matrix product, so no kernel uses atomics.
+// summed over rows by a matrix product, so no kernel uses atomics. The
+// normalizations and the depth mixture run one warp per row, THREADS / 32
+// rows per block, and take the row count last; the others one block per
+// row.
 
 #define THREADS 256
 #define EPS 1e-6f
@@ -44,6 +47,17 @@ __device__ float sigmoidf(float x) {
     return e / (1.0f + e);
 }
 
+// Sum over a warp in a fixed order.
+__device__ float warp_sum(float v) {
+    for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+    return v;
+}
+
+// The row of this thread's warp in a warp-per-row kernel.
+__device__ long warp_row() {
+    return (long)blockIdx.x * (THREADS / 32) + threadIdx.x / 32;
+}
+
 // `out[r, :] = emb[tok[r], :]`.
 extern "C" __global__ void gather_rows(const float* emb, const int* tok, long n, int d, float* out) {
     for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x)
@@ -62,45 +76,53 @@ extern "C" __global__ void scatter_rows(const float* drows, const int* order, co
     }
 }
 
-// One block per row: `y = x / rms(x) · gain` (mean = 1) or `x / ‖x‖`
-// (mean = 0); `gain` may be null. Keeps the inverse norm.
-extern "C" __global__ void norm_forward(const float* x, const float* gain, int d, int mean, float* y, float* inv) {
-    const float* xr = x + (long)blockIdx.x * d;
+// `y = x / rms(x) · gain` (mean = 1) or `x / ‖x‖` (mean = 0); `gain` may
+// be null. Keeps the inverse norm.
+extern "C" __global__ void norm_forward(const float* x, const float* gain, int d, int mean, float* y, float* inv, long rows) {
+    long row = warp_row();
+    int lane = threadIdx.x % 32;
+    if (row >= rows) return;
+    const float* xr = x + row * d;
     float acc = 0.0f;
-    for (int i = threadIdx.x; i < d; i += THREADS) acc += xr[i] * xr[i];
-    float sum = block_sum(acc);
+    for (int i = lane; i < d; i += 32) acc += xr[i] * xr[i];
+    float sum = warp_sum(acc);
     float k = 1.0f / sqrtf(sum / (mean ? (float)d : 1.0f) + EPS);
-    if (threadIdx.x == 0) inv[blockIdx.x] = k;
-    for (int i = threadIdx.x; i < d; i += THREADS) y[(long)blockIdx.x * d + i] = xr[i] * k * (gain ? gain[i] : 1.0f);
+    if (lane == 0) inv[row] = k;
+    for (int i = lane; i < d; i += 32) y[row * d + i] = xr[i] * k * (gain ? gain[i] : 1.0f);
 }
 
 // Adjoint of norm_forward: `dx (+)= inv·g∘dy − x·inv³·(g∘dy · x)/div`, and
 // the gain gradient of each row into `dgain` (rows × d) when not null.
-extern "C" __global__ void norm_backward(const float* dy, const float* x, const float* inv, const float* gain, int d, int mean, int accumulate, float* dx, float* dgain) {
-    long base = (long)blockIdx.x * d;
-    float k0 = inv[blockIdx.x];
+extern "C" __global__ void norm_backward(const float* dy, const float* x, const float* inv, const float* gain, int d, int mean, int accumulate, float* dx, float* dgain, long rows) {
+    long row = warp_row(), base = row * d;
+    int lane = threadIdx.x % 32;
+    if (row >= rows) return;
+    float k0 = inv[row];
     float acc = 0.0f;
-    for (int i = threadIdx.x; i < d; i += THREADS) acc += dy[base + i] * (gain ? gain[i] : 1.0f) * x[base + i];
-    float dot = block_sum(acc);
+    for (int i = lane; i < d; i += 32) acc += dy[base + i] * (gain ? gain[i] : 1.0f) * x[base + i];
+    float dot = warp_sum(acc);
     float k = k0 * k0 * k0 * dot / (mean ? (float)d : 1.0f);
-    for (int i = threadIdx.x; i < d; i += THREADS) {
+    for (int i = lane; i < d; i += 32) {
         float v = k0 * dy[base + i] * (gain ? gain[i] : 1.0f) - x[base + i] * k;
         dx[base + i] = accumulate ? dx[base + i] + v : v;
         if (dgain) dgain[base + i] = dy[base + i] * x[base + i] * k0;
     }
 }
 
-// One block per row: `h = Σ_i softmax_i(w · key_i) v_i` over `m` sources.
-extern "C" __global__ void mix_forward(const float* const* vals, const float* const* keys, int m, const float* w, int d, float* h, float* alpha) {
-    __shared__ float a[MAX_SOURCES];
-    long base = (long)blockIdx.x * d;
+// `h = Σ_i softmax_i(w · key_i) v_i` over `m` sources.
+extern "C" __global__ void mix_forward(const float* const* vals, const float* const* keys, int m, const float* w, int d, float* h, float* alpha, long rows) {
+    __shared__ float weights[THREADS / 32][MAX_SOURCES];
+    long row = warp_row(), base = row * d;
+    int lane = threadIdx.x % 32;
+    if (row >= rows) return;
+    float* a = weights[threadIdx.x / 32];
     for (int s = 0; s < m; s++) {
         float acc = 0.0f;
-        for (int i = threadIdx.x; i < d; i += THREADS) acc += keys[s][base + i] * w[i];
-        float dot = block_sum(acc);
-        if (threadIdx.x == 0) a[s] = dot;
+        for (int i = lane; i < d; i += 32) acc += keys[s][base + i] * w[i];
+        float dot = warp_sum(acc);
+        if (lane == 0) a[s] = dot;
     }
-    if (threadIdx.x == 0) {
+    if (lane == 0) {
         float mx = a[0];
         for (int s = 1; s < m; s++) mx = fmaxf(mx, a[s]);
         float sum = 0.0f;
@@ -110,11 +132,11 @@ extern "C" __global__ void mix_forward(const float* const* vals, const float* co
         }
         for (int s = 0; s < m; s++) {
             a[s] /= sum;
-            alpha[(long)blockIdx.x * m + s] = a[s];
+            alpha[row * m + s] = a[s];
         }
     }
-    __syncthreads();
-    for (int i = threadIdx.x; i < d; i += THREADS) {
+    __syncwarp();
+    for (int i = lane; i < d; i += 32) {
         float acc = 0.0f;
         for (int s = 0; s < m; s++) acc += a[s] * vals[s][base + i];
         h[base + i] = acc;

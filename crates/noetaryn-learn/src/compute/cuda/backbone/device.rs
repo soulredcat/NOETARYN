@@ -13,7 +13,7 @@ use cudarc::driver::sys::{CUevent_flags, CUfunction_attribute};
 use cudarc::driver::{result as drv, CudaEvent, CudaFunction, CudaStream, LaunchConfig};
 
 use super::super::blas::{Elem, Gemm, Lt, Operands};
-use super::super::{compile, err, grid, launch, per_row, Buf, GpuError, A};
+use super::super::{compile, err, grid, launch, long, per_row, Buf, GpuError, A, BLOCK};
 
 const KERNELS: [(&str, &[&str]); 4] = [
     (include_str!("kernels/rows.cu"), &["gather_rows", "scatter_rows", "norm_forward", "norm_backward", "mix_forward", "mix_backward", "add3", "add_into", "gate_forward", "gate_backward", "swiglu_forward", "swiglu_backward", "halt_forward", "halt_backward", "objective", "freeze_rows", "halt_update", "exit_readout"]),
@@ -115,6 +115,14 @@ impl Dev {
     /// An elementwise kernel over `n` elements (grid-stride).
     pub fn each(&self, name: &str, n: usize, args: &[A]) -> Result<(), GpuError> {
         self.launch(name, grid(n), args)
+    }
+
+    /// A kernel with one warp per row (kernels/rows.cu): eight rows per
+    /// block, the row count appended as its last argument.
+    pub fn warp_rows(&self, name: &str, rows: usize, args: &[A]) -> Result<(), GpuError> {
+        let per = BLOCK as usize / 32;
+        let cfg = LaunchConfig { grid_dim: (rows.div_ceil(per) as u32, 1, 1), block_dim: (BLOCK, 1, 1), shared_mem_bytes: 0 };
+        self.launch(name, cfg, &[args, &[long(rows)]].concat())
     }
 
     /// A kernel with one block per row.
