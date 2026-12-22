@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Runs the backbone's disclosed three-seed pilot on the CUDA engine
 # (docs/architecture/BACKBONE.md, "Pilot"; ADR-028):
-#   1. builds the learn binary from the committed source (target/backbone-pilot);
+#   1. records the committed revision once and builds the learn binary from
+#      an export of exactly that revision, so a resumed pilot cannot mix
+#      binaries;
 #   2. creates fresh private data seeds once, and generates training data
 #      with R4's generator configuration and an exam that only this pilot
 #      uses (candidate-side; the experiment's exam is the evaluator's);
@@ -13,19 +15,28 @@
 #      and within 0.01 of it the fewest outer steps;
 #   5. stage C: seeds 2 and 3 at the chosen rate and depth.
 # Every run trains 2,000 steps of 128 sequences, then is probed and scored
-# candidate-side. Restartable: finished runs are skipped, interrupted runs
+# candidate-side. Micro-batches hold 16 sequences up to two outer steps and
+# 8 beyond, so the deeper recursion's activations fit the device; the batch
+# and its gradient are the same. Restartable: finished runs are skipped, interrupted runs
 # resume from their checkpoints.
 #   tools/experiments/backbone/pilot.sh PRIVATE_ROOT
 set -eu
 priv=${1:?usage: tools/experiments/backbone/pilot.sh PRIVATE_ROOT}
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
-bin=$repo/target/backbone-pilot/release/noetaryn-learn
-umask 077
-(cd "$repo" && CARGO_TARGET_DIR=target/backbone-pilot RUSTFLAGS="-C target-cpu=native" cargo build --offline --locked --release -p noetaryn-learn)
 seeds=$priv/restricted/backbone-pilot/seeds.json
 exam=$priv/restricted/backbone-pilot/exam
 data=$priv/data/private/backbone-pilot
+umask 077
 mkdir -p "$priv/restricted/backbone-pilot" "$data/runs"
+[ -f "$data/source-revision" ] || git -C "$repo" rev-parse HEAD > "$data/source-revision"
+src=$data/source
+bin=$src/target/release/noetaryn-learn
+if [ ! -x "$bin" ]; then
+  rm -rf "${src:?}"
+  mkdir -p "$src"
+  git -C "$repo" archive "$(cat "$data/source-revision")" | tar -x -C "$src"
+  (cd "$src" && CARGO_TARGET_DIR=target RUSTFLAGS="-C target-cpu=native" cargo build --offline --locked --release -p noetaryn-learn)
+fi
 if [ ! -f "$seeds" ]; then
   python3 -I -c 'import json, secrets; print(json.dumps({k: secrets.randbits(63) for k in ("train", "valid", "test", "control")}))' > "$seeds"
 fi
@@ -53,7 +64,7 @@ print(json.dumps({
                  "recursion": {"inner": 1, "outer": outer, "halt_threshold": 0.5}, "steps": "isolated"},
     "optimizer": {"momentum": 0.95, "newton_schulz_steps": 5, "beta1": 0.9, "beta2": 0.95, "eps": 1e-8, "weight_decay": 0.1, "grad_clip": 1.0},
     "objective": {"entropy": 0.01, "deep_supervision": 0.3},
-    "seed": seed, "steps": 2000, "batch_sequences": 128, "micro_batch": 16,
+    "seed": seed, "steps": 2000, "batch_sequences": 128, "micro_batch": 16 if outer <= 2 else 8,
     "lr": lr, "min_lr": lr / 10, "warmup_steps": 125,
     "log_every": 50, "eval_every": 500, "checkpoint_every": 250}, indent=1))
 PY
@@ -92,5 +103,5 @@ chosen=$(pick depth "lr$lr-o1-s1" "lr$lr-o2-s1" "lr$lr-o3-s1")
 outer=$(echo "$chosen" | sed 's/.*-o\([0-9]*\)-s1$/\1/')
 for seed in 2 3; do run "lr$lr-o$outer-s$seed" "$lr" "$outer" "$seed"; done
 printf '{"revision": "%s", "learning_rate": "%s", "outer_steps": %s, "seeds": ["lr%s-o%s-s1", "lr%s-o%s-s2", "lr%s-o%s-s3"]}\n' \
-  "$(cd "$repo" && git rev-parse HEAD)" "$lr" "$outer" "$lr" "$outer" "$lr" "$outer" "$lr" "$outer" > "$data/pilot-choice.json"
+  "$(cat "$data/source-revision")" "$lr" "$outer" "$lr" "$outer" "$lr" "$outer" "$lr" "$outer" > "$data/pilot-choice.json"
 echo "pilot: chose learning rate $lr and $outer outer steps; runs in $data/runs" >&2
