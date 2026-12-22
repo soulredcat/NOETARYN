@@ -258,6 +258,8 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-verify/src/rules/` | First-order rule bases in the style of ProofWriter under the closed or the open world: strata, the least-depth closure, answers with proofs, proof replay |
 | `crates/noetaryn-verify/src/world/` | The claim world of the verification gate: seeded streams and invented names, arithmetic, rule-base and temporal items with truth from the exact engines, the catalog of sources with its gold statuses, ripple queries for continual learning, training and held-out wordings |
 | `crates/noetaryn-verify/src/logic/` | Propositional entailment: formulas and the Tseitin encoding, a DPLL search that returns models or tree-resolution refutations, the refutation checker |
+| `crates/noetaryn-random/` | Crate: the shared seeded generator core |
+| `crates/noetaryn-random/src/` | SplitMix64 and its finalizer, with their pinned outputs |
 | `crates/noetaryn-tokenizer/` | Crate: versioned, lossless tokenizers |
 | `crates/noetaryn-tokenizer/src/` | Library root and tokenizer v1 (bytes) |
 | `crates/noetaryn-tokenizer/src/bpe/` | Tokenizer v2: pre-split rule, deterministic fitting, stored form and identity, encoding |

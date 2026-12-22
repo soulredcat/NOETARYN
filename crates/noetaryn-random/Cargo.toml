@@ -1,0 +1,11 @@
+[package]
+name = "noetaryn-random"
+description = "SplitMix64, the one seeded generator core that every NOETARYN generator draws from"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

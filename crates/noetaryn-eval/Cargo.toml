@@ -12,6 +12,7 @@ name = "noetaryn-evaluator"
 path = "src/main.rs"
 
 [dependencies]
+noetaryn-random.workspace = true
 noetaryn-store.workspace = true
 noetaryn-catalog.workspace = true
 tokio.workspace = true

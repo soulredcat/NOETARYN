@@ -4,31 +4,24 @@
 //! so that streams can never change with a dependency upgrade: an experiment
 //! seed reproduces the same data and initialization indefinitely.
 
+use noetaryn_random::SplitMix64;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rng {
     s: [u64; 4],
 }
 
-fn splitmix(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        let mut sm = seed;
-        Self { s: [splitmix(&mut sm), splitmix(&mut sm), splitmix(&mut sm), splitmix(&mut sm)] }
+        let mut sm = SplitMix64::new(seed);
+        Self { s: [sm.next_u64(), sm.next_u64(), sm.next_u64(), sm.next_u64()] }
     }
 
     /// Independent stream derived from `seed` and a stream label.
     pub fn stream(seed: u64, label: &str) -> Self {
         let mut h = seed ^ 0x6E6F_6574_6172_796E;
         for b in label.bytes() {
-            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-            splitmix(&mut h);
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3).wrapping_add(SplitMix64::GAMMA);
         }
         Self::new(h)
     }

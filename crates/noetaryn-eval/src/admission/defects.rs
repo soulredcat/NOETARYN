@@ -4,21 +4,18 @@
 //! keeps sentences, so a dialogue keeps its turns.
 
 use noetaryn_admission::sentences;
+use noetaryn_random::SplitMix64;
 
-/// SplitMix64.
-pub(super) struct Rng(u64);
+/// A SplitMix64 stream with A1's bounded draws.
+pub(super) struct Rng(SplitMix64);
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        Self(seed)
+        Self(SplitMix64::new(seed))
     }
 
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut x = self.0;
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^ (x >> 31)
+        self.0.next_u64()
     }
 
     pub fn below(&mut self, n: usize) -> usize {

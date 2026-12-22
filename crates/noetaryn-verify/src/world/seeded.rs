@@ -5,31 +5,28 @@
 //! world reproduces from its seed alone; and the draw of a wording among a
 //! kind's training or held-out templates.
 
+use noetaryn_random::SplitMix64;
 use serde::{Deserialize, Serialize};
 
 /// A SplitMix64 stream.
 #[derive(Clone, Debug)]
-pub struct Seeded(u64);
+pub struct Seeded(SplitMix64);
 
 impl Seeded {
     pub fn new(seed: u64) -> Self {
-        Self(seed)
+        Self(SplitMix64::new(seed))
     }
 
     /// The stream of `seed` named `label` (its FNV-1a hash mixed into the seed).
     pub fn stream(seed: u64, label: &str) -> Self {
         let hash = label.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-        let mut s = Self(seed ^ hash);
+        let mut s = Self::new(seed ^ hash);
         s.next_u64();
         s
     }
 
     pub fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        self.0.next_u64()
     }
 
     /// Uniform in [0, n); `n` must be positive.

@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::reference::{lm_token, Reference, START};
-use crate::text::{mix, sentences, words};
+use crate::text::{sentences, words};
+use noetaryn_random::mix;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Signals {

@@ -7,12 +7,11 @@ use noetaryn_store::Digest;
 use crate::text::sentences;
 use crate::*;
 
-struct Rng(u64);
+struct Rng(noetaryn_random::SplitMix64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        crate::text::mix(self.0)
+        self.0.next_u64()
     }
     fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
         items[(self.next() % items.len() as u64) as usize]
@@ -42,13 +41,13 @@ fn document(rng: &mut Rng) -> String {
 }
 
 fn corpus(seed: u64, n: usize) -> Vec<String> {
-    let mut rng = Rng(seed);
+    let mut rng = Rng(noetaryn_random::SplitMix64::new(seed));
     (0..n).map(|_| document(&mut rng)).collect()
 }
 
 fn reference(policy: &Policy) -> Reference {
     let texts = corpus(1, 500);
-    let mut rng = Rng(2);
+    let mut rng = Rng(noetaryn_random::SplitMix64::new(2));
     let sample: Vec<_> = texts.iter().map(|t| Sample { kind: Kind::Article, text: t, draw: rng.next() }).collect();
     let reference = Reference::fit(policy, &sample).unwrap();
     assert!((150..350).contains(&reference.calibration().documents[0]));
@@ -111,7 +110,7 @@ fn natural_text_passes_and_each_defect_is_rejected() {
     let natural = corpus(3, 40);
     let approved = natural.iter().filter(|t| engine.decide(&article(t)).unwrap().verdict == Verdict::Approved).count();
     assert!(approved >= 38, "approved {approved} of 40");
-    let mut rng = Rng(4);
+    let mut rng = Rng(noetaryn_random::SplitMix64::new(4));
     let source = document(&mut rng);
     let mut words: Vec<&str> = source.split(' ').collect();
     words.sort_by_key(|w| crate::text::word_hash(w));
@@ -130,7 +129,7 @@ fn natural_text_passes_and_each_defect_is_rejected() {
 #[test]
 fn claims_quarantine_conflicts_and_reject_abridged_copies() {
     let mut engine = engine();
-    let mut rng = Rng(5);
+    let mut rng = Rng(noetaryn_random::SplitMix64::new(5));
     let anchor = document(&mut rng);
     let first = engine.decide(&article(&anchor)).unwrap();
     assert_eq!(first.verdict, Verdict::Approved);

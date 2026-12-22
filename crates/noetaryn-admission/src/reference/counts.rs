@@ -4,7 +4,8 @@
 //! so the same texts always give the same tables.
 
 use crate::policy::ReferenceParams;
-use crate::text::{mix, sentences, words, Word};
+use crate::text::{sentences, words, Word};
+use noetaryn_random::mix;
 
 /// The context of a sentence's first word.
 pub(crate) const START: u64 = 0x7374_6172_745f_5f31;

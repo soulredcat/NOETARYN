@@ -5,10 +5,12 @@
 
 use std::io::{self, Read};
 
+use noetaryn_random::SplitMix64;
+
 /// `len` pseudo-random bytes derived from `seed`.
 #[derive(Debug, Clone)]
 pub struct SyntheticReader {
-    state: u64,
+    state: SplitMix64,
     remaining: u64,
     pending: [u8; 8],
     pending_len: usize,
@@ -16,17 +18,12 @@ pub struct SyntheticReader {
 
 impl SyntheticReader {
     pub fn new(seed: u64, len: u64) -> Self {
-        Self { state: seed ^ 0x6A09_E667_F3BC_C908, remaining: len, pending: [0; 8], pending_len: 0 }
+        Self { state: SplitMix64::new(seed ^ 0x6A09_E667_F3BC_C908), remaining: len, pending: [0; 8], pending_len: 0 }
     }
 
     #[inline]
     fn next_word(&mut self) -> u64 {
-        // SplitMix64 (Steele, Lea, Flood 2014).
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        self.state.next_u64()
     }
 }
 

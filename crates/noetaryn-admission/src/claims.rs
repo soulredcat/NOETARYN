@@ -8,7 +8,8 @@
 
 use crate::policy::ClaimRules;
 use crate::reference::Reference;
-use crate::text::{mix, sentences, words};
+use crate::text::{sentences, words};
+use noetaryn_random::mix;
 
 pub(crate) const MASK: u64 = 0x6d61_736b_5f5f_5f31;
 

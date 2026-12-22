@@ -544,6 +544,7 @@ dependencies = [
 name = "noetaryn-admission"
 version = "0.2.0"
 dependencies = [
+ "noetaryn-random",
  "noetaryn-store",
  "serde",
  "serde_json",
@@ -620,6 +621,7 @@ dependencies = [
  "noetaryn-catalog",
  "noetaryn-cognition",
  "noetaryn-learn",
+ "noetaryn-random",
  "noetaryn-store",
  "noetaryn-text",
  "noetaryn-tokenizer",
@@ -636,6 +638,7 @@ dependencies = [
  "clap",
  "cudarc",
  "noetaryn-catalog",
+ "noetaryn-random",
  "noetaryn-store",
  "noetaryn-tokenizer",
  "serde",
@@ -645,11 +648,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "noetaryn-random"
+version = "0.2.0"
+
+[[package]]
 name = "noetaryn-store"
 version = "0.2.0"
 dependencies = [
  "libc",
  "memmap2",
+ "noetaryn-random",
  "noetaryn-store",
  "rayon",
  "serde",
@@ -685,6 +693,7 @@ dependencies = [
 name = "noetaryn-verify"
 version = "0.2.0"
 dependencies = [
+ "noetaryn-random",
  "serde",
 ]
 
