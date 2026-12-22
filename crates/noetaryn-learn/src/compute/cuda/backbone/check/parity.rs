@@ -9,10 +9,13 @@
 //! tokens whose readout is small. A fixed tolerance therefore cannot tell
 //! an exact FP32 implementation from a wrong one. The objective's error and
 //! each tensor's gradient error are instead bounded by the measured
-//! sensitivity of the reference: its largest change over two seeded
+//! sensitivity of the reference: its largest change over four seeded
 //! relative perturbations of the parameters by the FP32 unit roundoff,
 //! times a margin for FP32 accumulation in reductions of up to about a
 //! hundred terms (√100), with a floor for well-conditioned quantities.
+//! Two perturbations underestimated a tensor's sensitivity by a factor of
+//! three or more when both happened to move its gradient little
+//! (BACKBONE.md, "Engine qualification").
 
 use cudarc::driver::{CudaContext, DevicePtr};
 use serde::Serialize;
@@ -28,7 +31,7 @@ pub(in crate::compute::cuda::backbone) const ROUNDOFF: f64 = 6e-8;
 pub(in crate::compute::cuda::backbone) const MARGIN: f64 = 10.0;
 pub(in crate::compute::cuda::backbone) const FLOOR: f64 = 1e-4;
 const LOSS_FLOOR: f64 = 1e-6;
-pub(in crate::compute::cuda::backbone) const PERTURBATIONS: usize = 2;
+pub(in crate::compute::cuda::backbone) const PERTURBATIONS: usize = 4;
 
 /// Agreement of the engine with the reference.
 #[derive(Debug, Clone, Serialize)]

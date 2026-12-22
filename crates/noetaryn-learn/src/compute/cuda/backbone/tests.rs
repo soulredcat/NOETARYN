@@ -47,8 +47,9 @@ fn engine_gradient_matches_the_reference() {
 
 /// The recurrence's scan over several segments: its adjoint recomputes
 /// each from the stored states, traces continue from branch tokens in
-/// earlier segments, the last segment is partial, and the head's key
-/// channels fill two partial lane groups with padding lanes.
+/// earlier segments, the last segment is partial, the head's key channels
+/// fill two lanes per column with padding channels, and its value columns
+/// spread over a full block and a partial one with padding lanes.
 #[test]
 fn the_scan_spans_segments() {
     let _lock = device_lock();
@@ -57,7 +58,7 @@ fn the_scan_spans_segments() {
         return;
     }
     for steps in [Steps::Shared, Steps::Isolated] {
-        let layout = shaped(steps, 40, DeltaShape { heads: 2, key_dim: 12, value_dim: 5, conv: 3 });
+        let layout = shaped(steps, 40, DeltaShape { heads: 2, key_dim: 12, value_dim: 70, conv: 3 });
         let mut params = layout.init(6);
         layout.perturb(&mut params, &mut Rng::stream(6, "scan-test"), 0.1);
         let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 3, 11).unwrap();

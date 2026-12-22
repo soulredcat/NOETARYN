@@ -176,9 +176,10 @@ fn backbone_profile(a: BackboneProfileArgs) -> io::Result<()> {
     let layout = BackboneLayout::new(cfg.backbone.clone());
     let p = cuda_backbone::profile(&layout, cfg.optimizer, cfg.objective, a.cuda_device, cfg.batch_sequences, cfg.micro_batch, a.steps, cfg.seed)?;
     write_json(&a.out, &json!({"config": cfg, "parameters": layout.parameters(), "profile": p}))?;
-    println!("{:.0} tokens/s, update {:.1}% of a step", p.tokens_per_second, 100.0 * p.update_seconds / p.step_seconds);
+    println!("{:.0} tokens/s, update {:.1}% and engine GPU time {:.1}% of a step", p.tokens_per_second, 100.0 * p.update_seconds / p.step_seconds, 100.0 * p.engine_seconds / p.step_seconds);
     for k in p.kernels.iter().take(12) {
-        println!("{:6.1}% {:>7} {}", 100.0 * k.share, k.launches, k.name);
+        let resources = k.registers.zip(k.local_bytes).map_or_else(String::new, |(r, l)| format!(" ({r} registers, {l} local bytes)"));
+        println!("{:6.1}% {:>7} {}{resources}", 100.0 * k.share, k.launches, k.name);
     }
     Ok(())
 }

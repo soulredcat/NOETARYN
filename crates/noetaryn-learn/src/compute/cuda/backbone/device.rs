@@ -3,22 +3,23 @@
 //! allocations, and the FP32 products every sublayer is built from. A
 //! parameter gradient that a row kernel writes per row is summed over the
 //! rows by a product with a vector of ones, so every reduction has a fixed
-//! order. In profiling mode every launch is synchronized and timed.
+//! order. In profiling mode events on the stream time every launch.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::Instant;
 
-use cudarc::driver::{result as drv, CudaFunction, CudaStream, LaunchConfig};
+use cudarc::driver::sys::{CUevent_flags, CUfunction_attribute};
+use cudarc::driver::{result as drv, CudaEvent, CudaFunction, CudaStream, LaunchConfig};
 
 use super::super::blas::{Elem, Gemm, Lt, Operands};
 use super::super::{compile, err, grid, launch, per_row, Buf, GpuError, A};
 
-const KERNELS: [(&str, &[&str]); 3] = [
+const KERNELS: [(&str, &[&str]); 4] = [
     (include_str!("kernels/rows.cu"), &["gather_rows", "scatter_rows", "norm_forward", "norm_backward", "mix_forward", "mix_backward", "add3", "add_into", "gate_forward", "gate_backward", "swiglu_forward", "swiglu_backward", "halt_forward", "halt_backward", "objective", "freeze_rows", "halt_update", "exit_readout"]),
     (include_str!("kernels/attend.cu"), &["rope", "scores", "softmax_rows", "attend_values", "attend_dprob", "softmax_backward_rows", "attend_dq", "attend_dkv"]),
-    (include_str!("kernels/delta.cu"), &["conv_forward", "conv_backward", "act_forward", "act_backward", "decay_forward", "decay_backward", "group_sum", "recur_scan", "recur_adjoint"]),
+    (include_str!("kernels/delta.cu"), &["conv_forward", "conv_backward", "act_forward", "act_backward", "decay_forward", "decay_backward", "group_sum"]),
+    (include_str!("kernels/scan.cu"), &["recur_scan", "recur_adjoint", "recur_reduce"]),
 ];
 
 pub(super) struct Dev {
@@ -27,8 +28,9 @@ pub(super) struct Dev {
     kernels: HashMap<&'static str, CudaFunction>,
     ones: Buf<f32>,
     pub bytes: u64,
-    /// Per kernel or product shape: launches and seconds, when profiling.
-    profile: Option<RefCell<BTreeMap<String, (u64, f64)>>>,
+    /// Every launch while profiling: its kernel or product shape and the
+    /// events recorded around it.
+    profile: Option<RefCell<Vec<(String, CudaEvent, CudaEvent)>>>,
 }
 
 impl Dev {
@@ -40,26 +42,41 @@ impl Dev {
         Ok(Self { stream, lt, kernels, ones, bytes: 0, profile: None })
     }
 
-    /// Times every later launch. Each is synchronized, so the times are
-    /// exclusive and the pass runs slower than unprofiled.
+    /// Times every later launch on the GPU, by events recorded before and
+    /// after it; the launches stay asynchronous.
     pub fn profiling(&mut self) {
         self.profile = Some(RefCell::default());
     }
 
-    /// Launches and seconds per kernel or product shape while profiling.
-    pub fn profile(&self) -> Vec<(String, u64, f64)> {
-        self.profile.as_ref().map_or_else(Vec::new, |p| p.borrow().iter().map(|(name, &(n, s))| (name.clone(), n, s)).collect())
+    /// Launches and GPU seconds per kernel or product shape while profiling.
+    pub fn profile(&self) -> Result<Vec<(String, u64, f64)>, GpuError> {
+        let Some(profile) = &self.profile else { return Ok(Vec::new()) };
+        self.stream.synchronize().map_err(err)?;
+        let launches = profile.borrow();
+        let mut by: BTreeMap<&str, (u64, f64)> = BTreeMap::new();
+        for (name, start, end) in launches.iter() {
+            let seconds = f64::from(start.elapsed_ms(end).map_err(err)?) / 1e3;
+            let entry = by.entry(name).or_default();
+            *entry = (entry.0 + 1, entry.1 + seconds);
+        }
+        Ok(by.into_iter().map(|(name, (n, s))| (name.to_owned(), n, s)).collect())
+    }
+
+    /// Registers and spilled local bytes per thread of a kernel, or `None`
+    /// for a name that is no kernel of the engine (a product shape).
+    pub fn resources(&self, name: &str) -> Result<Option<(i32, i32)>, GpuError> {
+        let Some(f) = self.kernels.get(name) else { return Ok(None) };
+        let local = f.get_attribute(CUfunction_attribute::CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES).map_err(err)?;
+        Ok(Some((f.num_regs().map_err(err)?, local)))
     }
 
     fn timed(&self, name: impl FnOnce() -> String, run: impl FnOnce() -> Result<(), GpuError>) -> Result<(), GpuError> {
         let Some(profile) = &self.profile else { return run() };
-        self.stream.synchronize().map_err(err)?;
-        let start = Instant::now();
+        let event = || self.stream.record_event(Some(CUevent_flags::CU_EVENT_DEFAULT)).map_err(err);
+        let start = event()?;
         run()?;
-        self.stream.synchronize().map_err(err)?;
-        let mut profile = profile.borrow_mut();
-        let entry = profile.entry(name()).or_default();
-        *entry = (entry.0 + 1, entry.1 + start.elapsed().as_secs_f64());
+        let end = event()?;
+        profile.borrow_mut().push((name(), start, end));
         Ok(())
     }
 

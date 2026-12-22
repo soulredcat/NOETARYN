@@ -2,35 +2,59 @@
 //! The Gated DeltaNet-2 mixer on the device and its adjoint
 //! (crate::backbone's delta.rs): input projections, causal convolutions,
 //! activations and per-head L2 normalization, gates and decay, the state
-//! recurrence as a scan (kernels/delta.cu), the per-head output RMSNorm,
+//! recurrence as a scan (kernels/scan.cu), the per-head output RMSNorm,
 //! the SiLU output gate and the output projection.
 
 use cudarc::driver::LaunchConfig;
 
 use super::super::{int, long, GpuError, A};
 use super::stack::Ctx;
-use super::tape::{DeltaTape, Dims, Scratch, SEGMENT};
+use super::tape::{DeltaTape, Dims, Scratch};
 
-/// Key channels per thread of the scan (kernels/delta.cu `CPT`).
+/// Key channels per thread of the scan (kernels/scan.cu `CPT`).
 const CHANNELS: usize = 8;
+/// Threads a block of the scan fills (kernels/scan.cu `SCAN_THREADS`).
+const THREADS: usize = 128;
+/// Shared memory a block of the scan may use without opting in.
+const SHARED: usize = 48 * 1024;
 
-/// Threads per block of the scan: per value column the smallest power of
-/// two of lanes that holds the key channels, [`CHANNELS`] per lane, padded
-/// to whole warps.
-pub(super) fn scan_threads(x: &Dims) -> Result<usize, GpuError> {
-    let groups = x.gk.div_ceil(CHANNELS).next_power_of_two();
-    let threads = (groups * x.gv).next_multiple_of(32);
-    let sums = 16 * (threads / 32) * x.gk;
-    if groups > 32 || threads > 512 || sums > 48 * 1024 {
-        return Err(GpuError(format!("the device recurrence holds at most 512 threads and 48 KiB of sums per head; a head of {} × {} needs more", x.gk, x.gv)));
-    }
-    Ok(threads)
+/// How the scan spreads one head over blocks. Per value column, the
+/// smallest power of two of lanes that holds the key channels,
+/// [`CHANNELS`] per lane; as many columns per block as fill [`THREADS`];
+/// threads padded to whole warps. The adjoint adds up its sums over value
+/// columns in shared memory.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScanShape {
+    pub columns: usize,
+    pub blocks: usize,
+    pub threads: usize,
 }
 
-/// Floats of one head's state as the scan lays it out: [`CHANNELS`] per
-/// thread, padding lanes included.
+pub(super) fn scan_shape(x: &Dims) -> Result<ScanShape, GpuError> {
+    let lanes = x.gk.div_ceil(CHANNELS).next_power_of_two();
+    if lanes > 32 {
+        return Err(GpuError(format!("the device recurrence holds at most {} key channels per head; a head has {}", 32 * CHANNELS, x.gk)));
+    }
+    let columns = (THREADS / lanes).min(x.gv).max(1);
+    let shape = ScanShape { columns, blocks: x.gv.div_ceil(columns), threads: (lanes * columns).next_multiple_of(32) };
+    if shape.sums(x) > SHARED {
+        return Err(GpuError(format!("the device recurrence adds up at most {SHARED} bytes of sums per block; a head of {} × {} needs {}", x.gk, x.gv, shape.sums(x))));
+    }
+    Ok(shape)
+}
+
+impl ScanShape {
+    /// Bytes of the adjoint's shared sums: 4 × warps × K.
+    fn sums(&self, x: &Dims) -> usize {
+        4 * 4 * (self.threads / 32) * x.gk
+    }
+}
+
+/// Floats of one head's state as the scan lays it out over its blocks:
+/// [`CHANNELS`] per thread, padding lanes included.
 pub(super) fn state_floats(x: &Dims) -> Result<usize, GpuError> {
-    Ok(CHANNELS * scan_threads(x)?)
+    let shape = scan_shape(x)?;
+    Ok(CHANNELS * shape.threads * shape.blocks)
 }
 
 /// Per row, 1 for a branch token: one that a later token of its sequence
@@ -62,9 +86,9 @@ pub(super) fn branches(pred: &[i32], t: usize) -> Result<Vec<i32>, GpuError> {
     Ok(branch)
 }
 
-/// One block per sequence and head.
-fn scan(x: &Dims, shared: usize) -> Result<LaunchConfig, GpuError> {
-    Ok(LaunchConfig { grid_dim: ((x.seqs * x.gh) as u32, 1, 1), block_dim: (scan_threads(x)? as u32, 1, 1), shared_mem_bytes: shared as u32 })
+/// One block per sequence, head and block of value columns.
+fn scan(x: &Dims, shape: ScanShape, shared: usize) -> LaunchConfig {
+    LaunchConfig { grid_dim: ((x.seqs * x.gh * shape.blocks) as u32, 1, 1), block_dim: (shape.threads as u32, 1, 1), shared_mem_bytes: shared as u32 }
 }
 
 /// Widths of the seven input projections (delta.rs order).
@@ -96,8 +120,9 @@ pub(super) fn forward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, out: u
     let args = [A::P(t.pre[5].ptr), A::P(c.at(off[12])), A::P(c.at(off[11])), long(rows * hk), int(hk), int(x.gk), A::P(t.u.ptr), A::P(t.decay.ptr), A::P(t.alpha.ptr)];
     dev.each("decay_forward", rows * hk, &args)?;
     let inputs = [A::P(t.qn.y.ptr), A::P(t.kn.y.ptr), A::P(t.v.ptr), A::P(t.erase.ptr), A::P(t.write.ptr), A::P(t.alpha.ptr), A::P(pred), A::P(c.meta.branch.ptr)];
-    let rest = [int(x.t), int(x.gh), int(x.gk), int(x.gv), int(SEGMENT), A::P(t.o.ptr), A::P(t.r.ptr), A::P(t.keep.ptr)];
-    dev.launch("recur_scan", scan(&x, 0)?, &[&inputs[..], &rest[..]].concat())?;
+    let shape = scan_shape(&x)?;
+    let rest = [int(x.t), int(x.gh), int(x.gk), int(x.gv), int(shape.columns), A::P(t.o.ptr), A::P(t.r.ptr), A::P(t.keep.ptr)];
+    dev.launch("recur_scan", scan(&x, shape, 0), &[&inputs[..], &rest[..]].concat())?;
     dev.rows("norm_forward", rows * x.gh, &[A::P(t.o.ptr), A::P(c.at(off[13])), int(x.gv), A::I(1), A::P(t.on.y.ptr), A::P(t.on.inv.ptr)])?;
     dev.each("gate_forward", rows * hv, &[A::P(t.on.y.ptr), A::P(t.pre[6].ptr), long(rows * hv), A::I(1), A::P(t.gated.ptr)])?;
     dev.mm((rows, hv, d), t.gated.ptr, c.at(off[7]), out, false)
@@ -118,9 +143,11 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
     // The recurrence: gradients of q, k, the erase gate and α per key
     // channel, of the write gate and v per value.
     let inputs = [A::P(w(3)), A::P(t.qn.y.ptr), A::P(t.kn.y.ptr), A::P(t.v.ptr), A::P(t.erase.ptr), A::P(t.write.ptr), A::P(t.alpha.ptr), A::P(pred), A::P(c.meta.branch.ptr), A::P(t.r.ptr), A::P(t.keep.ptr)];
-    let rest = [int(x.t), int(x.gh), int(x.gk), int(x.gv), int(SEGMENT), A::P(s.seg.ptr), A::P(w(7)), A::P(w(8)), A::P(w(9)), A::P(w(10)), A::P(w(5)), A::P(w(6))];
-    let shared = 16 * (scan_threads(&x)? / 32) * x.gk;
-    dev.launch("recur_adjoint", scan(&x, shared)?, &[&inputs[..], &rest[..]].concat())?;
+    let shape = scan_shape(&x)?;
+    let rest = [int(x.t), int(x.gh), int(x.gk), int(x.gv), int(shape.columns), A::P(s.seg.ptr), A::P(s.part.ptr), A::P(w(5)), A::P(w(6))];
+    dev.launch("recur_adjoint", scan(&x, shape, shape.sums(&x)), &[&inputs[..], &rest[..]].concat())?;
+    let args = [A::P(s.part.ptr), A::P(t.kn.y.ptr), A::P(t.erase.ptr), long(rows * hk), int(x.gk), int(shape.blocks), A::P(w(7)), A::P(w(8)), A::P(w(9)), A::P(w(10))];
+    dev.each("recur_reduce", rows * hk, &args)?;
     // Decay: the bias gradient per channel, `a_log` per head.
     let args = [A::P(w(10)), A::P(t.alpha.ptr), A::P(t.decay.ptr), A::P(t.u.ptr), A::P(c.at(off[11])), long(rows * hk), int(hk), int(x.gk), A::P(w(11)), A::P(s.contrib.ptr)];
     dev.each("decay_backward", rows * hk, &args)?;

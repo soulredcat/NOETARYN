@@ -8,12 +8,13 @@
 use crate::backbone::{BackboneLayout, Mixer, Stage};
 
 use super::super::{Buf, GpuError};
-use super::delta::state_floats;
+use super::delta::{scan_shape, state_floats};
 use super::device::Dev;
 use super::stack::uses;
 
-/// Tokens per segment of the recurrence's scan: its adjoint recomputes one
-/// segment of states at a time (kernels/delta.cu).
+/// Tokens per segment of the recurrence's scan (kernels/scan.cu
+/// `SEGMENT`): it stores the states at the end of each, and its adjoint
+/// recomputes one segment of states at a time from them.
 pub(super) const SEGMENT: usize = 16;
 
 /// The batch shape and every width the kernels use.
@@ -79,6 +80,12 @@ impl Dims {
     /// The adjoint's recomputed states: one segment per sequence and head.
     pub fn segment(&self) -> Result<usize, GpuError> {
         Ok(self.seqs * self.gh * SEGMENT * state_floats(self)?)
+    }
+
+    /// The adjoint's four sums per key channel, row, head and block of
+    /// value columns.
+    pub fn partials(&self) -> Result<usize, GpuError> {
+        Ok(self.rows * self.gh * scan_shape(self)?.blocks * 4 * self.gk)
     }
 }
 
@@ -249,8 +256,10 @@ pub(super) struct Scratch {
     pub w: Vec<Buf<f32>>,
     pub contrib: Buf<f32>,
     pub dprobs: Buf<f32>,
-    /// The recurrence adjoint's recomputed segment states.
+    /// The recurrence adjoint's recomputed segment states, and its sums per
+    /// block of value columns.
     pub seg: Buf<f32>,
+    pub part: Buf<f32>,
 }
 
 /// General scratch buffers per sublayer backward (delta.rs needs the most).
@@ -271,7 +280,9 @@ impl Scratch {
         let dkeys = dev.upload(&dkey.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let contrib = dev.buf((x.rows * x.wide()).max(x.seqs * x.wide() * x.taps))?;
         let dprobs = dev.buf(if uses(layout, Mixer::Attention) { x.probs() } else { 1 })?;
-        let seg = dev.buf(if uses(layout, Mixer::Delta) { x.segment()? } else { 1 })?;
-        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs, seg })
+        let delta = uses(layout, Mixer::Delta);
+        let seg = dev.buf(if delta { x.segment()? } else { 1 })?;
+        let part = dev.buf(if delta { x.partials()? } else { 1 })?;
+        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs, seg, part })
     }
 }
