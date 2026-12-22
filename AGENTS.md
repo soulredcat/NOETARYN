@@ -319,6 +319,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `noetaryn/` | G0 Python reference harness |
 | `tests/` | Tests of the Python reference harness |
 | `tools/` | Operator scripts and repository checks, one subfolder per purpose |
+| `tools/catalog/` | Automatic upgrade of the live catalog: snapshot, rehearsal on a throwaway cluster, migration (ADR-039) |
 | `tools/checks/` | Repository checks run by the hooks: layout, dead code, licenses, permanence |
 | `tools/evaluator/` | Building, installing and invoking the independent evaluator |
 | `tools/experiments/` | Experiment protocol scripts, one subfolder per experiment |
