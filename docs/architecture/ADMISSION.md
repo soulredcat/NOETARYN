@@ -68,9 +68,20 @@ Fragment lists (45.2%) and abridged reordering (35.2%) are its weakest classes, 
   - Every signal is finite on degenerate input.
   - A1's decisions reproduce from the same inputs on any thread count.
   - Memory decisions are covered by generated tests.
+  - Ingestion through the engine is deterministic across restarts and thread counts. On generated fixtures against a native PostgreSQL cluster, a re-run with the original input file gone, at another thread count, republishes nothing and returns the same pool. The reference refits to the same manifest.
 - **Open.**
   - The memory path's tests against a test catalog.
-  - Restart determinism of the replacement ingestion path, which is built next.
+
+### Replacement in ingestion
+The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.
+- **`fit-reference`.** Fits the reference model under policy `uka-1` on a seeded sample of an admitted training pool. It publishes a manifest whose parent is that pool and whose leaves are the canonical policy and the stored model. A reference must calibrate both articles and dialogues.
+- **`ingest --reference`.** Loads the engine from an admitted reference manifest. Units are decided in source order:
+  - structural refusals of the readers (namespace, redirect, markup, message policy, incomplete dialogue) come first;
+  - exact and near duplicates of approved documents are next, and name the document they repeat;
+  - the engine decides the rest, and only approved documents are retained and indexed for deduplication.
+- **Pool lineage.** The pool's parents are its raw manifests and the reference. Its attributes name the policy, the SHA-256 of its canonical form and the reference. A withdrawal anywhere in the reference's lineage stops ingestion, as a withdrawal of a source does.
+- **Decision ledger.** Every unit has one ledger row, approved units included. A row holds the verdict, every reason, every signal, the claim report and the first admitted document that carried one of its claims, but no text.
+- **Bootstrap.** The first reference is fitted on the B1 training pool, which `en-v1` admitted; that pool is its recorded parent. A later reference can be refitted from a pool the engine admitted.
 
 ## Frontier research (M2)
 The survey of data selection for language models by Albalak et al. (arXiv:2402.16827) organizes the field. The sources below are the primary publications behind each target of the audit table.

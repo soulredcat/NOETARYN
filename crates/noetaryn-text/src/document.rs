@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// Errors of this crate.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-/// Shard roles that hold documents; other leaves of a pool (exclusion
+/// Shard roles that hold documents; other leaves of a pool (decision
 /// ledgers) hold no text.
 pub const DOCUMENT_ROLES: [&str; 2] = ["articles", "dialogues"];
 

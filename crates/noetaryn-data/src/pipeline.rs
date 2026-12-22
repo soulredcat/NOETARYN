@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Ordered reduction of parallel source batches. Pack records by origin and
-//! role before durable writes. The exclusion ledger never contains raw text.
+//! Ordered reduction of parallel source batches through the admission
+//! engine. Pack records by origin and role before durable writes. Exact and
+//! near duplicates of admitted documents are found first; the engine decides
+//! the rest, and only approved documents are retained and indexed. The
+//! decision ledger holds every unit's decision, reasons and signals, never
+//! raw text.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use noetaryn_admission::{ClaimReport, Engine, Kind as UnitKind, Signals, Unit, Verdict};
 use noetaryn_store::{Digest, Encoding, LocalCas, ObjectRef, ObjectStore};
 use noetaryn_text::{Document, Index};
 use serde::Serialize;
 
-use crate::quality::Item;
+use crate::item::Item;
 use crate::source::{Kind, Plan, Result};
 use crate::{dialogue, wiki};
 
@@ -19,8 +24,10 @@ pub(crate) const SHARD: usize = 8 << 20;
 pub(crate) struct Audit {
     pub seen: usize,
     pub retained: usize,
+    pub quarantined: usize,
+    pub rejected: usize,
     pub decoded_bytes: u64,
-    excluded: BTreeMap<&'static str, usize>,
+    reasons: BTreeMap<String, usize>,
 }
 
 pub(crate) struct Pool {
@@ -74,15 +81,20 @@ impl Buffer {
 }
 
 #[derive(Serialize)]
-struct Exclusion<'a> {
+struct Ledger<'a> {
     source_sha256: Digest,
     key: &'a str,
-    reason: &'a str,
+    verdict: Verdict,
+    reasons: &'a [String],
     content_sha256: Option<Digest>,
-    retained_sha256: Option<Digest>,
+    duplicate_of: Option<Digest>,
+    signals: Option<Signals>,
+    claims: Option<ClaimReport>,
+    /// The first admitted document that carried one of the unit's claims.
+    first_match: Option<Digest>,
 }
 
-pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
+pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<Pool> {
     let mut pool = Pool {
         audit: Audit::default(),
         shards: vec![],
@@ -90,6 +102,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
     };
     let mut budget = plan.max_decoded_bytes;
     let mut index = Index::new(&cas.root().join("staging"))?;
+    let mut decided: Vec<Digest> = Vec::new();
     let started = Instant::now();
     for (origin, source) in plan.sources.iter().enumerate() {
         eprintln!("ingest: source {} of {} ({:?})", origin + 1, plan.sources.len(), source.kind);
@@ -100,7 +113,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
         } else {
             "dialogues"
         });
-        let mut excluded = Buffer::new("exclusions");
+        let mut ledger = Buffer::new("decisions");
         let mut push = |item: Item| {
             if pool.audit.seen > 0 && pool.audit.seen.is_multiple_of(100_000) {
                 eprintln!("ingest: {} records processed, {} retained, scratch {} bytes, {:.1} seconds",
@@ -111,41 +124,39 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
                 return Err("record budget exceeded".into());
             }
             let key = item.key.as_str();
-            let (reason, content_sha256, retained_sha256) = match item.outcome {
+            let mut row = Ledger { source_sha256, key, verdict: Verdict::Rejected, reasons: &[], content_sha256: None,
+                duplicate_of: None, signals: None, claims: None, first_match: None };
+            let reasons = match item.outcome {
+                Err(reason) => vec![reason.into()],
                 Ok((body, sig)) => {
                     let content_sha256 = sig.digest;
-                    if let Some((reason, parent)) = index.insert(sig)? {
-                        (reason, Some(content_sha256), Some(parent))
+                    row.content_sha256 = Some(content_sha256);
+                    if let Some((kind, parent)) = index.find(&sig)? {
+                        row.duplicate_of = Some(parent);
+                        vec![kind.into()]
                     } else {
-                        pool.audit.retained += 1;
-                        return included.append(
-                            cas,
-                            &mut pool,
-                            origin,
-                            Document {
-                                source_sha256,
-                                key: key.to_owned(),
-                                content_sha256,
-                                body,
-                            },
-                        );
+                        let kind = if body.is_dialogue() { UnitKind::Dialogue } else { UnitKind::Article };
+                        let decision = engine.decide(&Unit { kind, text: &body.text(), origin: u32::try_from(origin)? })?;
+                        decided.push(content_sha256);
+                        (row.verdict, row.signals, row.claims) = (decision.verdict, Some(decision.signals), Some(decision.claims));
+                        row.first_match = decision.claims.first_match.map(|unit| decided[unit as usize]);
+                        if decision.verdict == Verdict::Approved {
+                            index.insert(sig)?;
+                            pool.audit.retained += 1;
+                            included.append(cas, &mut pool, origin, Document { source_sha256, key: key.to_owned(), content_sha256, body })?;
+                        }
+                        decision.reasons
                     }
                 }
-                Err(reason) => (reason, None, None),
             };
-            *pool.audit.excluded.entry(reason).or_default() += 1;
-            excluded.append(
-                cas,
-                &mut pool,
-                origin,
-                Exclusion {
-                    source_sha256,
-                    key,
-                    reason,
-                    content_sha256,
-                    retained_sha256,
-                },
-            )
+            match row.verdict {
+                Verdict::Approved => {}
+                Verdict::Quarantined => pool.audit.quarantined += 1,
+                Verdict::Rejected => pool.audit.rejected += 1,
+            }
+            reasons.iter().for_each(|r| *pool.audit.reasons.entry(r.clone()).or_default() += 1);
+            row.reasons = &reasons;
+            ledger.append(cas, &mut pool, origin, row)
         };
         if let Some(idx) = &source.index {
             wiki::read(
@@ -159,7 +170,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas) -> Result<Pool> {
             dialogue::read(source.kind, input, &mut budget, &mut push)?;
         }
         included.flush(cas, &mut pool, origin)?;
-        excluded.flush(cas, &mut pool, origin)?;
+        ledger.flush(cas, &mut pool, origin)?;
     }
     if pool.audit.retained == 0 {
         return Err("no eligible records, refusing to publish an empty corpus".into());

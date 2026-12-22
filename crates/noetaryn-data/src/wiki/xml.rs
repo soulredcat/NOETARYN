@@ -7,7 +7,7 @@ use quick_xml::{events::Event, Reader};
 use super::markup::normalize;
 use noetaryn_text::Body;
 
-use crate::quality::Item;
+use crate::item::Item;
 use crate::source::Result;
 
 #[derive(Default)]
@@ -48,7 +48,7 @@ impl Page {
         {
             Item::reject(key, "redirect")
         } else if let Some(text) = normalize(&self.text) {
-            Item::prepare(key, Body::Article { text })
+            Item::new(key, Body::Article { text })
         } else {
             Item::reject(key, "markup")
         })

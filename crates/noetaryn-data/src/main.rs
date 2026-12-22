@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_data::{admission_exam, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan};
+use noetaryn_data::{fit_reference, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan, ReferenceOptions};
 use noetaryn_store::platform::{parallel::available_jobs, sys::resource_usage};
 use noetaryn_store::{Digest, LocalCas};
 use noetaryn_tokenizer::bpe::VOCAB_SIZE;
@@ -25,22 +25,6 @@ enum Action {
         #[arg(long)]
         pool: Digest,
     },
-    /// Run the A1 admission exam (docs/experiments/A1.md) on a training pool
-    /// and the staged OpenAssistant trees. Needs no catalog.
-    AdmissionExam {
-        #[arg(long)]
-        cas: PathBuf,
-        #[arg(long)]
-        pool: Digest,
-        #[arg(long, num_args = 1..)]
-        trees: Vec<Digest>,
-        /// A file holding the private seed as a decimal integer.
-        #[arg(long)]
-        seed_file: PathBuf,
-        /// Where the per-item ledger is written; the file must not exist.
-        #[arg(long)]
-        ledger: PathBuf,
-    },
     #[command(flatten)]
     Catalog(CatalogAction),
 }
@@ -50,8 +34,28 @@ enum Action {
 enum CatalogAction {
     /// Store the exact inputs and request review under quarantine.
     Stage(Planned),
-    /// Normalize only admitted, verified CAS objects and publish an unsplit pool.
-    Ingest(Planned),
+    /// Normalize only admitted, verified CAS objects, decide every unit with
+    /// the admission engine and publish an unsplit pool.
+    Ingest {
+        #[command(flatten)]
+        planned: Planned,
+        /// Digest of the admission reference manifest (`fit-reference`).
+        #[arg(long)]
+        reference: Digest,
+    },
+    /// Fit the admission engine's reference model under policy `uka-1` on a
+    /// seeded sample of a training pool and publish it.
+    FitReference {
+        #[command(flatten)]
+        common: Common,
+        #[arg(long)]
+        pool: Digest,
+        #[arg(long)]
+        seed: u64,
+        /// Documents sampled per million.
+        #[arg(long)]
+        per_million: u32,
+    },
     /// Publish the training pool of an unsplit pool without the documents the
     /// evaluator held out (its `heldout-keys` output).
     Split {
@@ -137,15 +141,21 @@ fn export_pool(cas: &PathBuf, pool: &Digest, start: Instant) -> Res<()> {
 
 async fn run(action: CatalogAction) -> Res<serde_json::Value> {
     let common = match &action {
-        CatalogAction::Stage(p) | CatalogAction::Ingest(p) => &p.common,
-        CatalogAction::Split { common, .. } | CatalogAction::FitTokenizer { common, .. } | CatalogAction::Tokenize { common, .. } => common,
+        CatalogAction::Stage(p) | CatalogAction::Ingest { planned: p, .. } => &p.common,
+        CatalogAction::Split { common, .. }
+        | CatalogAction::FitReference { common, .. }
+        | CatalogAction::FitTokenizer { common, .. }
+        | CatalogAction::Tokenize { common, .. } => common,
     };
     let (jobs, cas) = (common.jobs, Arc::new(LocalCas::open(&common.cas, Default::default())?));
     let spec = ConnectionSpec::from_env()?;
     let mut db = Catalog::open(&spec).await?;
     Ok(match action {
         CatalogAction::Stage(p) => stage(&mut db, cas, &read_plan(p.plan)?).await?,
-        CatalogAction::Ingest(p) => ingest(&mut db, cas, read_plan(p.plan)?, jobs).await?,
+        CatalogAction::Ingest { planned, reference } => ingest(&mut db, cas, read_plan(planned.plan)?, reference, jobs).await?,
+        CatalogAction::FitReference { pool, seed, per_million, .. } => {
+            fit_reference(&mut db, cas, pool, ReferenceOptions { seed, per_million }, jobs).await?
+        }
         CatalogAction::Split { pool, held_out, .. } => split(&mut db, cas, pool, String::from_utf8(read_limited(held_out, 1 << 30)?)?, jobs).await?,
         CatalogAction::FitTokenizer { pool, seed, per_million, vocab_size, .. } => {
             fit_tokenizer(&mut db, cas, pool, FitOptions { seed, per_million, vocab_size }, jobs).await?
@@ -159,10 +169,6 @@ async fn main() -> Res<()> {
     let start = Instant::now();
     let result = match Cli::parse().action {
         Action::ExportPool { cas, pool } => return export_pool(&cas, &pool, start),
-        Action::AdmissionExam { cas, pool, trees, seed_file, ledger } => {
-            let seed = String::from_utf8(read_limited(seed_file, 64)?)?.trim().parse()?;
-            admission_exam(&LocalCas::open(&cas, Default::default())?, pool, &trees, seed, &ledger)?
-        }
         Action::Catalog(action) => run(action).await?,
     };
     let report = json!({"result": result, "seconds": start.elapsed().as_secs_f64(), "process": resource_usage()?});

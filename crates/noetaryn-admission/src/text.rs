@@ -39,13 +39,13 @@ pub(crate) fn words(text: &str) -> Vec<Word> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sentence<'a> {
+pub(crate) struct Sentence<'a> {
     pub text: &'a str,
     pub terminated: bool,
 }
 
 /// The sentences of `text`, trimmed, without empty ones.
-pub fn sentences(text: &str) -> Vec<Sentence<'_>> {
+pub(crate) fn sentences(text: &str) -> Vec<Sentence<'_>> {
     let mut out = Vec::new();
     let mut start = 0;
     let mut chars = text.char_indices().peekable();

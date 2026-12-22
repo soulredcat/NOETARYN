@@ -46,7 +46,7 @@ The Brain concept is kept. Systems that exist are improved. Missing Brain functi
 | Knowledge consolidation | Planned (B4) | Multi-timescale verified consolidation |
 
 ## Knowledge admission
-The current filter (`crates/noetaryn-data/src/quality.rs`, policy `en-v1`) admits a document by its word count, its share of letters and of ASCII letters, English marker words, control characters and boilerplate. It is replaced fundamentally by one Unified Knowledge Admission Engine. The engine serves Wikipedia, ebooks, scientific papers, memory admission and learning from the internet, and it runs before any training (ROADMAP.md, stage 6).
+Policy `en-v1` admitted a document by its word count, its share of letters and of ASCII letters, English marker words, control characters and boilerplate. One Unified Knowledge Admission Engine replaces it fundamentally. The engine serves Wikipedia, ebooks, scientific papers, memory admission and learning from the internet, and it runs before any training (ROADMAP.md, stage 6). Ingestion has run through the engine since 2026-12-22, when `en-v1` was removed ([ADMISSION](ADMISSION.md)). Memory admission is wired next.
 
 | Now | Target |
 |---|---|

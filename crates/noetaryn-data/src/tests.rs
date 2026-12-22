@@ -1,25 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Generated checks of quality and dialogue boundaries.
+//! Generated checks of dialogue boundaries and reader limits.
 
-use noetaryn_text::Body;
 use serde_json::json;
 
 use crate::dialogue;
-use crate::quality::Item;
 use crate::source::Kind;
-
-#[test]
-fn policy_rejects_short_boilerplate_and_non_english() {
-    for (s, why) in [
-        ("The word", "short"),
-        ("Научное описание воды и озера", "characters"),
-        ("Un chat noir dort dans une maison avec son ami. ", "language"),
-        ("This article may refer to: the history of the sea. ", "boilerplate"),
-    ] {
-        let item = Item::prepare("id".into(), Body::Article { text: s.repeat(5) });
-        assert_eq!(item.outcome.err(), Some(why));
-    }
-}
 
 #[test]
 fn trees_prune_bad_turns_without_joining_siblings() {

@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use rayon::prelude::*;
 
 use super::xml;
-use crate::quality::Item;
+use crate::item::Item;
 use crate::source::{line, Result};
 
 const PACKED: usize = 16 << 20;

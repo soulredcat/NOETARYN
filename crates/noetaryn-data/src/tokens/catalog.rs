@@ -11,7 +11,7 @@ use noetaryn_store::{Digest, LocalCas};
 use crate::source::Result;
 
 /// Fails unless the input manifests and all of their data ancestors are admitted.
-pub(super) async fn require_admitted(db: &Catalog, inputs: &[Digest]) -> Result<()> {
+pub(crate) async fn require_admitted(db: &Catalog, inputs: &[Digest]) -> Result<()> {
     for d in inputs {
         if !db.manifest_admitted(d).await? {
             return Err(format!("manifest {d} or its lineage is not admitted").into());
@@ -21,7 +21,7 @@ pub(super) async fn require_admitted(db: &Catalog, inputs: &[Digest]) -> Result<
 }
 
 /// Registers derived objects with rights inherited from the pool they come from.
-pub(super) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Digest], pool: Digest, transform: &str) -> Result<()> {
+pub(crate) async fn derive(db: &mut Catalog, cas: &Arc<LocalCas>, objects: &[Digest], pool: Digest, transform: &str) -> Result<()> {
     require_admitted(db, &[pool]).await?;
     for (index, &object) in objects.iter().enumerate() {
         if objects.len() >= 100 && index.is_multiple_of(100) {

@@ -4,7 +4,7 @@
 //! and token shards. Each reads only admitted shards of its input pool and
 //! publishes what it derives with rights inherited from it.
 
-mod catalog;
+pub(crate) mod catalog;
 mod fit;
 pub(crate) mod pool;
 mod shards;

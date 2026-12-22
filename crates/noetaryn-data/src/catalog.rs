@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bind human review to the immutable source description. Publish raw
 //! parents before the derived pool and preserve withdrawals across retries.
+//! A pool's parents are its raw manifests and the admission reference that
+//! decided its documents; its attributes name the policy by identity.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,8 +13,8 @@ use noetaryn_store::{Digest, Encoding, EncodedManifest, LocalCas, ManifestKind, 
 use serde_json::{json, Value};
 
 use crate::pipeline::{build, Pool, SHARD};
+use crate::reference::load_engine;
 use crate::source::{Blob, Plan, Result, Source};
-use crate::quality;
 
 const TRANSFORM: &str = "noetaryn.b1.pool/1";
 
@@ -63,20 +65,31 @@ async fn require_review(db: &Catalog, plan: &Plan) -> Result<()> {
     Ok(())
 }
 
-fn store_pool(cas: &LocalCas, pool: &Pool, parents: &[Digest]) -> Result<Digest> {
+/// The admission lineage of a pool: policy name and identity, and the
+/// reference manifest.
+struct Admission {
+    policy: String,
+    policy_sha256: Digest,
+    reference: Digest,
+}
+
+fn store_pool(cas: &LocalCas, pool: &Pool, raw: &[Digest], admission: &Admission) -> Result<Digest> {
     let mut attributes = BTreeMap::from([
         ("format".into(), TRANSFORM.to_string()),
         ("encoding".into(), "utf8-jsonl".into()),
         ("split".into(), "unsplit".into()),
         ("shard_bytes".into(), SHARD.to_string()),
-        ("quality".into(), quality::policy()),
+        ("admission.policy".into(), admission.policy.clone()),
+        ("admission.policy_sha256".into(), admission.policy_sha256.to_hex()),
+        ("admission.reference".into(), admission.reference.to_hex()),
         ("dedup".into(), noetaryn_text::dedup_policy()),
         ("audit".into(), serde_json::to_string(&pool.audit)?),
     ]);
-    for (n, parent) in parents.iter().enumerate() {
+    for (n, parent) in raw.iter().enumerate() {
         attributes.insert(format!("source.{n}"), parent.to_hex());
     }
-    let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, parents.to_vec(), attributes)?;
+    let parents = raw.iter().copied().chain([admission.reference]).collect();
+    let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, parents, attributes)?;
     let mut store = |doc: EncodedManifest| -> Result<()> {
         cas.put_bytes(&doc.bytes)?;
         Ok(())
@@ -88,14 +101,17 @@ fn store_pool(cas: &LocalCas, pool: &Pool, parents: &[Digest]) -> Result<Digest>
     Ok(cas.put_bytes(&root.bytes)?.digest)
 }
 
-/// Read only approved CAS objects. Derivative evidence refers back to the
+/// Read only approved CAS objects and decide every unit with the engine of
+/// the admitted `reference` manifest. Derivative evidence refers back to the
 /// reviewed parent, never to a path or a caller-supplied approval flag.
-pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jobs: usize) -> Result<Value> {
+pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, reference: Digest, jobs: usize) -> Result<Value> {
     plan.validate()?;
     if jobs == 0 || jobs > available_jobs() {
         return Err("jobs must fit the available CPU allocation".into());
     }
     require_review(db, &plan).await?;
+    let (mut engine, policy_sha256) = load_engine(db, &cas, &reference).await?;
+    let admission = Admission { policy: engine.policy().id.clone(), policy_sha256, reference };
     let mut parents = vec![];
     for source in &plan.sources {
         let raw = source.raw()?.encode()?;
@@ -105,7 +121,7 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jobs: usiz
     let store = cas.clone();
     let (plan, pool) = tokio::task::spawn_blocking(move || -> Result<_> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
-        let pool = workers.install(|| build(&plan, &store))?;
+        let pool = workers.install(|| build(&plan, &store, &mut engine))?;
         Ok((plan, pool))
     })
     .await??;
@@ -130,11 +146,12 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jobs: usiz
             return Err("derived shard has a conflicting rights decision".into());
         }
     }
-    let root = store_pool(&cas, &pool, &parents)?;
+    let root = store_pool(&cas, &pool, &parents, &admission)?;
     require_review(db, &plan).await?;
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
-        "manifest": root, "parents": parents, "newly_published": receipt.newly_published,
+        "manifest": root, "parents": parents, "reference": reference, "policy": admission.policy,
+        "policy_sha256": policy_sha256, "newly_published": receipt.newly_published,
         "audit": pool.audit, "shards": pool.shards.len(), "jobs": jobs, "dedup_scratch_bytes": pool.dedup_scratch_bytes,
     }))
 }

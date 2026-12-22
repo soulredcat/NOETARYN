@@ -243,13 +243,13 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
-| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, quality, deduplication, sharding, catalog publication and the pool stream |
-| `crates/noetaryn-data/src/exam/` | The A1 admission exam: seeded draws from a training pool and staged non-English messages, registered defect classes, the `en-v1`, Gopher/CCNet and engine arms, metrics and the decision rule |
+| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, admission of every unit by the knowledge admission engine and its published reference model, deduplication, sharding, the decision ledger, catalog publication and the pool stream |
 | `crates/noetaryn-data/src/tokens/` | Training pools: the pool without the evaluator's hold-out, tokenizer v2 fitting on a seeded sample, token shards, rights of derived objects |
 | `crates/noetaryn-text/` | Crate: normalized English documents shared by ingestion and the independent evaluator |
 | `crates/noetaryn-text/src/` | Document records and content identity, near-duplicate detection with compressed scratch storage, verified pool streams |
 | `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages and wikitext normalization |
-| `crates/noetaryn-data/tests/` | End-to-end ingestion, tokenization, recovery and throughput on generated fixtures |
+| `crates/noetaryn-data/tests/` | Integration test suites of the crate |
+| `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, recovery and throughput on generated fixtures |
 | `crates/noetaryn-admission/` | Crate: the Unified Knowledge Admission Engine (ADR-038) |
 | `crates/noetaryn-admission/src/` | Library root, versioned admission policies, words and sentences, unit signals, canonical claims, the admitted-claim index, corpus and memory decisions |
 | `crates/noetaryn-admission/src/reference/` | NOETARYN's own reference language model: exact hashed counts, calibrated policy thresholds, stored form |

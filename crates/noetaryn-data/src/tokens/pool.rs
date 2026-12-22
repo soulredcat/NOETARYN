@@ -10,7 +10,7 @@ use noetaryn_text::{Document, DOCUMENT_ROLES};
 use crate::pipeline::SHARD;
 use crate::source::Result;
 
-pub(super) fn manifest(cas: &LocalCas, digest: &Digest) -> Result<Manifest> {
+pub(crate) fn manifest(cas: &LocalCas, digest: &Digest) -> Result<Manifest> {
     Ok(Manifest::decode_verified(&cas.read_small(digest, MAX_MANIFEST_BYTES as u64)?, digest)?)
 }
 

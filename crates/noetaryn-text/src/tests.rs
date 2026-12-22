@@ -126,7 +126,7 @@ fn pool(cas: &LocalCas, shards: usize) -> (Digest, Vec<Document>) {
         tree.push(ObjectRef { role: "articles".into(), sha256: r.digest, bytes: r.bytes }, &mut put).unwrap();
     }
     let ledger = cas.put_bytes(b"{}\n").unwrap();
-    tree.push(ObjectRef { role: "exclusions".into(), sha256: ledger.digest, bytes: ledger.bytes }, &mut put).unwrap();
+    tree.push(ObjectRef { role: "decisions".into(), sha256: ledger.digest, bytes: ledger.bytes }, &mut put).unwrap();
     (cas.put_bytes(&tree.finish(&mut put).unwrap().bytes).unwrap().digest, docs)
 }
 

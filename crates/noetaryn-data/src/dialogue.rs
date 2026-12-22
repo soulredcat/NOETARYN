@@ -9,7 +9,7 @@ use noetaryn_text::{Body, Turn};
 use rayon::prelude::*;
 use serde::Deserialize;
 
-use crate::quality::Item;
+use crate::item::Item;
 use crate::source::{line, Kind, Result};
 
 const LIMIT: usize = 4 << 20;
@@ -66,7 +66,7 @@ fn walk<'a>(msg: &'a Message, path: &mut Vec<&'a Message>, items: &mut Vec<Item>
                     text: m.text.as_ref().unwrap().trim().to_owned(),
                 })
                 .collect();
-            items.push(Item::prepare(key, Body::Dialogue { turns }));
+            items.push(Item::new(key, Body::Dialogue { turns }));
         } else if msg.replies.is_empty() {
             items.push(Item::reject(key, "incomplete"));
         }
@@ -101,7 +101,7 @@ pub(crate) fn parse(kind: Kind, row: usize, s: &str) -> Result<Vec<Item>> {
                 text: d.response.trim().to_owned(),
             },
         ];
-        return Ok(vec![Item::prepare(key, Body::Dialogue { turns })]);
+        return Ok(vec![Item::new(key, Body::Dialogue { turns })]);
     }
     let tree: Tree = serde_json::from_str(s)?;
     let mut items = vec![];

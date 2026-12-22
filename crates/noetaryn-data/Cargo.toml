@@ -1,6 +1,6 @@
 [package]
 name = "noetaryn-data"
-description = "Offline, rights-gated normalization, deduplication and tokenization for the B1 conversation corpus"
+description = "Offline, rights-gated normalization, knowledge admission, deduplication and tokenization for the B1 conversation corpus"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

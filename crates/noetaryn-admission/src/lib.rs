@@ -25,7 +25,6 @@ pub use engine::{ClaimReport, Decision, Engine, Kind, Unit, Verdict};
 pub use memory::{assess_memory, KnownClaim, MemoryClaim, MemoryDecision};
 pub use policy::{ClaimRules, Policy, ReferenceParams, Rule};
 pub use reference::{Calibration, Reference, Sample};
-pub use text::{sentences, Sentence};
 pub use signals::Signals;
 
 /// Errors of this crate.

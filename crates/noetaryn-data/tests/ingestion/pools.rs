@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Training pools without the evaluator's hold-out, the reference refit,
+//! tokenizer v2 fitting, token shards and withdrawal through lineage.
+
+use std::sync::Arc;
+
+use noetaryn_catalog::database::testcluster::TestCluster;
+use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus};
+use noetaryn_data::{fit_reference, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, ReferenceOptions};
+use noetaryn_store::formats::tokenshard::TokenShard;
+use noetaryn_store::platform::parallel::available_jobs;
+use noetaryn_store::{Digest, LocalCas, ObjectStore};
+use noetaryn_text::{write_pool, Document, PoolReader};
+use noetaryn_tokenizer::bpe::{Bpe, BOS};
+use serde_json::json;
+
+use crate::fixture::{approve, fixture, leaves, manifest, plan, reference, retained};
+
+#[tokio::test]
+async fn training_pool_tokenizer_and_token_shards() {
+    let Some(pg) = TestCluster::start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let cas = Arc::new(LocalCas::init(dir.path().join("cas"), Default::default()).unwrap());
+    let mut db = Catalog::connect(&pg.spec("noetaryn")).await.unwrap();
+    db.migrate().await.unwrap();
+    let v = fixture(dir.path());
+    let staged = stage(&mut db, cas.clone(), &plan(&v)).await.unwrap();
+    let raw_provenance = approve(&mut db, &staged).await;
+    let (reference, _) = reference(&mut db, &cas, &retained()).await;
+    let unsplit: Digest = serde_json::from_value(ingest(&mut db, cas.clone(), plan(&v), reference, 1).await.unwrap()["manifest"].clone()).unwrap();
+    let o = ReferenceOptions { seed: 5, per_million: 1_000_000 };
+    assert!(fit_reference(&mut db, cas.clone(), unsplit, o, 1).await.is_err(), "a reference is fitted on a training pool");
+    // The pool as the evaluator reads it; it holds out one document by identity.
+    let mut stream = Vec::new();
+    write_pool(&cas, &unsplit, &mut stream).unwrap();
+    let mut docs = Vec::new();
+    let counts = PoolReader::open(stream.as_slice()).unwrap().shards(|shard| {
+        docs.extend(shard);
+        Ok(())
+    });
+    let counts = counts.unwrap();
+    assert_eq!((docs.len() as u64, counts.articles + counts.dialogues), (3, 3));
+    let kept = |d: &Document| ["The ocean is a body of water.", "less dense than water"].iter().any(|t| d.body.text().contains(t));
+    let held = docs.iter().find(|d| !kept(d)).unwrap();
+    assert!(split(&mut db, cas.clone(), unsplit, "unknown/key\n".into(), 1).await.is_err(), "not a document of the pool");
+    let train = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.unwrap();
+    assert_eq!((&train["documents"], &train["held_out_documents"]), (&json!(2), &json!(1)));
+    let train: Digest = serde_json::from_value(train["manifest"].clone()).unwrap();
+    assert!(split(&mut db, cas.clone(), train, String::new(), 1).await.is_err(), "only an unsplit pool is split");
+    // The reference refits to the same manifest whatever the thread count.
+    let pool = manifest(&cas, &reference).parent_digests[0];
+    let refit = fit_reference(&mut db, cas.clone(), pool, o, available_jobs()).await.unwrap();
+    assert_eq!((&refit["manifest"], &refit["newly_published"]), (&json!(reference), &json!(false)));
+
+    let o = FitOptions { seed: 7, per_million: 1_000_000, vocab_size: 300 };
+    assert!(fit_tokenizer(&mut db, cas.clone(), unsplit, o, 1).await.is_err(), "not a training pool");
+    assert!(fit_tokenizer(&mut db, cas.clone(), train, FitOptions { per_million: 1, ..o }, 1).await.is_err(), "empty sample");
+    let fitted = fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.unwrap();
+    assert_eq!(fitted["sampled_documents"], 2);
+    let again = fit_tokenizer(&mut db, cas.clone(), train, o, available_jobs()).await.unwrap();
+    assert_eq!((&again["manifest"], &again["newly_published"]), (&fitted["manifest"], &json!(false)));
+    let tokenizer: Digest = serde_json::from_value(fitted["manifest"].clone()).unwrap();
+    let parts = manifest(&cas, &tokenizer).object_references;
+    let bpe = Bpe::load(&cas.read_small(&parts[0].sha256, 1 << 20).unwrap(), &cas.read_small(&parts[1].sha256, 1 << 20).unwrap()).unwrap();
+    assert_eq!(json!(bpe.digest()), fitted["tokenizer"]);
+
+    assert!(tokenize(&mut db, cas.clone(), unsplit, tokenizer, 1).await.is_err());
+    let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, available_jobs()).await.unwrap();
+    assert_eq!(tokens["documents"], 2);
+    assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.unwrap()["manifest"], tokens["manifest"]);
+    let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
+    let mut text = String::new();
+    for r in leaves(&cas, &root) {
+        let bytes = cas.read_small(&r.sha256, 8 << 20).unwrap();
+        let shard = TokenShard::parse(&bytes).unwrap();
+        assert_eq!((shard.tokenizer, shard.vocab_size), (bpe.digest(), bpe.vocab_size()));
+        for d in 0..shard.document_count {
+            let doc = shard.document(d);
+            assert_eq!(doc[0], BOS);
+            text.push_str(&String::from_utf8(bpe.decode(&doc).unwrap()).unwrap());
+        }
+    }
+    assert!(text.contains("The ocean is a body of water.") && text.contains("less dense than water"));
+    assert!(!text.contains(held.body.texts()[0]), "the held-out document is not trained on");
+
+    assert!(db.manifest_admitted(&root).await.unwrap());
+    // Withdrawing a raw source blocks every derived dataset, even while its
+    // inherited leaf provenance records remain approved.
+    db.decide_rights(raw_provenance, RightsStatus::Withdrawn, "source withdrawn", "fixture").await.unwrap();
+    for d in [unsplit, train, tokenizer, root] {
+        assert!(!db.manifest_admitted(&d).await.unwrap());
+    }
+    assert!(split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.is_err());
+    assert!(fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.is_err());
+    assert!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.is_err());
+    db.decide_rights(raw_provenance, RightsStatus::Approved, "source reviewed again", "fixture").await.unwrap();
+    assert!(db.manifest_admitted(&root).await.unwrap());
+
+    // Withdrawing the tokenizer's rights stops its use.
+    let spec = ProvenanceRecord {
+        object: parts[0].sha256,
+        source_id: format!("b1/{train}/noetaryn.b1.tokenizer/1"),
+        acquired_at: std::time::UNIX_EPOCH,
+        rights_status: RightsStatus::Approved,
+        rights_evidence: format!("Inherited B1 rights from admitted pool {train}"),
+        transform_version: "noetaryn.b1.tokenizer/1".into(),
+        reviewer: None,
+    };
+    let id = db.ensure_provenance(&spec).await.unwrap();
+    db.decide_rights(id, RightsStatus::Withdrawn, "withdrawn", "fixture").await.unwrap();
+    assert!(tokenize(&mut db, cas, train, tokenizer, 1).await.is_err());
+}
