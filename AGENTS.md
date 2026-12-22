@@ -282,7 +282,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
 | `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend, validation in bits per byte, and resumable checkpoints |
 | `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |
-| `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring of both families (the backbone's reference scorer under its exit rule), explicit target windows, interval statistics and pre-registered verdict rules |
+| `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring of both families (the backbone's reference scorer under its exit rule), the one reader of frozen candidates of either family, explicit target windows, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
 | `crates/noetaryn/` | Crate: the `noetaryn` command line over frozen checkpoints (local only) |
 | `crates/noetaryn/src/` | Binary root, shared incremental decoder and command dispatch |

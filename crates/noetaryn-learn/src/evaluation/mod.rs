@@ -4,6 +4,7 @@
 //! evaluation is the separate `noetaryn-eval` crate.
 
 pub mod backbone;
+pub mod candidate;
 pub mod scoring;
 pub mod stats;
 pub mod verdict;

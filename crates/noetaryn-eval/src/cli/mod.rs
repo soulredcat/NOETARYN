@@ -14,7 +14,8 @@ mod memory;
 mod pools;
 mod verify;
 
-use candidate::Candidate;
+use candidate::Score;
+use noetaryn_learn::evaluation::candidate::Candidate;
 use common::*;
 use declared::*;
 use verify::*;

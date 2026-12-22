@@ -8,10 +8,12 @@ use std::time::Instant;
 
 use noetaryn_learn::backbone::{gradient_check, step_invariance, BackboneConfig, BackboneLayout, Hybrid, Objective};
 use noetaryn_learn::compute::cuda::{backbone as cuda_backbone, muon};
+use noetaryn_learn::compute::cuda::backbone::BackboneInference;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::model::Steps;
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::corpus::dataset::{self, Exam};
+use noetaryn_learn::evaluation::candidate::{Candidate, BACKBONE_DEVICE_SEQUENCES};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::model::ngram::NGram;
@@ -82,20 +84,35 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             let score = |layout: &Layout, params: &[f32]| evaluate(&mut InferEngine::new(layout, params, device, EVALUATION_SHARE)?, &splits(&loaded), threads);
             let (candidate, metrics) = if let Some(path) = checkpoint {
                 let bytes = fs::read(&path)?;
-                let ck = load_frozen_checkpoint(&bytes)?;
+                let loaded_candidate = Candidate::load(&bytes)?;
                 let checkpoint_sha256 = Digest::of(&bytes).to_hex();
                 drop(bytes);
-                ck.config.require_tokenizer_v1()?;
-                let metrics = score(&ck.layout, &ck.params)?;
-                let candidate = json!({
-                    "kind": "transformer",
-                    "scoring": "cuda",
-                    "checkpoint_sha256": checkpoint_sha256,
-                    "step": ck.step,
-                    "parameters": ck.layout.total,
-                    "train_config": ck.config,
-                });
-                (candidate, metrics)
+                loaded_candidate.require_tokenizer_v1()?;
+                match &loaded_candidate {
+                    Candidate::Transformer(ck) => {
+                        let metrics = score(&ck.layout, &ck.params)?;
+                        let candidate = json!({
+                            "kind": "transformer",
+                            "scoring": "cuda",
+                            "checkpoint_sha256": checkpoint_sha256,
+                            "step": ck.step,
+                            "parameters": ck.layout.total,
+                            "train_config": ck.config,
+                        });
+                        (candidate, metrics)
+                    }
+                    // Under the exit rule, with the evaluator's fixed batch.
+                    Candidate::Backbone(b) => {
+                        let mut device = BackboneInference::new(device, &b.layout, &b.state.params, BACKBONE_DEVICE_SEQUENCES)?;
+                        let metrics = evaluate(&mut device, &splits(&loaded), threads)?;
+                        let mut candidate = loaded_candidate.record();
+                        candidate["kind"] = json!("backbone");
+                        candidate["scoring"] = json!("cuda");
+                        candidate["checkpoint_sha256"] = json!(checkpoint_sha256);
+                        candidate["train_config"] = json!(b.config);
+                        (candidate, metrics)
+                    }
+                }
             } else {
                 let seed = init_seed.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "give --checkpoint or --init-seed"))?;
                 let model = shape.model();

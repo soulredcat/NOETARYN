@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `probe-chains`: how far a checkpoint's chain lookup reaches. It decodes
+//! `probe-chains`: how far a checkpoint's chain lookup reaches, for either
+//! architecture family. It decodes
 //! chains of 1 to 10 hops, and chains of 3 hops among more distractors,
 //! and records where each answer first leaves the lookup path. It is a
 //! development diagnostic on fresh seeded items, not an evaluation: the
@@ -12,13 +13,14 @@ use std::path::Path;
 
 use clap::ValueEnum;
 use noetaryn_learn::compute::cpu::parallel::par_each;
+use noetaryn_learn::compute::cuda::backbone::BackboneInference;
 use noetaryn_learn::compute::cuda::infer::InferEngine;
 use noetaryn_learn::corpus::synth::{chain_queries, chain_trace, chain_with, Example};
 use noetaryn_learn::corpus::tokenizer::{decode, encode_document};
+use noetaryn_learn::evaluation::candidate::{Candidate, BACKBONE_DEVICE_SEQUENCES};
 use noetaryn_learn::evaluation::scoring::Scorer;
 use noetaryn_learn::evaluation::stats::Proportion;
 use noetaryn_learn::support::rng::Rng;
-use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -74,14 +76,22 @@ pub(super) fn run(
         ));
     }
     let bytes = fs::read(checkpoint)?;
-    let ck = load_frozen_checkpoint(&bytes)?;
-    ck.config.require_tokenizer_v1()?;
+    let candidate = Candidate::load(&bytes)?;
+    candidate.require_tokenizer_v1()?;
     let digest = Digest::of(&bytes).to_hex();
     drop(bytes);
-    let ctx = ck.layout.config.ctx;
-    let mut engine = InferEngine::for_prompts(&ck.layout, &ck.params, device, items.min(BLOCK))?;
-    drop(ck);
-    let conditions = measure(&mut engine, answer, items, seed, ctx, super::threads_or_default(None))?;
+    let (ctx, threads) = (candidate.ctx(), super::threads_or_default(None));
+    let conditions = match &candidate {
+        Candidate::Transformer(ck) => {
+            let mut engine = InferEngine::for_prompts(&ck.layout, &ck.params, device, items.min(BLOCK))?;
+            measure(&mut engine, answer, items, seed, ctx, threads)?
+        }
+        // Under the exit rule, with the evaluator's fixed batch.
+        Candidate::Backbone(b) => {
+            let mut engine = BackboneInference::new(device, &b.layout, &b.state.params, BACKBONE_DEVICE_SEQUENCES)?;
+            measure(&mut engine, answer, items, seed, ctx, threads)?
+        }
+    };
     let report = json!({
         "format": "noetaryn.chain-probe",
         "format_version": 1,
