@@ -67,6 +67,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** Envelope version 2 keeps the typed metadata (sender, receiver, provenance, budget, uncertainty) and adds a payload of latent vectors from a declared checkpoint and layer. A receiver refuses vectors from a checkpoint it was not trained with, as it refuses an unknown tokenizer today.
 - **Sources.** The shared global workspace (Goyal et al., arXiv:2103.01197), where specialists exchange information through a limited-capacity latent channel.
 - **Alternatives weighed.** Text-only messages are auditable but lose information and cost decoding. Unconstrained neural messages are expressive but cannot be audited or versioned.
+- **Stage 4 research.** [WORKING-STATE](../research/WORKING-STATE.md): an envelope certified against a fixed probe frame, so a replaced module does not force the others to be retrained (ADR-040).
 - **Innovation Gate.** Latent payloads against text payloads on the same tasks: answer quality, task success per unit of compute, and bytes exchanged.
 - **Validation Gate.** Envelope round-trip and refusal tests; payload determinism per checkpoint.
 
@@ -83,6 +84,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** The working state is the backbone's recurrent state (L1) plus a small set of latent slots that the router writes. Slots hold the goal, intermediate results and retrieved items for the current task. The bounded text context stays as the interface to the user.
 - **Sources.** Gated DeltaNet-2 state (BACKBONE); slot-based workspaces (Goyal et al.).
 - **Alternatives weighed.** A longer context alone, which costs more and decays in accuracy with length; external scratchpads in text.
+- **Stage 4 research.** [WORKING-STATE](../research/WORKING-STATE.md): carried state against re-reading, bounded and ledgered slots, and projection at turn boundaries.
 - **Innovation Gate.** Against the recurrent state without slots: multi-step tasks that need intermediate results, at matched parameters.
 - **Validation Gate.** Slot capacity and reset are bounded; state checkpoints round-trip exactly.
 

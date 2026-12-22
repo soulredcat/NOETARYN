@@ -67,7 +67,7 @@ The gate conventions of BRAIN.md apply. The host is the qualified backbone with 
 **Benchmarks.**
 - Needles at 4K–16K with multiple keys, queries and values, and a controlled number m of near-duplicate distractors, to test the log T dilution.
 - BABILong QA1–QA5 at 0–32K tokens (arXiv:2406.10149).
-- ARC-AGI-1's 400 evaluation tasks at pass@2, serialized as text, for rule induction. Reference points at small scale: 20% at 76K parameters without pretraining (arXiv:2512.06104), 45% at 7M (arXiv:2510.04871), 54.5% at 18M (VARC).
+- ARC-AGI-1's 400 evaluation tasks at pass@2, serialized as text, for rule induction. Reference points at small scale: 20% at 76K parameters without pretraining (arXiv:2512.06104), 45% at 7M (arXiv:2510.04871), 54.5% at 18M (VARC). ARC is costly at this scale and its small-model results depend on puzzle-identity tokens (arXiv:2512.11847, [WORKING-STATE](WORKING-STATE.md)), so it runs only if the disclosed pilot shows it fits the budget; Sudoku-Extreme and Maze-Hard are the fallback for rule induction.
 - Not used: passkey and single-needle retrieval, which are saturated, and LongBench-v2 and ZeroScrolls, which need an instruction-following model.
 
 **Arms.**
