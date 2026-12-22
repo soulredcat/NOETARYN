@@ -44,6 +44,12 @@
   - Tensor offsets of the backbone layout are now aligned to 8 elements, so every tensor is a cuBLASLt operand.
   - `backbone-check --device N` compares the engine with the f64 reference. The backbone's gradient proved ill-conditioned: under FP32 roundoff of the parameters the reference gradient itself moves by up to about 1e-2. Each error is therefore bounded by that measured sensitivity, and the engine's errors track it in every tested setting.
   - All 239 Rust workspace tests, including native PostgreSQL and CUDA, passed, with clean clippy.
+- Backbone training (P5, training part, docs/architecture/BACKBONE.md):
+  - `training/backbone` holds the run configuration, the deterministic loop, validation in bits per byte and resumable checkpoints. `compute/cuda/backbone::BackboneStepper` trains on the prototype engine with the Muon/AdamW update on the device.
+  - `noetaryn-learn backbone-train` runs it from one configuration file. The data arguments pin the run's tokenizer and token manifest, and the command refuses to start a new run in a used directory.
+  - Resumed runs write the same checkpoint as uninterrupted runs, byte for byte, on the CPU reference and on the device. Each device update matches the reference update from the same state.
+  - A short run on R4's training data lowered the loss and resumed from its checkpoint.
+  - The Rust workspace tests, including native PostgreSQL and CUDA, passed with clean clippy.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.

@@ -117,14 +117,20 @@ impl TrainConfig {
 
     /// Linear warmup, then cosine decay to `min_lr` at the last step.
     pub fn lr_at(&self, step: u64) -> f32 {
-        if step < self.warmup_steps {
-            return self.lr * (step + 1) as f32 / self.warmup_steps as f32;
-        }
-        let span = (self.steps - self.warmup_steps).max(1) as f64;
-        let progress = ((step - self.warmup_steps) as f64 / span).min(1.0);
-        let cosine = 0.5 * (1.0 + (std::f64::consts::PI * progress).cos());
-        self.min_lr + (self.lr - self.min_lr) * cosine as f32
+        cosine_lr(step, self.steps, self.warmup_steps, self.lr, self.min_lr)
     }
+}
+
+/// Learning rate at `step` of `steps`: linear warmup over `warmup` steps to
+/// `lr`, then cosine decay to `min_lr`.
+pub fn cosine_lr(step: u64, steps: u64, warmup: u64, lr: f32, min_lr: f32) -> f32 {
+    if step < warmup {
+        return lr * (step + 1) as f32 / warmup as f32;
+    }
+    let span = (steps - warmup).max(1) as f64;
+    let progress = ((step - warmup) as f64 / span).min(1.0);
+    let cosine = 0.5 * (1.0 + (std::f64::consts::PI * progress).cos());
+    min_lr + (lr - min_lr) * cosine as f32
 }
 
 #[derive(Debug, Clone)]

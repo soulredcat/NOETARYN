@@ -40,3 +40,80 @@ fn engine_gradient_matches_the_reference() {
         assert!(report.passed, "{steps:?}: {report:?}");
     }
 }
+
+/// Each update of the training stepper matches the reference backend's from
+/// the same state (trajectories themselves drift apart: Muon's
+/// orthogonalization lifts FP32 differences in weak singular directions
+/// to full-size updates). The losses
+/// agree to FP32 accumulation, which a wrong loss scale, micro-batch sum,
+/// learning rate or bias-correction step would break by orders of
+/// magnitude. The gradient norms agree to the gradient's own FP32
+/// sensitivity, up to 1e-2 (BACKBONE.md, "Engine qualification").
+#[test]
+fn stepper_follows_the_reference_backend() {
+    use crate::training::backbone::tests::{config, data, ReferenceBackend};
+    use crate::training::backbone::BackboneBackend;
+    use crate::training::TrainState;
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    let cfg = config(Steps::Isolated);
+    let layout = BackboneLayout::new(cfg.backbone.clone());
+    let mut state = TrainState::initialized(layout.init(cfg.seed), cfg.seed);
+    let mut device = BackboneStepper::new(0, &layout, cfg.optimizer, cfg.objective, cfg.micro_batch, &state).unwrap();
+    let mut reference = ReferenceBackend::new(&cfg, &layout, &state);
+    let (stream, _) = data();
+    let mut sampler = Rng::new(2);
+    let span = cfg.backbone.ctx + 1;
+    for step in 0..3 {
+        let windows: Vec<Vec<u32>> = (0..cfg.batch_sequences).map(|_| {
+            let mut w = Vec::new();
+            stream.window(sampler.index(stream.len() - span + 1), span, &mut w);
+            w
+        }).collect();
+        let lr = cfg.lr_at(step);
+        device.sync(&mut state).unwrap();
+        (reference.state.params, reference.state.m, reference.state.v) = (state.params.clone(), state.m.clone(), state.v.clone());
+        let (a, na) = device.step(&windows, step, lr).unwrap();
+        let (b, nb) = reference.step(&windows, step, lr).unwrap();
+        let rel = |x: f64, y: f64| (x - y).abs() / y.abs().max(1e-12);
+        assert_eq!(a.count, b.count);
+        assert!(rel(a.nll, b.nll) < 1e-4 && rel(a.value, b.value) < 1e-4 && rel(na, nb) < 1e-2, "step {step}: {a:?} vs {b:?}, norm {na} vs {nb}");
+    }
+}
+
+/// A run resumed from a device checkpoint writes the same checkpoint as
+/// the uninterrupted run: the device update is deterministic.
+#[test]
+fn device_training_resumes_bit_for_bit() {
+    use crate::training::backbone::tests::{config, data};
+    use crate::training::backbone::{load_backbone_checkpoint, train_backbone};
+    use crate::training::TrainState;
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    let cfg = config(Steps::Isolated);
+    let (stream, valid) = data();
+    let run = |dir: &std::path::Path, stop_at: u64, resume: bool| -> Vec<u8> {
+        let path = dir.join("checkpoint.safetensors");
+        let (layout, mut state) = if resume {
+            let loaded = load_backbone_checkpoint(&std::fs::read(&path).unwrap()).unwrap();
+            (loaded.layout, loaded.state)
+        } else {
+            let layout = BackboneLayout::new(cfg.backbone.clone());
+            let state = TrainState::initialized(layout.init(cfg.seed), cfg.seed);
+            (layout, state)
+        };
+        let mut device = BackboneStepper::new(0, &layout, cfg.optimizer, cfg.objective, cfg.micro_batch, &state).unwrap();
+        train_backbone(&cfg, &layout, &stream, &valid, &mut state, &mut device, stop_at, Some(&path), |_| Ok(())).unwrap();
+        std::fs::read(&path).unwrap()
+    };
+    let (straight, split) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let whole = run(straight.path(), 4, false);
+    run(split.path(), 2, false);
+    assert!(whole == run(split.path(), 4, true), "the resumed device run's checkpoint differs");
+}

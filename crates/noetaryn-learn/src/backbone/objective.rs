@@ -7,10 +7,13 @@
 //! the exit-weighted loss, the negative exit entropy weighted by η, and
 //! deep supervision of every step weighted by μ.
 
+use serde::{Deserialize, Serialize};
+
 use crate::training::IGNORE_TARGET;
 
 /// Weights of the auxiliary terms (docs/architecture/BACKBONE.md).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Objective {
     /// η: weight of the exit-entropy bonus.
     pub entropy: f64,

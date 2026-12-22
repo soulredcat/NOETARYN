@@ -5,18 +5,20 @@
 //! sublayer by sublayer and is checked against it by [`parity`]. This is
 //! the prototype of ADR-035: products through cuBLASLt, every other step a
 //! plain kernel compiled with NVRTC (`kernels/`), every reduction in a fixed
-//! order. Profiling decides its optimization.
+//! order. Profiling decides its optimization. [`BackboneStepper`] trains
+//! with it.
 
 mod attention;
 mod delta;
 mod device;
 mod engine;
-mod ffn;
 mod parity;
 mod stack;
+mod stepper;
 mod tape;
 #[cfg(test)]
 mod tests;
 
 pub use engine::BackboneEngine;
 pub use parity::{parity, EngineParity};
+pub use stepper::BackboneStepper;

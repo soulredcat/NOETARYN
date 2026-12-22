@@ -136,6 +136,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         }
         Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
         Cmd::BackboneCheck(a) => backbone_check(a)?,
+        Cmd::BackboneTrain(a) => run_backbone_train(a)?,
         Cmd::Summarize { evals, out } => {
             let mut series: BTreeMap<String, Vec<f64>> = BTreeMap::new();
             let mut candidates = Vec::new();

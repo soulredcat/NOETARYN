@@ -1,28 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `train`: one training run with checkpoints and evaluation, on a synthetic
-//! dataset (tokenizer v1) or on a published token manifest (tokenizer v2).
+//! `train`: one training run of the Transformer family with checkpoints and
+//! evaluation.
 
 use std::fs;
 use std::io::{self};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::Args;
-use noetaryn_catalog::{Catalog, ConnectionSpec};
 use noetaryn_learn::compute::cuda::blas;
 use noetaryn_learn::compute::cuda::mixed::MixedStepper;
-use noetaryn_learn::corpus::dataset::{self, emit};
-use noetaryn_learn::corpus::{tokenizer, tokens};
-use noetaryn_learn::evaluation::scoring::TokenDocs;
+use noetaryn_learn::corpus::dataset::emit;
 use noetaryn_learn::model::{Layout, ModelConfig};
-use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, DialoguePacking, FrozenCheckpoint, Stepper, TokenStream, TrainConfig, TrainState};
+use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, DialoguePacking, FrozenCheckpoint, Stepper, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
-use noetaryn_store::{Digest, LocalCas};
+use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
-use super::*;
+use super::super::*;
+use super::data::{corpus, invalid, synthetic, Data};
 
 #[derive(Args, Debug)]
-pub(super) struct TrainArgs {
+pub(in crate::cli) struct TrainArgs {
     /// Synthetic dataset directory (tokenizer v1).
     #[arg(long, conflicts_with = "tokens")]
     pub(super) data: Option<PathBuf>,
@@ -94,77 +92,6 @@ pub(super) struct TrainArgs {
     pub(super) cuda_device: usize,
 }
 
-/// The data of a run and what its run record says about it.
-struct Data {
-    stream: TokenStream,
-    valid: TokenDocs,
-    documents: usize,
-    vocab: usize,
-    tokenizer: Option<Digest>,
-    record: Value,
-}
-
-fn invalid(msg: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, msg)
-}
-
-fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data> {
-    let record = dataset::open(dir, "dataset.json")?;
-    let shard_name = if control { "control-train.ntks" } else { "train.ntks" };
-    let docs = dataset::read_shard_documents(&dir.join(shard_name))?;
-    Ok(Data {
-        documents: docs.len(),
-        stream: TokenStream::pack(docs, seed),
-        valid: TokenDocs::bytes_v1(&dataset::read_lines(&dir.join("english-valid.txt"))?),
-        vocab: tokenizer::VOCAB_SIZE,
-        tokenizer: None,
-        record: json!({
-            "training_shard": shard_name,
-            "training_shard_sha256": record.files.get(shard_name).map(|f| f.sha256.clone()),
-            "dataset_generator": record.generator_version,
-        }),
-    })
-}
-
-/// Validate the live catalog before reading training shards. Tokenized
-/// bytes are immutable, but a source's current rights may be withdrawn.
-pub(super) fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
-    let spec = ConnectionSpec::from_env().map_err(io::Error::other)?;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let admitted = runtime.block_on(async {
-        Catalog::open(&spec).await?.manifest_admitted(manifest).await
-    }).map_err(io::Error::other)?;
-    if !admitted {
-        return Err(invalid("token manifest or its data lineage is not currently admitted in the catalog"));
-    }
-    Ok(())
-}
-
-fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool) -> io::Result<Data> {
-    require_corpus_admission(manifest)?;
-    let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
-    let c = if assistant_only {
-        tokens::load_dialogue(&cas, manifest, valid_per_million, seed, threads)?
-    } else {
-        tokens::load(&cas, manifest, valid_per_million, seed, threads)?
-    };
-    let identity = c.tokenizer.digest();
-    Ok(Data {
-        record: json!({
-            "token_manifest": manifest.to_hex(),
-            "tokenizer": identity.to_hex(),
-            "valid_per_million": valid_per_million,
-            "valid_documents": c.valid.docs.len(),
-            "valid_bytes": c.valid.bytes,
-        }),
-        stream: c.train,
-        valid: c.valid,
-        documents: c.train_documents,
-        vocab: c.tokenizer.vocab_size() as usize,
-        tokenizer: Some(identity),
-    })
-}
-
 fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
     let (model, dialogue_base) = if let Some((digest, loaded)) = &base {
         if loaded.step == 0 || loaded.config.dialogue_base.is_some() || loaded.config.tokenizer != data.tokenizer
@@ -208,7 +135,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, v
     Ok((cfg, layout, state))
 }
 
-pub(super) fn run_train(a: TrainArgs) -> io::Result<()> {
+pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
     let threads = threads_or_default(a.threads);
     fs::create_dir_all(&a.out)?;
     let ckpt = a.out.join("checkpoint.safetensors");

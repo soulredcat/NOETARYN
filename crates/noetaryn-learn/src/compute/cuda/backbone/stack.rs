@@ -2,15 +2,15 @@
 //! One application of a stack (prelude, core or coda) on the device and its
 //! adjoint (crate::backbone's stack.rs): each sublayer reads an Attention
 //! Residuals mixture of the stack's sources, normalizes it with RMSNorm and
-//! applies its mixer or feed-forward network; the output is a final
-//! mixture.
+//! applies its mixer or its adaptive SwiGLU feed-forward network; the
+//! output is a final mixture.
 
 use crate::backbone::{BackboneLayout, Mixer};
 
-use super::super::{int, Buf, GpuError, A};
+use super::super::{int, long, Buf, GpuError, A};
 use super::device::Dev;
-use super::tape::{Dims, Mix, Scratch, StackTape};
-use super::{attention, delta, ffn};
+use super::tape::{Dims, FfnTape, Mix, Scratch, StackTape};
+use super::{attention, delta};
 
 /// Per-row slot data of the batch: positions, the hidden span of each
 /// token's window indices, the predecessor on its chain (−1: none), and the
@@ -72,7 +72,7 @@ pub(super) fn forward(c: &Ctx<'_>, tape: &StackTape) -> Result<(), GpuError> {
         dev.rows("norm_forward", rows, &[A::P(sub.h.ptr), A::P(c.at(norm)), int(d), A::I(1), A::P(sub.hn.y.ptr), A::P(sub.hn.inv.ptr)])?;
         let (plan, out) = (&c.layout.stage(tape.stage)[b], tape.sources[l + 1].v.ptr);
         match &sub.mix {
-            Mix::Ffn(t) => ffn::forward(c, plan.ffn, sub.hn.y.ptr, t, out)?,
+            Mix::Ffn(t) => ffn_forward(c, plan.ffn, sub.hn.y.ptr, t, out)?,
             Mix::Attention(t) => attention::forward(c, plan, sub.hn.y.ptr, t, out)?,
             Mix::Delta(t) => delta::forward(c, &plan.mixer_tensors, sub.hn.y.ptr, t, out)?,
         }
@@ -111,7 +111,7 @@ pub(super) fn backward(c: &Ctx<'_>, tape: &StackTape, dout: u64, s: &Scratch) ->
         let (b, res, norm) = part(c, tape, l);
         let (plan, dv, hn) = (&c.layout.stage(tape.stage)[b], s.dv[l + 1].ptr, sub.hn.y.ptr);
         match &sub.mix {
-            Mix::Ffn(t) => ffn::backward(c, plan.ffn, hn, t, dv, s.dx.ptr, s)?,
+            Mix::Ffn(t) => ffn_backward(c, plan.ffn, hn, t, dv, s.dx.ptr, s)?,
             Mix::Attention(t) => attention::backward(c, plan, hn, t, dv, s.dx.ptr, s)?,
             Mix::Delta(t) => delta::backward(c, &plan.mixer_tensors, hn, t, dv, s.dx.ptr, s)?,
         }
@@ -122,6 +122,32 @@ pub(super) fn backward(c: &Ctx<'_>, tape: &StackTape, dout: u64, s: &Scratch) ->
     }
     settle(c, tape, s, 0)?;
     Ok(s.dv[0].ptr)
+}
+
+/// Adaptive SwiGLU `(Swish_β(x W_g) ⊙ x W_u) W_d`; `off`: `w_gate`, `w_up`,
+/// `w_down`, `beta`. Writes `out` (`rows × d`).
+fn ffn_forward(c: &Ctx<'_>, off: [usize; 4], hn: u64, t: &FfnTape, out: u64) -> Result<(), GpuError> {
+    let (dev, rows, d, f) = (c.dev, c.x.rows, c.x.d, c.x.f);
+    dev.mm((rows, d, f), hn, c.at(off[0]), t.gate.ptr, false)?;
+    dev.mm((rows, d, f), hn, c.at(off[1]), t.up.ptr, false)?;
+    dev.each("swiglu_forward", rows * f, &[A::P(t.gate.ptr), A::P(t.up.ptr), A::P(c.at(off[3])), int(f), long(rows * f), A::P(t.hidden.ptr)])?;
+    dev.mm((rows, f, d), t.hidden.ptr, c.at(off[2]), out, false)
+}
+
+/// Adjoint of [`ffn_forward`]: adds the parameter gradients and overwrites
+/// `dx` with the input gradient.
+fn ffn_backward(c: &Ctx<'_>, off: [usize; 4], hn: u64, t: &FfnTape, dout: u64, dx: u64, s: &Scratch) -> Result<(), GpuError> {
+    let (dev, rows, d, f) = (c.dev, c.x.rows, c.x.d, c.x.f);
+    let (dh, dgate, dup) = (s.w[0].ptr, s.w[1].ptr, s.w[2].ptr);
+    dev.mm_dx((rows, f, d), dout, c.at(off[2]), dh, false)?;
+    dev.mm_dw((rows, f, d), t.hidden.ptr, dout, c.grad(off[2]))?;
+    let args = [A::P(dh), A::P(t.gate.ptr), A::P(t.up.ptr), A::P(c.at(off[3])), int(f), long(rows * f), A::P(dgate), A::P(dup), A::P(s.contrib.ptr)];
+    dev.each("swiglu_backward", rows * f, &args)?;
+    dev.colsum(rows, f, s.contrib.ptr, c.grad(off[3]), None)?;
+    dev.mm_dx((rows, d, f), dgate, c.at(off[0]), dx, false)?;
+    dev.mm_dx((rows, d, f), dup, c.at(off[1]), dx, true)?;
+    dev.mm_dw((rows, d, f), hn, dgate, c.grad(off[0]))?;
+    dev.mm_dw((rows, d, f), hn, dup, c.grad(off[1]))
 }
 
 /// Whether a stack contains the mixer (for the scratch it needs).

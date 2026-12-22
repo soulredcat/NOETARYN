@@ -15,9 +15,9 @@ covers what a single compilation cannot see:
   no crate declares.
 
 Without arguments every tracked and untracked (not ignored) file is checked.
-With --staged (the pre-commit hook) only the files in the index are: the
-tree the commit records, without untracked files that other work leaves in
-a shared checkout. Exit status 1 lists every finding. Standard library
+With --staged (the pre-commit hook) the files of the index are checked as
+the index records them: the tree the commit records, without the untracked
+files and unstaged edits that other work leaves in a shared checkout. Exit status 1 lists every finding. Standard library
 only; run with `python3 -I tools/checks/dead_code.py`.
 """
 
@@ -40,13 +40,37 @@ SHELL_FN = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
 CONVENTIONAL = {"main", "setUp", "tearDown", "setUpClass", "tearDownClass"}
 
 
+# With --staged: the bytes of each file as the index records them.
+INDEX = {}
+
+
 def tracked(staged):
     listing = ["ls-files", "--cached"] + ([] if staged else ["--others", "--exclude-standard"])
     out = subprocess.run(["git", "-C", str(ROOT), *listing], check=True, capture_output=True, text=True).stdout
-    return [p for p in out.split("\n") if p and (ROOT / p).is_file()]
+    if not staged:
+        return [p for p in out.split("\n") if p and (ROOT / p).is_file()]
+    entries = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached", "-s", "-z"], check=True, capture_output=True).stdout
+    blobs = {}
+    for entry in entries.decode("utf-8").split("\0"):
+        if entry:
+            meta, path = entry.split("\t", 1)
+            mode, blob = meta.split()[:2]
+            if mode != "160000":
+                blobs[path] = blob
+    paths = sorted(blobs)
+    batch = subprocess.run(["git", "-C", str(ROOT), "cat-file", "--batch"], input="".join(blobs[p] + "\n" for p in paths).encode(), check=True, capture_output=True).stdout
+    at = 0
+    for path in paths:
+        header = batch.index(b"\n", at)
+        size = int(batch[at:header].split()[2])
+        INDEX[path] = batch[header + 1:header + 1 + size]
+        at = header + 2 + size
+    return paths
 
 
 def read(path):
+    if path in INDEX:
+        return INDEX[path].decode("utf-8")
     return (ROOT / path).read_text(encoding="utf-8")
 
 

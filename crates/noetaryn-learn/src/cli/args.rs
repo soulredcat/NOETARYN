@@ -170,6 +170,9 @@ pub(super) enum Cmd {
     /// against finite differences on every CPU core, tensor by tensor, and
     /// with isolated steps and byte tokens step invariance (BACKBONE.md).
     BackboneCheck(BackboneCheckArgs),
+    /// Train the backbone on the CUDA engine from a run configuration, with
+    /// validation and resumable checkpoints.
+    BackboneTrain(BackboneTrainArgs),
     /// Mean, deviation and range of evaluation metrics across runs.
     Summarize {
         #[arg(long = "eval", required = true)]

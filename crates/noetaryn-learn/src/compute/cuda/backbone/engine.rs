@@ -136,17 +136,18 @@ impl BackboneEngine {
 
     /// Uploads the tokens, targets, slots and embedding rows of `windows`;
     /// returns the number of distinct tokens and of predicted targets.
-    fn load(&self, windows: &[Vec<u32>]) -> Result<(usize, usize), GpuError> {
+    fn load(&self, windows: &[Vec<u32>], targets: Option<&[u32]>) -> Result<(usize, usize), GpuError> {
         let (t, rows) = (self.x.t, self.x.rows);
-        if windows.len() != self.x.seqs || windows.iter().any(|w| w.len() != t + 1) {
-            return Err(GpuError(format!("a batch is {} windows of {} tokens", self.x.seqs, t + 1)));
+        if windows.len() != self.x.seqs || windows.iter().any(|w| w.len() != t + 1) || targets.is_some_and(|m| m.len() != rows) {
+            return Err(GpuError(format!("a batch is {} windows of {} tokens (and {rows} targets)", self.x.seqs, t + 1)));
         }
         let (mut tok, mut target, mut pos, mut hole0, mut hole1, mut pred) = (vec![], vec![], vec![], vec![], vec![], vec![]);
         for (s, w) in windows.iter().enumerate() {
             let slots = slots(self.layout.config.steps, &w[..t]);
             for (i, slot) in slots.iter().enumerate() {
                 tok.push(w[i] as i32);
-                target.push(if w[i + 1] == IGNORE_TARGET { -1 } else { w[i + 1] as i32 });
+                let next = targets.map_or(w[i + 1], |m| m[s * t + i]);
+                target.push(if next == IGNORE_TARGET { -1 } else { next as i32 });
                 pos.push(slot.pos as i32);
                 hole0.push(slot.hole[0] as i32);
                 hole1.push(slot.hole[1] as i32);
@@ -173,22 +174,44 @@ impl BackboneEngine {
     }
 
     /// Forward and backward of `windows` (each predicts `w[t+1]` from
-    /// `w[..=t]`), adding the gradient of their summed objective times
-    /// `scale` into `grads`. Returns the summed loss (synchronizes).
+    /// `w[..=t]`, or the given `targets`, `seqs × ctx`, where
+    /// `IGNORE_TARGET` predicts nothing), adding the gradient of their
+    /// summed objective times `scale` into `grads`. Returns the summed loss
+    /// (synchronizes).
     ///
     /// # Safety
     /// `params` and `grads` must address live FP32 device buffers of the
     /// layout's total length on the engine's stream.
-    pub unsafe fn gradient(&self, params: u64, grads: u64, windows: &[Vec<u32>], scale: f64, weights: Objective) -> Result<Loss, GpuError> {
-        let (distinct, count) = self.load(windows)?;
+    pub unsafe fn gradient(&self, params: u64, grads: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
+        let (distinct, count) = self.load(windows, targets)?;
         let c = Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads, meta: &self.meta };
         self.forward(&c)?;
-        let (x, b) = (self.x, &self.batch);
-        let steps = self.outer.len();
-        let args = [A::P(b.logits.ptr), A::P(b.lambda.ptr), A::P(b.target.ptr), int(x.rows), int(x.vocab), int(steps), A::F(scale as f32), A::F(weights.entropy as f32), A::F(weights.deep_supervision as f32), A::I(1), A::P(b.dlambda.ptr), A::P(b.loss.ptr)];
-        self.dev.rows("objective", x.rows, &args)?;
+        self.objective(true, scale, weights)?;
         self.backward(&c, distinct)?;
-        let host = self.dev.stream.clone_dtoh(&b.loss._slice).map_err(err)?;
+        self.loss_sum(count)
+    }
+
+    /// The summed loss of `windows` and `targets` as in
+    /// [`BackboneEngine::gradient`], without gradients.
+    ///
+    /// # Safety
+    /// `params` must address a live FP32 device buffer of the layout's total
+    /// length on the engine's stream.
+    pub unsafe fn loss(&self, params: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
+        let (_, count) = self.load(windows, targets)?;
+        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads: 0, meta: &self.meta })?;
+        self.objective(false, scale, weights)?;
+        self.loss_sum(count)
+    }
+
+    fn objective(&self, grad: bool, scale: f64, weights: Objective) -> Result<(), GpuError> {
+        let (x, b) = (self.x, &self.batch);
+        let args = [A::P(b.logits.ptr), A::P(b.lambda.ptr), A::P(b.target.ptr), int(x.rows), int(x.vocab), int(self.outer.len()), A::F(scale as f32), A::F(weights.entropy as f32), A::F(weights.deep_supervision as f32), A::I(i32::from(grad)), A::P(b.dlambda.ptr), A::P(b.loss.ptr)];
+        self.dev.rows("objective", x.rows, &args)
+    }
+
+    fn loss_sum(&self, count: usize) -> Result<Loss, GpuError> {
+        let host = self.dev.stream.clone_dtoh(&self.batch.loss._slice).map_err(err)?;
         let rows = host.as_chunks::<2>().0;
         let value = rows.iter().map(|v| f64::from(v[0])).sum();
         let nll = rows.iter().map(|v| f64::from(v[1])).sum();

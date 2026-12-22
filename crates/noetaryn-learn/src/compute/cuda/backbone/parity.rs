@@ -110,7 +110,7 @@ pub fn parity(layout: &BackboneLayout, params: &[f32], weights: Objective, devic
     let device_grads = stream.alloc_zeros::<f32>(layout.total).map_err(err)?;
     let (p, g) = (device_params.device_ptr(&stream).0, device_grads.device_ptr(&stream).0);
     // SAFETY: both buffers hold the layout's total length on `stream`.
-    let loss = unsafe { engine.gradient(p, g, &windows, scale, weights) }?;
+    let loss = unsafe { engine.gradient(p, g, &windows, None, scale, weights) }?;
     let got = stream.clone_dtoh(&device_grads).map_err(err)?;
     let relative = |v: f64| (v - value).abs() / value.abs().max(f64::MIN_POSITIVE);
     let (loss_error, loss_sensitivity) = (relative(loss.value), shifted.iter().map(|s| relative(s.0)).fold(0.0, f64::max));

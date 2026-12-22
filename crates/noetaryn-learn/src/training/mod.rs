@@ -8,6 +8,7 @@
 //! parameters, optimizer moments, step and the data-sampler state, so a
 //! resumed run continues the same trajectory bit for bit on the same backend.
 
+pub mod backbone;
 mod batch;
 mod checkpoint;
 mod packed;

@@ -23,6 +23,7 @@ pub const NEWTON_SCHULZ: [f64; 3] = [3.4445, -4.7750, 2.0315];
 
 /// Hyperparameters of the hybrid update; the learning rate comes per step.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Hybrid {
     /// Muon's Nesterov momentum.
     pub momentum: f32,

@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The data of a training run: a synthetic dataset (tokenizer v1) or a
+//! published token manifest (tokenizer v2) whose catalog admission is
+//! checked first.
+
+use std::io;
+use std::path::Path;
+
+use noetaryn_catalog::{Catalog, ConnectionSpec};
+use noetaryn_learn::corpus::{dataset, tokenizer, tokens};
+use noetaryn_learn::evaluation::scoring::TokenDocs;
+use noetaryn_learn::training::TokenStream;
+use noetaryn_store::{Digest, LocalCas};
+use serde_json::{json, Value};
+
+/// The data of a run and what its run record says about it.
+pub(super) struct Data {
+    pub(super) stream: TokenStream,
+    pub(super) valid: TokenDocs,
+    pub(super) documents: usize,
+    pub(super) vocab: usize,
+    pub(super) tokenizer: Option<Digest>,
+    pub(super) record: Value,
+}
+
+pub(super) fn invalid(msg: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg)
+}
+
+pub(super) fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data> {
+    let record = dataset::open(dir, "dataset.json")?;
+    let shard_name = if control { "control-train.ntks" } else { "train.ntks" };
+    let docs = dataset::read_shard_documents(&dir.join(shard_name))?;
+    Ok(Data {
+        documents: docs.len(),
+        stream: TokenStream::pack(docs, seed),
+        valid: TokenDocs::bytes_v1(&dataset::read_lines(&dir.join("english-valid.txt"))?),
+        vocab: tokenizer::VOCAB_SIZE,
+        tokenizer: None,
+        record: json!({
+            "training_shard": shard_name,
+            "training_shard_sha256": record.files.get(shard_name).map(|f| f.sha256.clone()),
+            "dataset_generator": record.generator_version,
+        }),
+    })
+}
+
+/// Validate the live catalog before reading training shards. Tokenized
+/// bytes are immutable, but a source's current rights may be withdrawn.
+pub(crate) fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
+    let spec = ConnectionSpec::from_env().map_err(io::Error::other)?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let admitted = runtime.block_on(async {
+        Catalog::open(&spec).await?.manifest_admitted(manifest).await
+    }).map_err(io::Error::other)?;
+    if !admitted {
+        return Err(invalid("token manifest or its data lineage is not currently admitted in the catalog"));
+    }
+    Ok(())
+}
+
+pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool) -> io::Result<Data> {
+    require_corpus_admission(manifest)?;
+    let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
+    let c = if assistant_only {
+        tokens::load_dialogue(&cas, manifest, valid_per_million, seed, threads)?
+    } else {
+        tokens::load(&cas, manifest, valid_per_million, seed, threads)?
+    };
+    let identity = c.tokenizer.digest();
+    Ok(Data {
+        record: json!({
+            "token_manifest": manifest.to_hex(),
+            "tokenizer": identity.to_hex(),
+            "valid_per_million": valid_per_million,
+            "valid_documents": c.valid.docs.len(),
+            "valid_bytes": c.valid.bytes,
+        }),
+        stream: c.train,
+        valid: c.valid,
+        documents: c.train_documents,
+        vocab: c.tokenizer.vocab_size() as usize,
+        tokenizer: Some(identity),
+    })
+}
