@@ -125,6 +125,8 @@ Not used: task-incremental variants, which are saturated, and CounterFact, Rippl
 
 The thresholds are fixed in the pre-registration after a disclosed pilot, and never changed afterwards (M8).
 
+**Built (stage 7).** Stream 1's biographies (`corpus::synth::biography` in `noetaryn-learn`) and stream 2's ripple queries (`world::ripple` in `noetaryn-verify`): direct, inverse, two-hop and alias questions at a year, with answer sets and the facts they rest on, computed from the claim world's true timelines.
+
 ## Validation Gate (stage 7)
 - Consolidation is deterministic: the same records, seed and order give the same weights bit for bit.
 - A tombstone triggers re-consolidation of exactly the affected shard, and the result matches a model that never saw the record.

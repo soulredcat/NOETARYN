@@ -11,11 +11,14 @@
 //! - `time`: contradictions, successions, different contexts and agreement;
 //! - `catalog`: entities, timelines and sources, with independent sources,
 //!   primary records, copiers and falsifiers;
-//! - `status`: the gold statuses of its claims, and items to verify.
+//! - `status`: the gold statuses of its claims, and items to verify;
+//! - `ripple`: direct, inverse, two-hop and alias queries over its true
+//!   timelines, for continual learning.
 
 mod arith;
 mod catalog;
 mod logic;
+mod ripple;
 mod seeded;
 mod status;
 mod time;
@@ -23,6 +26,7 @@ mod time;
 pub use arith::*;
 pub use catalog::*;
 pub use logic::*;
+pub use ripple::*;
 pub use seeded::*;
 pub use status::*;
 pub use time::*;

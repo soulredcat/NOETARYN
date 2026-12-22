@@ -252,3 +252,27 @@ fn edited_claims_are_labelled_anew() {
     }
     assert!(moved > 30, "{moved}");
 }
+
+#[test]
+fn ripple_answers_follow_from_the_facts() {
+    let world = catalog(&mut Seeded::stream(15, "ripple"), &small());
+    let mut g = Seeded::stream(15, "queries");
+    let lines = Timelines::new(&mut g, &world);
+    assert!(lines.aliases.iter().all(|a| !world.names.contains(a)));
+    let holds_at = |c: &crate::world::Claim, y: i64| c.interval.start() <= y && c.interval.end().is_none_or(|e| y < e);
+    for kind in [Ripple::Direct, Ripple::Inverse, Ripple::TwoHops, Ripple::Alias] {
+        let mut made = 0;
+        for _ in 0..200 {
+            let Some(item) = lines.item(&mut g, kind) else { continue };
+            made += 1;
+            assert!(!item.answer.is_empty() && item.premises.iter().all(|p| world.holds(p) && holds_at(p, item.year)), "{item:?}");
+            match kind {
+                Ripple::TwoHops => assert_eq!((item.premises.len(), item.premises[0].value, item.answer), (2, item.premises[1].entity, BTreeSet::from([item.premises[1].value]))),
+                Ripple::Inverse => assert_eq!(item.answer, item.premises.iter().map(|p| p.entity).collect()),
+                Ripple::Alias => assert!(item.text.contains(&lines.aliases[item.premises[0].entity as usize])),
+                Ripple::Direct => assert_eq!(item.answer, BTreeSet::from([item.premises[0].value])),
+            }
+        }
+        assert!(made > 50, "{kind:?}: {made}");
+    }
+}
