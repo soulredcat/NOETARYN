@@ -186,7 +186,7 @@ Each phase lands with its tests, and every commit leaves the workspace passing.
 | P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | Done as the FP32 prototype: `backbone::update` and `compute/cuda/muon`, checked by `backbone-check --device` |
 | P4 | Inference: recurrent-state decoding, KV cache only for attention mixers, halting that skips work, evaluator scoring | Prototype done: the exit rule on the reference (`backbone::infer`) and the device (`compute/cuda/backbone/infer`), parity in `backbone-check --device`, scorers for the evaluator. Incremental decoding and skipping halted rows follow profiling |
 | P5 | Checkpoint format with an architecture family, CLI (`train`, `evaluate`, `probe-chains`, `chat`), evaluator support, measured throughput and memory (kept private) | Training and evaluator scoring done: `training/backbone` (loop, validation, checkpoints), `noetaryn-learn backbone-train`, `noetaryn-evaluator score`, and the candidate-side `evaluate` and `probe-chains`, which read either family through one candidate reader (`evaluation/candidate.rs`) and score a backbone under its exit rule with the evaluator's fixed batch. Chat open |
-| P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | — |
+| P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | Registered: R5 (docs/experiments/backbone/R5.md, `contracts/evaluation/r5.json`), the backbone against R4's Transformer at matched parameters with matched tokens and with matched training FLOPs. The ablations follow R5 |
 | P7 | Decision and removal of the superseded family (M5) | — |
 
 ## Reference qualification (P1)
@@ -264,7 +264,7 @@ The Innovation and Validation Gates of ADR-035 run at the smallest scale that an
   1. Learning rate: 6e-4 (R2's), 1.2e-3 and 2.4e-3 at two outer steps, seed 1. The lowest final validation bits per byte wins.
   2. Recursion depth: one, two and three outer steps at that rate, seed 1. The highest mean reasoning accuracy over the pilot exam's in- and out-of-distribution families wins; within 0.01 of it, the fewest outer steps.
   3. Seeds 2 and 3 at the chosen rate and depth. The pre-registration reports all three seeds and every run of the pilot.
-- **Criteria the pre-registration makes binding:**
-  - **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.
-  - **Retention and efficiency.** Retention of R4's accepted capabilities, capability per parameter and per training FLOP, and measured average depth with halting.
-  - **Engine qualification.** Gradient checks, CPU/CUDA parity and numerical stability, run before the experiment.
+- **Criteria the pre-registration makes binding** (R5, docs/experiments/backbone/R5.md):
+  - **Capability.** Chain, reversal and addition length generalization on R4's exam, against the Transformer at matched parameters and data.
+  - **Retention and efficiency.** Retention of R4's accepted capabilities (in-distribution reasoning, agreement, language bits per byte). Capability per parameter through matched parameters, and per training FLOP through a role trained for the Transformer's FLOPs (`BackboneLayout::train_flops_per_token`). The mean exit step under halting is reported.
+  - **Engine qualification.** Gradient checks, CPU/CUDA parity and numerical stability at the training revision, run before the experiment.

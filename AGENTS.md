@@ -314,6 +314,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `docs/architecture/` | System design: architecture, technology audit, Brain design, neural backbone, knowledge admission, acceleration, storage, data, languages |
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
+| `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
 | `docs/policy/` | Safety policy |
@@ -331,6 +332,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `tools/experiments/r3/` | R3 protocol (data with several queries per training chain item), evaluation contract and independent evaluation |
 | `tools/experiments/r4/` | R4 protocol (R2 data, isolated trace steps, chain probes), evaluation contract and independent evaluation |
 | `tools/experiments/backbone/` | The backbone's disclosed three-seed pilot (learning rate and recursion depth, ADR-028) |
+| `tools/experiments/r5/` | R5: engine qualification, training of the backbone at matched tokens and compute, contract and independent evaluation |
 | `tools/experiments/b1/` | B1 registered base and dialogue training, resource monitoring, checkpoint recovery and reporting |
 | `tools/machine/` | Machine inventory (its output stays private) |
 

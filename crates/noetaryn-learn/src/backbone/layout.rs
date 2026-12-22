@@ -159,6 +159,38 @@ impl BackboneLayout {
         &self.stages[stage as usize]
     }
 
+    /// Approximate training FLOPs per token, on the convention of the
+    /// Transformer's `ModelConfig::train_flops_per_token`: six per parameter
+    /// applied (a forward multiply-add, a backward costing twice), plus
+    /// causal attention's scores and weighted values and the Gated
+    /// DeltaNet-2 state's decay, erase, write and read, three times their
+    /// forward cost. A causal query reads (ctx + 1) / 2 keys on average, or
+    /// fewer within a RoPE window. The prelude applies once; every outer
+    /// step applies the core `inner + 1` times, then the coda, the tied head
+    /// and the exit gate. Attention Residuals' depth mixing is left out.
+    pub fn train_flops_per_token(&self) -> f64 {
+        let c = &self.config;
+        let (a, g, r) = (c.attention, c.delta, c.recursion);
+        let params = |label: &str| {
+            let prefix = format!("{label}.");
+            self.tensors.iter().filter(|t| t.name.starts_with(&prefix)).map(TensorSpec::len).sum::<usize>() as f64
+        };
+        let keys = |rope: bool| {
+            let window = if rope { a.window } else { c.ctx };
+            (1..=c.ctx).map(|t| t.min(window)).sum::<usize>() as f64 / c.ctx as f64
+        };
+        let mixing = |stage: Stage| -> f64 {
+            let cost = |b: &BlockPlan| match b.mixer {
+                Mixer::Attention => 12.0 * keys(b.rope) * (a.heads * a.head_dim) as f64,
+                Mixer::Delta => 24.0 * (g.heads * g.key_dim * g.value_dim) as f64,
+            };
+            self.stage(stage).iter().map(cost).sum()
+        };
+        let [prelude, core, coda] = STAGES.map(|(stage, label)| 6.0 * params(label) + mixing(stage));
+        let head = 6.0 * ((c.vocab + 2) * c.d_model + 1) as f64;
+        prelude + r.outer as f64 * ((r.inner + 1) as f64 * core + coda + head)
+    }
+
     /// Random initialization (docs/architecture/BACKBONE.md). Attention
     /// Residuals average their sources instead of summing them, and their
     /// keys are RMS-normalized: a source of small magnitude would amplify

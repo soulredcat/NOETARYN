@@ -35,6 +35,10 @@ pub(in crate::cli) struct BackboneTrainArgs {
     pub(super) tokens: Option<Digest>,
     #[arg(long)]
     pub(super) cas: Option<PathBuf>,
+    /// Train on the label-shuffled control shard of `--data` instead of the
+    /// real one.
+    #[arg(long, requires = "data")]
+    pub(super) control: bool,
     /// Documents of the token manifest held out for validation, per million.
     #[arg(long, default_value_t = 1000)]
     pub(super) valid_per_million: u32,
@@ -72,7 +76,7 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
     }
     let valid_per_million = cfg.corpus.map_or(a.valid_per_million, |c| c.valid_per_million);
     let data = match (&a.data, &a.tokens, &a.cas) {
-        (Some(dir), None, _) => synthetic(dir, false, cfg.seed)?,
+        (Some(dir), None, _) => synthetic(dir, a.control, cfg.seed)?,
         (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, cfg.seed, threads_or_default(a.threads), false)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };

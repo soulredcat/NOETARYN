@@ -1,0 +1,320 @@
+{
+ "format": "noetaryn.evaluation-protocol",
+ "format_version": 1,
+ "name": "r5",
+ "description": "R5 (docs/experiments/backbone/R5.md): the hybrid backbone (Gated DeltaNet-2 and gated grouped-query attention, hierarchical recursion with learned halting, Attention Residuals, adaptive SwiGLU, Muon/AdamW) against R4's Transformer at matched parameters on R4's data, at R4's tokens and at R4's training FLOPs; length generalization of chains, reversal and addition, with retention checks; scored on the GPU.",
+ "exam": {
+  "english_test_documents": 1000,
+  "agreement_pairs_per_condition": 1000,
+  "max_answer_tokens": 24,
+  "scoring": "cuda",
+  "reasoning": [
+   {
+    "split": "iid",
+    "per_family": 1000,
+    "difficulty": {
+     "reverse_length": [
+      3,
+      8
+     ],
+     "add_digits": [
+      1,
+      3
+     ],
+     "chain_hops": [
+      1,
+      3
+     ]
+    }
+   },
+   {
+    "split": "ood_1",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      9,
+      10
+     ],
+     "add_digits": [
+      4,
+      4
+     ],
+     "chain_hops": [
+      4,
+      4
+     ]
+    }
+   },
+   {
+    "split": "ood_2",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      11,
+      12
+     ],
+     "add_digits": [
+      5,
+      6
+     ],
+     "chain_hops": [
+      5,
+      6
+     ]
+    }
+   },
+   {
+    "split": "ood_3",
+    "per_family": 500,
+    "difficulty": {
+     "reverse_length": [
+      13,
+      14
+     ],
+     "add_digits": [
+      7,
+      8
+     ],
+     "chain_hops": [
+      7,
+      8
+     ]
+    }
+   }
+  ]
+ },
+ "roles": {
+  "r4": {
+   "description": "R4 seeds 1-3 (EXPERIMENTS.md E008), frozen Transformer with isolated trace steps",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "6c980ab8c7f97c13d221702e84fb0ef2746ab8e7716c19c6e2f3f29d72f82634"
+   ]
+  },
+  "r5": {
+   "description": "R5 backbone seeds 1-3, R4's 8,000 steps of 128 sequences (matched parameters and tokens)",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "6c980ab8c7f97c13d221702e84fb0ef2746ab8e7716c19c6e2f3f29d72f82634"
+   ]
+  },
+  "r5_compute": {
+   "description": "R5 backbone seeds 1-3, trained for R4's training FLOPs (matched parameters and compute)",
+   "slots": 3,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "6c980ab8c7f97c13d221702e84fb0ef2746ab8e7716c19c6e2f3f29d72f82634"
+   ]
+  },
+  "r5_control": {
+   "description": "R5 backbone label-shuffled control, seed 1, R4's 8,000 steps",
+   "slots": 1,
+   "interface": {
+    "add_answer_order": "least_significant_first",
+    "answer_after": ","
+   },
+   "training_shards": [
+    "c1231350a32d8fe6865fda6213a324199233ebda6d33bb92d2969fdfa7d2e65a"
+   ]
+  }
+ },
+ "rules": [
+  {
+   "kind": "exceeds",
+   "id": "H1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_3.chain",
+   "candidates": "r5",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "H2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_1.reverse",
+   "candidates": "r5",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "H3",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_1.add",
+   "candidates": "r5",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "C1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_3.chain",
+   "candidates": "r5_compute",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "C2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_1.reverse",
+   "candidates": "r5_compute",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "exceeds",
+   "id": "C3",
+   "purpose": "hypothesis",
+   "metric": "reasoning.ood_1.add",
+   "candidates": "r5_compute",
+   "reference": [
+    "r4"
+   ],
+   "min_passing": 2
+  },
+  {
+   "kind": "at_least",
+   "id": "K1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r5",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.add",
+   "candidates": "r5",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K3",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.reverse",
+   "candidates": "r5",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "K4",
+   "purpose": "hypothesis",
+   "metric": "agreement.all",
+   "candidates": "r5",
+   "threshold": 0.99
+  },
+  {
+   "kind": "not_worse",
+   "id": "K5",
+   "purpose": "hypothesis",
+   "metric": "english_test.bits_per_byte",
+   "candidates": "r5",
+   "reference": [
+    "r4"
+   ],
+   "margin": 0.01,
+   "min_passing": 3
+  },
+  {
+   "kind": "at_least",
+   "id": "KC1",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r5_compute",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "KC2",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.add",
+   "candidates": "r5_compute",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "KC3",
+   "purpose": "hypothesis",
+   "metric": "reasoning.iid.reverse",
+   "candidates": "r5_compute",
+   "threshold": 0.99
+  },
+  {
+   "kind": "at_least",
+   "id": "KC4",
+   "purpose": "hypothesis",
+   "metric": "agreement.all",
+   "candidates": "r5_compute",
+   "threshold": 0.99
+  },
+  {
+   "kind": "not_worse",
+   "id": "KC5",
+   "purpose": "hypothesis",
+   "metric": "english_test.bits_per_byte",
+   "candidates": "r5_compute",
+   "reference": [
+    "r4"
+   ],
+   "margin": 0.01,
+   "min_passing": 3
+  },
+  {
+   "kind": "at_most",
+   "id": "V1",
+   "purpose": "validity",
+   "metric": "reasoning.iid.reverse",
+   "candidates": "r5_control",
+   "threshold": 0.05
+  },
+  {
+   "kind": "at_most",
+   "id": "V2",
+   "purpose": "validity",
+   "metric": "reasoning.iid.add",
+   "candidates": "r5_control",
+   "threshold": 0.05
+  },
+  {
+   "kind": "at_most",
+   "id": "V3",
+   "purpose": "validity",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r5_control",
+   "threshold": 0.15
+  },
+  {
+   "kind": "at_least",
+   "id": "V4",
+   "purpose": "validity",
+   "metric": "reasoning.iid.chain",
+   "candidates": "r4",
+   "threshold": 0.99
+  }
+ ]
+}

@@ -56,6 +56,26 @@ fn layout_is_aligned_and_plans_alternate_positions() {
 }
 
 #[test]
+fn training_flops_count_every_application() {
+    let layout = BackboneLayout::new(config(11, 6, Steps::Shared));
+    // Per block: AttnRes and norm gains 4d, SwiGLU 3 d d_ff + d_ff (332);
+    // either mixer has 520 parameters here; every stage adds its output
+    // gain d. Prelude A: 860; core GGA: 2,564; coda G: 860; tied embedding,
+    // head norm and exit gate 105.
+    assert_eq!(layout.parameters(), 860 + 2_564 + 860 + 105);
+    // Mixing per application: RoPE attention reads 2.5 keys (window 3 over
+    // ctx 6), NoPE attention 3.5, each over 16 query dimensions; a delta
+    // mixer updates 2 heads of 3×4 state.
+    let (rope, nope, delta) = (12.0 * 2.5 * 16.0, 12.0 * 3.5 * 16.0, 24.0 * 24.0);
+    let (prelude, core, coda) = (6.0 * 860.0 + rope, 6.0 * 2_564.0 + 2.0 * delta + nope, 6.0 * 860.0 + delta);
+    // Three outer steps of the core applied inner + 1 = 3 times, the coda
+    // and the head.
+    let expected = prelude + 3.0 * (3.0 * core + coda + 6.0 * 105.0);
+    assert_eq!(layout.train_flops_per_token(), expected);
+    assert_eq!(expected, 179_610.0);
+}
+
+#[test]
 fn gradient_matches_finite_differences_for_every_tensor() {
     let (layout, p) = perturbed(config(11, 6, Steps::Shared));
     let mut rng = Rng::new(3);

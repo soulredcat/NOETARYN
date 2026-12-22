@@ -35,6 +35,8 @@ pub struct BackboneSummary {
     pub final_step: u64,
     pub parameters: usize,
     pub tokens_trained: u64,
+    /// `BackboneLayout::train_flops_per_token` times the tokens trained.
+    pub approx_train_flops: f64,
     pub seconds: f64,
     pub tokens_per_second: f64,
     /// Exit-weighted next-token loss (nats) of the last batch.
@@ -112,6 +114,7 @@ pub fn train_backbone(
         final_step: state.step,
         parameters: layout.parameters(),
         tokens_trained,
+        approx_train_flops: layout.train_flops_per_token() * tokens_trained as f64,
         seconds,
         tokens_per_second: tokens_trained as f64 / seconds.max(1e-9),
         final_train_loss: last_loss,
