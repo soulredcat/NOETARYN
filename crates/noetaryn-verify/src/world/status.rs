@@ -11,8 +11,8 @@
 //! undecided, and unknown otherwise.
 
 use super::catalog::{Catalog, Claim};
-use super::seeded::Seeded;
-use super::Templates;
+use super::seeded::{Seeded, Templates};
+
 use crate::argue::{Framework, Label};
 use crate::time::Interval;
 use serde::{Deserialize, Serialize};

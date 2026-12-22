@@ -2,7 +2,10 @@
 //! Seeded random numbers for the claim world: SplitMix64 (Steele, Lea and
 //! Flood, OOPSLA 2014), with independent streams named by a label, so that
 //! training items and the evaluator's exams draw from separate seeds and a
-//! world reproduces from its seed alone.
+//! world reproduces from its seed alone; and the draw of a wording among a
+//! kind's training or held-out templates.
+
+use serde::{Deserialize, Serialize};
 
 /// A SplitMix64 stream.
 #[derive(Clone, Debug)]
@@ -68,4 +71,22 @@ pub fn name(g: &mut Seeded) -> String {
     }
     let mut chars = word.chars();
     chars.next().map(|c| c.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
+}
+
+/// Which wordings an item may use: the first half of a kind's templates
+/// train, the rest are held out for the exam's paraphrase split.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Templates {
+    Train,
+    HeldOut,
+}
+
+impl Templates {
+    pub(super) fn draw(self, g: &mut Seeded, count: usize) -> usize {
+        let half = count / 2;
+        match self {
+            Templates::Train => g.below(half as u64) as usize,
+            Templates::HeldOut => half + g.below((count - half) as u64) as usize,
+        }
+    }
 }

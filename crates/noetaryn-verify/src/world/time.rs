@@ -5,8 +5,8 @@
 //! succession, from a different context and from agreement; the gold
 //! standing comes from the exact interval engine.
 
-use super::seeded::{name, Seeded};
-use super::Templates;
+use super::seeded::{name, Seeded, Templates};
+
 use crate::time::{compare, Interval, Standing, Validity};
 use serde::{Deserialize, Serialize};
 

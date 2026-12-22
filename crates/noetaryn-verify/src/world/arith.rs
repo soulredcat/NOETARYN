@@ -7,8 +7,8 @@
 //! engine. A negated pair states the same draw with and without negation,
 //! so only the negation separates their truths.
 
-use super::seeded::Seeded;
-use super::Templates;
+use super::seeded::{Seeded, Templates};
+
 use crate::arith::{check, value, Claim, Expr, Op, Rational, Relation};
 use serde::{Deserialize, Serialize};
 

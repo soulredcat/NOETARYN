@@ -13,8 +13,8 @@
 //! planted chain with an existential quantifier ("some people who ..."),
 //! which is no rule, so the engine decides without it.
 
-use super::seeded::{name, Seeded};
-use super::Templates;
+use super::seeded::{name, Seeded, Templates};
+
 use crate::rules::{close, Answer, Atom, Literal, Rule, Term, Theory, World};
 use serde::{Deserialize, Serialize};
 
