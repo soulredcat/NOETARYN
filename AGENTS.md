@@ -297,7 +297,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `db/` | Database definitions |
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |
-| `docs/architecture/` | System design: architecture, technology audit, neural backbone, acceleration, storage, data, languages |
+| `docs/architecture/` | System design: architecture, technology audit, Brain design, neural backbone, acceleration, storage, data, languages |
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |

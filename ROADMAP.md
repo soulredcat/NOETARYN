@@ -14,7 +14,7 @@ A stage advances on evidence, never on the number of modules built, and never au
 |---|---|---|---|
 | 1. Architecture and technology audit | — | Every component compared with the frontier references: what is kept, improved or replaced | Done 2026-12-22 ([MODERNIZATION](docs/architecture/MODERNIZATION.md)) |
 | 2. Scientific constitution | 1 | The permanent mandate (ADR-033) and the stage-gate engineering policy (ADR-035) | Done 2026-12-22 (AGENTS.md) |
-| 3. Complete Brain redesign | 2 | One design for every Brain system, its representation and its communication, covering the targets of stage 1 | Not started |
+| 3. Complete Brain redesign | 2 | One design for every Brain system, its representation and its communication, covering the targets of stage 1 | Design written 2026-12-22 ([BRAIN](docs/architecture/BRAIN.md), ADR-036); Exit Gate review pending |
 | 4. Frontier research and innovation | 3 | For each component: publications, limitations, alternatives, original candidates and the Innovation Gate protocol | Backbone design done ([BACKBONE](docs/architecture/BACKBONE.md)); other components not started |
 | 5. Neural architecture replacement | 4 | The Default Frontier Reference Architecture prototyped, gated, optimized and qualified against the Transformer, which is then removed | Design recorded (ADR-034); implementation in progress |
 | 6. Ultra-strict knowledge admission | 3 | The Unified Knowledge Admission Engine replaces text-quality filtering for every source and for memory admission | Not started |

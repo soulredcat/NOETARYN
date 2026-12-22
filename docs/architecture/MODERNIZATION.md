@@ -24,7 +24,7 @@ The backbone design, its sources and the alternatives that were weighed are in [
 | Implementation | Native Rust/CUDA | Technology agnostic: Python, Rust, Triton, CUDA |
 
 ## Brain systems
-The Brain concept is kept. Systems that exist are improved. Missing Brain functions are completed before the next full training (ROADMAP.md, stage 7).
+The Brain concept is kept. Systems that exist are improved. Missing Brain functions are completed before the next full training (ROADMAP.md, stage 7). Their design is [BRAIN](BRAIN.md).
 
 | System | Now | Target |
 |---|---|---|

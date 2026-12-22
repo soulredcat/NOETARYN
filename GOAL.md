@@ -77,7 +77,7 @@ Research the following principles:
 - Error recognition and correction.
 - Attention and information prioritization.
 
-Preserve the existing Transformer implementation as a validated experimental baseline.
+Keep the existing Transformer implementation as the comparison in the backbone's qualification until it is removed (ADR-034, ADR-035).
 
 Introduce architectural alternatives only through registered, bounded experiments.
 
