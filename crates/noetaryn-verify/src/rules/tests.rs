@@ -3,7 +3,7 @@
 //! ProofWriter-style cases, and tampered proofs.
 
 use super::*;
-use crate::tests::Seeded;
+use crate::world::Seeded;
 use std::collections::BTreeSet;
 
 fn lit(positive: bool, predicate: u32, args: &[Term]) -> Literal {
@@ -103,7 +103,7 @@ fn random_theory(g: &mut Seeded, world: World) -> Theory {
 
 #[test]
 fn closure_agrees_with_the_layered_oracle() {
-    let mut g = Seeded(5);
+    let mut g = Seeded::new(5);
     let mut answers = BTreeSet::new();
     for case in 0..400 {
         let world = if case % 2 == 0 { World::Closed } else { World::Open };

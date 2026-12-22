@@ -12,7 +12,9 @@
 //! - `logic`: propositional entailment through a Tseitin encoding and a DPLL
 //!   search that returns models or tree-resolution refutations;
 //! - `rules`: first-order rule bases under the closed or the open world, with
-//!   least-depth proofs.
+//!   least-depth proofs;
+//! - `world`: the claim world of the verification gate, generated from seeds
+//!   with truth decided by these engines.
 //!
 //! An engine that cannot decide within its domain or budget says so: an
 //! overflow, a division by zero or an exhausted search is unknown, never a
@@ -23,6 +25,7 @@ pub mod arith;
 pub mod logic;
 pub mod rules;
 pub mod time;
+pub mod world;
 
 #[cfg(test)]
 mod tests;

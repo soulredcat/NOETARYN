@@ -143,6 +143,6 @@ The thresholds and margins are fixed in the pre-registration after a disclosed p
 - The calibration maps are versioned, and the independent evaluator measures them on its own exams.
 
 ## Work before the gate
-- A generator of the claim world, with the evaluator holding its exam seeds.
+- A generator of the claim world, with the evaluator holding its exam seeds. Built so far (`crates/noetaryn-verify/src/world`): arithmetic claims and chains of one to five operations, plain or with units, false by one, by swapped digits or by an unconverted unit; rule bases in the style of ProofWriter with a planted chain of the requested depth among distractors, under both worlds and both samplings; temporal pairs drawn uniformly over contradiction, succession, different context and agreement. Each kind has two training and two held-out wordings, and every label comes from the exact engines. Still to build: the sources, copiers and falsifiers over entities and relations, the six statuses, and the adversarial and contrastive variants.
 - A parser trained from scratch from claims to solver programs, and the solvers: arithmetic, propositional and first-order logic, and interval reasoning for time.
 - Catalog support for attacks, validity intervals and copy probabilities beside the claim index.

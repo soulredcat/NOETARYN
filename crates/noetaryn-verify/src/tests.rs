@@ -6,23 +6,7 @@ use crate::argue::{Framework, Label};
 use crate::arith::{check, replay, Claim, Expr, Op, Rational, Relation, Undecided};
 use crate::logic::{certifies, encode, entails, Entailment, Formula, Step, MAX_VARIABLES};
 use crate::time::{compare, relation, Allen, Interval, Standing, Validity};
-
-/// A seeded generator (SplitMix64), so every test is reproducible.
-pub(crate) struct Seeded(pub(crate) u64);
-
-impl Seeded {
-    pub(crate) fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    pub(crate) fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
-    }
-}
+use crate::world::Seeded;
 
 fn num(n: i128) -> Expr {
     Expr::Num(Rational::integer(n).unwrap())
@@ -92,7 +76,7 @@ fn arithmetic_agrees_with_unreduced_fractions() {
         let op = [Op::Add, Op::Sub, Op::Mul, Op::Div][g.below(4) as usize];
         apply(op, random(g, depth - 1), random(g, depth - 1))
     }
-    let mut g = Seeded(11);
+    let mut g = Seeded::new(11);
     for _ in 0..2000 {
         let (a, b) = (random(&mut g, 3), random(&mut g, 3));
         let relation = [Relation::Eq, Relation::Ne, Relation::Lt, Relation::Le, Relation::Gt, Relation::Ge][g.below(6) as usize];
@@ -204,7 +188,7 @@ fn grounded_labels_of_known_frameworks() {
 
 #[test]
 fn grounded_is_the_least_complete_labelling() {
-    let mut g = Seeded(7);
+    let mut g = Seeded::new(7);
     for _ in 0..300 {
         let n = 1 + g.below(6) as usize;
         let attacks: Vec<_> = (0..g.below(10)).map(|_| (g.below(n as u64) as usize, g.below(n as u64) as usize)).collect();
@@ -273,7 +257,7 @@ fn entailment_agrees_with_truth_tables_and_certifies() {
             _ => Formula::Iff(Box::new(sub()), Box::new(sub())),
         }
     }
-    let mut g = Seeded(3);
+    let mut g = Seeded::new(3);
     let (mut entailed, mut refuted) = (0, 0);
     for _ in 0..600 {
         let vars = 1 + g.below(6) as u32;

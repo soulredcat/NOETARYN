@@ -154,6 +154,11 @@ pub struct Verdict {
     pub steps: Vec<Step>,
 }
 
+/// The exact value of an expression, or why it has none.
+pub fn value(expr: &Expr) -> Result<Rational, Undecided> {
+    evaluate(expr, &mut Vec::new())
+}
+
 /// Decides a claim exactly.
 pub fn check(claim: &Claim) -> Verdict {
     let mut steps = Vec::new();
