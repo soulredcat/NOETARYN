@@ -4,7 +4,8 @@
 //! states a value off by one, with two adjacent digits swapped, or in
 //! another unit without conversion. Each item carries its solver program
 //! (quantities in their dimension's base unit) and its truth from the exact
-//! engine.
+//! engine. A negated pair states the same draw with and without negation,
+//! so only the negation separates their truths.
 
 use super::seeded::Seeded;
 use super::Templates;
@@ -67,6 +68,16 @@ fn swapped(n: i128, g: &mut Seeded) -> Option<i128> {
 
 /// Draws an item of `steps` operations (1 to 5) worded by one of `templates`.
 pub fn arith_item(g: &mut Seeded, steps: usize, templates: Templates) -> ArithItem {
+    build(g, steps, templates, false)
+}
+
+/// An item and its negation, from one draw.
+pub fn arith_negation(g: &mut Seeded, steps: usize, templates: Templates) -> (ArithItem, ArithItem) {
+    let mut twin = g.clone();
+    (build(g, steps, templates, false), build(&mut twin, steps, templates, true))
+}
+
+fn build(g: &mut Seeded, steps: usize, templates: Templates, negated: bool) -> ArithItem {
     let with_units = g.chance(0.3);
     let dimension = g.below(3) as usize;
     let of_dimension: Vec<usize> = (0..UNITS.len()).filter(|&u| UNITS[u].1 == dimension).collect();
@@ -109,14 +120,16 @@ pub fn arith_item(g: &mut Seeded, steps: usize, templates: Templates) -> ArithIt
         }
         _ => (exact + if g.chance(0.5) { 1 } else { -1 }, out, Flaw::OffByOne),
     };
-    let claim = Claim { left: program, relation: Relation::Eq, right: quantity(stated, stated_unit) };
+    let relation = if negated { Relation::Ne } else { Relation::Eq };
+    let claim = Claim { left: program, relation, right: quantity(stated, stated_unit) };
     let truth = check(&claim).outcome == Ok(true);
     let template = templates.draw(g, 4);
-    let text = render(template, start, &moves, &shown(stated, stated_unit));
+    let text = render(template, start, &moves, &shown(stated, stated_unit), negated);
     ArithItem { text, claim, truth, flaw, steps, template }
 }
 
-fn render(template: usize, start: (i128, Option<usize>), moves: &[(Op, i128, Option<usize>)], result: &str) -> String {
+fn render(template: usize, start: (i128, Option<usize>), moves: &[(Op, i128, Option<usize>)], result: &str, negated: bool) -> String {
+    let not = if negated { " not" } else { "" };
     let first = shown(start.0, start.1);
     let word = |&(op, n, u): &(Op, i128, Option<usize>), gerund: bool| {
         let n = shown(n, u);
@@ -134,7 +147,7 @@ fn render(template: usize, start: (i128, Option<usize>), moves: &[(Op, i128, Opt
     match template {
         0 => {
             let steps: Vec<String> = moves.iter().map(|m| format!("Then {}.", word(m, false))).collect();
-            format!("Start with {first}. {} The result is {result}.", steps.join(" "))
+            format!("Start with {first}. {} The result is{not} {result}.", steps.join(" "))
         }
         1 => {
             let symbol = |op| match op {
@@ -144,9 +157,9 @@ fn render(template: usize, start: (i128, Option<usize>), moves: &[(Op, i128, Opt
                 Op::Div => "÷",
             };
             let expr = moves.iter().fold(first, |acc, m| format!("({acc} {} {})", symbol(m.0), shown(m.1, m.2)));
-            format!("{} = {result}.", &expr[1..expr.len() - 1])
+            format!("{} {} {result}.", &expr[1..expr.len() - 1], if negated { "≠" } else { "=" })
         }
-        2 => format!("Taking {first} and then {} gives {result}.", moves.iter().map(|m| word(m, true)).collect::<Vec<_>>().join(", then ")),
-        _ => format!("{result} is what {first} becomes after {}.", moves.iter().map(|m| word(m, true)).collect::<Vec<_>>().join(" and then ")),
+        2 => format!("Taking {first} and then {} {} {result}.", moves.iter().map(|m| word(m, true)).collect::<Vec<_>>().join(", then "), if negated { "does not give" } else { "gives" }),
+        _ => format!("{result} is{not} what {first} becomes after {}.", moves.iter().map(|m| word(m, true)).collect::<Vec<_>>().join(" and then ")),
     }
 }

@@ -28,15 +28,47 @@ const SCOPES: [&str; 6] = ["of the northern branch", "of the southern branch", "
 /// The standings an item is drawn for, uniformly.
 const TARGETS: [Standing; 4] = [Standing::Contradiction, Standing::Succession { first_is_earlier: true }, Standing::DifferentContext, Standing::Agree];
 
-/// Draws an item worded by one of `templates`, its standing drawn uniformly.
-pub fn time_item(g: &mut Seeded, templates: Templates) -> TimeItem {
+/// One draw: everything an item states.
+#[derive(Clone)]
+struct Draw {
+    role: &'static str,
+    subject: String,
+    scopes: (usize, usize),
+    holders: (String, String),
+    first: Interval,
+    second: Interval,
+    template: usize,
+}
+
+impl Draw {
+    fn item(&self) -> TimeItem {
+        let validity = |scope: usize, interval| Validity { scope: format!("{} {} of {}", self.role, SCOPES[scope], self.subject), interval };
+        let (first, second) = (validity(self.scopes.0, self.first), validity(self.scopes.1, self.second));
+        let same_holder = self.holders.0 == self.holders.1;
+        let (standing, _) = compare(&first, &second, same_holder);
+        let text = render(self.template, self.role, &self.subject, (SCOPES[self.scopes.0], SCOPES[self.scopes.1]), (&self.holders.0, &self.holders.1), self.first, self.second);
+        TimeItem { text, first, second, same_holder, standing, template: self.template }
+    }
+}
+
+fn other_name(g: &mut Seeded, not: &str) -> String {
+    loop {
+        let n = name(g);
+        if n != not {
+            return n;
+        }
+    }
+}
+
+fn draw(g: &mut Seeded, templates: Templates) -> Draw {
     let target = *g.pick(&TARGETS);
     let (role, subject) = (*g.pick(&ROLES), name(g));
     let scope = g.below(SCOPES.len() as u64) as usize;
     let other_scope = (scope + 1 + g.below(SCOPES.len() as u64 - 1) as usize) % SCOPES.len();
     let start = g.range(1950, 2010);
     let length = g.range(2, 12);
-    let (holder, other) = (name(g), name(g));
+    let holder = name(g);
+    let other = other_name(g, &holder);
     let first = Interval::new(start, Some(start + length)).expect("a positive length");
     let second = match target {
         Standing::Succession { .. } => Interval::new(start + length + g.range(0, 3), g.chance(0.5).then(|| start + length + g.range(4, 15))),
@@ -44,14 +76,31 @@ pub fn time_item(g: &mut Seeded, templates: Templates) -> TimeItem {
     }
     .expect("a positive length");
     let second_scope = if target == Standing::DifferentContext { other_scope } else { scope };
-    let same_holder = target == Standing::Agree;
-    let a = Validity { scope: format!("{role} {} of {subject}", SCOPES[scope]), interval: first };
-    let b = Validity { scope: format!("{role} {} of {subject}", SCOPES[second_scope]), interval: second };
-    let (standing, _) = compare(&a, &b, same_holder);
-    let template = templates.draw(g, 4);
-    let second_holder = if same_holder { holder.clone() } else { other };
-    let text = render(template, role, &subject, (SCOPES[scope], SCOPES[second_scope]), (&holder, &second_holder), first, second);
-    TimeItem { text, first: a, second: b, same_holder, standing, template }
+    let second_holder = if target == Standing::Agree { holder.clone() } else { other };
+    Draw { role, subject, scopes: (scope, second_scope), holders: (holder, second_holder), first, second, template: templates.draw(g, 4) }
+}
+
+/// Draws an item worded by one of `templates`, its standing drawn uniformly.
+pub fn time_item(g: &mut Seeded, templates: Templates) -> TimeItem {
+    draw(g, templates).item()
+}
+
+/// A contrastive pair: an item and the item that one edit turns into another
+/// standing. A contradiction's second term moves to start where the first
+/// ends (a succession), a succession's moves one year earlier (a
+/// contradiction), a different context takes the first scope, and an
+/// agreement takes another holder (both contradictions).
+pub fn time_pair(g: &mut Seeded, templates: Templates) -> (TimeItem, TimeItem) {
+    let d = draw(g, templates);
+    let mut c = d.clone();
+    let end = d.first.end().expect("first terms are bounded");
+    match d.item().standing {
+        Standing::Contradiction => c.second = Interval::new(end, d.second.end().map(|e| e.max(end + 1))).expect("a positive length"),
+        Standing::Succession { .. } => c.second = Interval::new(end - 1, d.second.end()).expect("a positive length"),
+        Standing::DifferentContext => c.scopes.1 = c.scopes.0,
+        Standing::Agree => c.holders.1 = other_name(g, &d.holders.0),
+    }
+    (d.item(), c.item())
 }
 
 fn span(i: Interval, template: usize) -> String {

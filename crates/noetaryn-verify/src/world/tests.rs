@@ -179,3 +179,76 @@ fn status_items_cover_every_status() {
     }
     assert_eq!(seen.len(), 7, "{seen:?}");
 }
+
+#[test]
+fn negated_pairs_flip_exactly_their_truth() {
+    let mut g = Seeded::stream(11, "negation");
+    for i in 0..400 {
+        let (plain, negated) = arith_negation(&mut g, 1 + i % 5, Templates::Train);
+        assert_eq!((plain.claim.left.clone(), plain.flaw), (negated.claim.left.clone(), negated.flaw));
+        assert_ne!(plain.truth, negated.truth, "{} | {}", plain.text, negated.text);
+        assert_ne!(plain.text, negated.text);
+    }
+    for world in [World::Closed, World::Open] {
+        for _ in 0..100 {
+            let (plain, negated) = logic_pair(&mut g, 2, world, Sampling::Balanced, Templates::Train, Variant::Negated).unwrap();
+            let flipped = match plain.answer {
+                Answer::True => Answer::False,
+                Answer::False => Answer::True,
+                other => other,
+            };
+            assert_eq!(negated.answer, flipped, "{world:?}: {}", plain.text);
+            assert_eq!(plain.theory, negated.theory);
+        }
+    }
+}
+
+#[test]
+fn weakened_pairs_differ_in_one_sentence() {
+    let mut g = Seeded::stream(12, "weakened");
+    let mut changed = 0;
+    for _ in 0..200 {
+        let (plain, weak) = logic_pair(&mut g, 2, World::Open, Sampling::Balanced, Templates::Train, Variant::Weakened).unwrap();
+        let verdict = crate::rules::close(&weak.theory, World::Open, 1 << 20).unwrap().answer(&weak.statement).unwrap();
+        assert!(certifies(&weak.theory, World::Open, &weak.statement, &verdict, 1 << 20));
+        let (a, b): (Vec<&str>, Vec<&str>) = (plain.text.split(". ").collect(), weak.text.split(". ").collect());
+        assert_eq!(a.iter().zip(&b).filter(|(x, y)| x != y).count(), 1, "{}\n{}", plain.text, weak.text);
+        assert!(weak.text.contains("Some people who"));
+        changed += usize::from(plain.answer != weak.answer);
+    }
+    // The planted rule usually carries the proof, so most answers change.
+    assert!(changed > 100, "{changed}");
+    assert!(logic_pair(&mut g, 0, World::Open, Sampling::Balanced, Templates::Train, Variant::Weakened).is_none());
+}
+
+#[test]
+fn temporal_pairs_change_their_standing() {
+    let mut g = Seeded::stream(13, "contrast");
+    for _ in 0..400 {
+        let (a, b) = time_pair(&mut g, Templates::HeldOut);
+        let want = match a.standing {
+            Standing::Contradiction => matches!(b.standing, Standing::Succession { first_is_earlier: true }),
+            _ => b.standing == Standing::Contradiction,
+        };
+        assert!(want, "{a:?} -> {b:?}");
+    }
+}
+
+#[test]
+fn edited_claims_are_labelled_anew() {
+    let world = catalog(&mut Seeded::stream(14, "edits"), &small());
+    let gold = Gold::new(&world, 2);
+    let mut g = Seeded::stream(14, "draw");
+    let mut moved = 0;
+    for _ in 0..300 {
+        let item = status_item(&mut g, &world, &gold, Templates::Train);
+        let swapped = edited(&mut g, &world, &gold, &item, Edit::SwappedEntities);
+        assert_eq!((swapped.claim.entity, swapped.claim.value), (item.claim.value, item.claim.entity));
+        let shifted = edited(&mut g, &world, &gold, &item, Edit::ShiftedDate);
+        for e in [&swapped, &shifted] {
+            assert_eq!((e.status, e.truth, e.template), (gold.query(&world, &e.claim), world.holds(&e.claim), item.template));
+        }
+        moved += usize::from(shifted.status != item.status);
+    }
+    assert!(moved > 30, "{moved}");
+}

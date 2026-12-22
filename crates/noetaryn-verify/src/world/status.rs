@@ -155,6 +155,28 @@ pub fn status_item(g: &mut Seeded, catalog: &Catalog, gold: &Gold, templates: Te
     StatusItem { text: render(catalog, &claim, template), status: gold.query(catalog, &claim), truth: catalog.holds(&claim), claim, template }
 }
 
+/// An adversarial edit of a status item's claim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edit {
+    /// The entity and the value trade places.
+    SwappedEntities,
+    /// The interval moves by one to five years either way.
+    ShiftedDate,
+}
+
+/// The item's claim after `edit`, worded alike and labelled anew.
+pub fn edited(g: &mut Seeded, catalog: &Catalog, gold: &Gold, item: &StatusItem, edit: Edit) -> StatusItem {
+    let c = item.claim;
+    let claim = match edit {
+        Edit::SwappedEntities => Claim { entity: c.value, value: c.entity, ..c },
+        Edit::ShiftedDate => {
+            let k = g.range(1, 5) * if g.chance(0.5) { 1 } else { -1 };
+            Claim { interval: Interval::new(c.interval.start() + k, c.interval.end().map(|e| e + k)).expect("a shift keeps the length"), ..c }
+        }
+    };
+    StatusItem { text: render(catalog, &claim, item.template), status: gold.query(catalog, &claim), truth: catalog.holds(&claim), claim, template: item.template }
+}
+
 const DOMAINS: [&str; 5] = ["river", "harbor", "mountain", "forest", "desert"];
 const ROLES: [&str; 10] = ["mentor", "partner", "rival", "patron", "steward", "envoy", "keeper", "herald", "warden", "scribe"];
 
