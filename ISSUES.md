@@ -31,6 +31,14 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 - The backbone's gradient is ill-conditioned: under FP32 roundoff of the parameters the reference gradient moves by up to about 1e-2 of a tensor's scale, mostly through the Gated DeltaNet-2 output normalization of small readouts (BACKBONE.md, "Engine qualification"). This bounds reduced precision and must be examined before the BF16 engine.
 - The evaluator installed for the independent runs predates backbone scoring; scoring a backbone candidate there needs the next evaluator installation (the owner's sudo, contracts/evaluator/installs.md).
 
+Knowledge admission (stage 6, docs/architecture/ADMISSION.md):
+- **Exit Gate.** The independent evaluator must still re-run A1 from a seed only it holds. The harness is candidate-side, and since `en-v1` left the active tree it is built from `d361ffc`. The run needs the evaluator's account, so it waits for the owner.
+- **Live catalog.** The live catalog is at schema 3, and the engine needs schema 7: `noetaryn-data` and the operator CLI refuse an older schema. The migration needs the owner's authorization, together with an evaluator reinstall.
+- **Bootstrap.** A reference model is fitted on an admitted training pool, and the only one is the B1 pool that `en-v1` admitted. A catalog without such a pool cannot fit its first reference. Fitting a reference directly on reviewed raw sources, through the same readers, would close this.
+- **Next policy.** Policy `uka-1` is weakest on fragment lists (45.2% detected; its structure rule never fired) and on abridged reordering (35.2%) (EXPERIMENTS.md E012). The next policy starts there and needs its own Innovation Gate.
+- **Memory records.** A language check needs a reference model calibrated on memory records. Claims registered before schema 7 are compared as duplicates only.
+- **Profiling (ADR-035).** The engine decides units one at a time in source order, after the readers decode in parallel. Signal measurement could move into the parallel readers. The claim index and the decision ledger have not been measured at full corpus scale.
+
 Open after B0 (GOAL.md, ADR-023):
 - Generalization beyond the trained lengths is the open reasoning problem (E005):
   - Lookup traces generalize chains one hop beyond training (4 hops: 91.6–100%) but not to 5–6 hops (27.0–45.0%, below G1b's 53.6–56.8%).
