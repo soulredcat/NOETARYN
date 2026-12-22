@@ -269,7 +269,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/cli/gpu_check/` | Generated numerical diagnostics and throughput measurements of the CUDA engine |
 | `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1 |
 | `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, assistant-answer windows |
-| `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar, reasoning task and bioS-form biography generators |
+| `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar, reasoning task, bioS-form biography and plasticity stream generators |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, isolated trace steps (the rule and its positions and attention holes), n-gram baseline |
 | `crates/noetaryn-learn/src/backbone/` | The hybrid Gated DeltaNet-2 backbone (ADR-034): shape, parameter layout and initialization, the f64 CPU reference with the exact adjoint of hierarchical recursion and halting, the multi-objective loss, gradient and step-invariance qualification checks |
 | `crates/noetaryn-learn/src/backbone/sublayer/` | Backbone sublayers and their adjoints: Gated DeltaNet-2 mixer and its chained recurrence, gated grouped-query attention with QK-Norm and RoPE, adaptive SwiGLU, Attention Residuals |

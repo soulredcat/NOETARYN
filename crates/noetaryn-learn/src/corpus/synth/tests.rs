@@ -310,3 +310,31 @@ fn biography_wordings_split_into_train_and_held_out() {
     let again = bio_world(&mut Rng::stream(4, "bio-wording"));
     assert_eq!(again, world);
 }
+
+#[test]
+fn plasticity_tasks_are_permutations_of_the_base() {
+    for shift in [Shift::InputPermuted, Shift::LabelPermuted] {
+        let stream = PlasticityStream::new(9, shift, 512, 16);
+        let base = stream.task(0);
+        assert!(base.iter().all(|&l| l < 16));
+        let counts = |m: &[u32]| {
+            let mut c = [0u32; 16];
+            m.iter().for_each(|&l| c[l as usize] += 1);
+            let mut c = c.to_vec();
+            c.sort();
+            c
+        };
+        let base_counts = counts(&base);
+        let mut agreements = 0.0;
+        for task in 1..=300 {
+            let m = stream.task(task);
+            assert_eq!(counts(&m), base_counts, "a task re-maps the base without changing label frequencies");
+            agreements += m.iter().zip(&base).filter(|(a, b)| a == b).count() as f64 / base.len() as f64;
+        }
+        // A task agrees with the base about as often as chance allows.
+        let mean = agreements / 300.0;
+        assert!(mean < 0.15, "{shift:?}: {mean}");
+        assert_eq!(stream.task(57), PlasticityStream::new(9, shift, 512, 16).task(57));
+    }
+    assert_eq!(plasticity_line(7, 3), "k7=l3\n");
+}
