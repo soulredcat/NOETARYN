@@ -10,6 +10,8 @@
 //! objects/sha256/<2>/<2>/<64 hex>  raw copies of published objects (mode 0444)
 //! objects/sha256-zstd/<2>/<2>/<64 hex>
 //!                                  Zstandard copies (seekable format, mode 0444)
+//! objects/erased-sha256/<2>/<2>/<64 hex>
+//!                                  empty markers of legally erased objects
 //! staging/                         in-flight writes, never referenced
 //! quarantine/                      objects that failed verification
 //! ```
@@ -24,6 +26,10 @@
 //! An object is identified by the SHA-256 of its logical bytes whatever its
 //! encoding. Reads use a raw copy when there is one; only raw copies can be
 //! mapped.
+//!
+//! Legal erasure ([`ObjectStore::erase`]) writes the object's marker first,
+//! then removes every copy; from then on the object can neither be read nor
+//! stored again ([`CasError::Erased`]).
 
 mod api;
 mod local;

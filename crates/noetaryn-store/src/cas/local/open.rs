@@ -37,7 +37,7 @@ impl LocalCas {
                 }
             }
         }
-        for sub in ["objects", OBJECTS_DIR, ZSTD_DIR, "staging", "quarantine"] {
+        for sub in ["objects", OBJECTS_DIR, ZSTD_DIR, ERASED_DIR, "staging", "quarantine"] {
             let p = root.join(sub);
             match fs::create_dir(&p) {
                 Ok(()) => {},
@@ -84,11 +84,13 @@ impl LocalCas {
         for sub in ["objects", OBJECTS_DIR, "staging", "quarantine"] {
             reject_symlink_root(&root.join(sub))?;
         }
-        let alternate = root.join(ZSTD_DIR);
-        match fs::symlink_metadata(&alternate) {
-            Ok(_) => reject_symlink_root(&alternate)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
-            Err(e) => return Err(e).ctx("stat", &alternate),
+        // Stores created before these trees gain them on first use.
+        for alternate in [root.join(ZSTD_DIR), root.join(ERASED_DIR)] {
+            match fs::symlink_metadata(&alternate) {
+                Ok(_) => reject_symlink_root(&alternate)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+                Err(e) => return Err(e).ctx("stat", &alternate),
+            }
         }
         let lock_path = root.join(LOCK_FILE);
         let lock = OpenOptions::new()
@@ -111,6 +113,7 @@ impl LocalCas {
             root: root.to_path_buf(),
             objects: root.join(OBJECTS_DIR),
             zstd: root.join(ZSTD_DIR),
+            erased: root.join(ERASED_DIR),
             staging: root.join("staging"),
             quarantine: root.join("quarantine"),
             opts,

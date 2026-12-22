@@ -158,7 +158,8 @@ pub(super) enum CatalogCmd {
         #[command(flatten)]
         jobs: JobsArg,
     },
-    /// Report stored objects that no catalog record references (never deletes).
+    /// Report stored objects that no catalog record references (never deletes
+    /// them) and erase leftover copies of tombstoned objects.
     Reconcile {
         #[command(flatten)]
         pg: PgArg,
@@ -215,6 +216,34 @@ pub(super) enum CatalogCmd {
         evidence: String,
         #[arg(long)]
         reviewer: String,
+    },
+    /// Legal deletion: tombstone objects whose rights are withdrawn, then
+    /// erase every copy from the store. They can never be stored or admitted
+    /// again.
+    Tombstone {
+        #[command(flatten)]
+        pg: PgArg,
+        #[arg(long)]
+        cas: PathBuf,
+        /// The legal basis of the deletion.
+        #[arg(long)]
+        reason: String,
+        /// Who decided the deletion.
+        #[arg(long)]
+        by: String,
+        #[arg(required = true)]
+        digests: Vec<Digest>,
+        #[command(flatten)]
+        jobs: JobsArg,
+    },
+    /// Record the catalog's legal deletions with an existing backup and erase
+    /// those objects from it.
+    PropagateErasures {
+        #[command(flatten)]
+        pg: PgArg,
+        backup: PathBuf,
+        #[command(flatten)]
+        jobs: JobsArg,
     },
     /// Consistent backup: catalog snapshot plus every referenced object.
     Backup {

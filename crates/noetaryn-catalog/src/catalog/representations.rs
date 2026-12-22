@@ -77,6 +77,8 @@ pub(crate) struct CatalogedObject {
     pub digest: Digest,
     pub bytes: u64,
     pub copies: Vec<Representation>,
+    /// A legal deletion erased every copy; nothing may hold its bytes.
+    pub tombstoned: bool,
 }
 
 impl CatalogedObject {
@@ -105,7 +107,7 @@ impl CatalogedObject {
                 storage_key: keys[index].clone(),
             });
         }
-        Ok(Self { digest, bytes, copies })
+        Ok(Self { digest, bytes, copies, tombstoned: row.get(7) })
     }
 
     pub(super) fn representations_match(&self, actual: &[Representation]) -> bool {

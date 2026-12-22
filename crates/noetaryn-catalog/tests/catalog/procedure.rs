@@ -141,7 +141,7 @@ async fn upgrade_from_v4_preserves_semantic_records_and_procedure_revisions_cann
     let claim = c.register_semantic(env.store(), path, approval(ReviewStatus::Supported, 60), JOBS).await.unwrap().claim;
     let before = c.status().await.unwrap();
     let migration = c.migrate().await.unwrap();
-    assert_eq!((migration.before, migration.after, migration.applied), (4, 5, vec![5]));
+    assert_eq!((migration.before, migration.after, migration.applied), (4, 6, vec![5, 6]));
     let after = c.status().await.unwrap();
     assert_eq!((before.objects, before.object_bytes, before.manifests, before.publications), (after.objects, after.object_bytes, after.manifests, after.publications));
     assert_eq!(c.semantic_info(&claim.manifest).await.unwrap(), claim);

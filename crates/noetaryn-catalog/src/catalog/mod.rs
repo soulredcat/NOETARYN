@@ -14,6 +14,7 @@ mod reviewed;
 mod rights;
 mod semantic;
 mod session;
+mod tombstone;
 mod types;
 
 use tokio_postgres::Client;
@@ -22,6 +23,8 @@ use crate::database::connection::ConnectionSpec;
 
 pub(crate) use integrity::*;
 pub(crate) use representations::CatalogedObject;
+pub(crate) use tombstone::erase_all;
+pub use tombstone::TombstoneReport;
 pub use types::*;
 pub use episodes::{EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits};
 pub use procedure::{ProcedureInfo, ProcedureLookup, ProcedureReceipt, ProcedureScanEntry};

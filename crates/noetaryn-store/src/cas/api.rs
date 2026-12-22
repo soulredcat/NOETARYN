@@ -25,6 +25,8 @@ pub enum CasError {
     UnsafePath(PathBuf),
     #[error("object {0} not found")]
     NotFound(Digest),
+    #[error("object {0} was erased by a legal deletion; it cannot be read or stored again")]
+    Erased(Digest),
     #[error("object {0} is stored compressed and cannot be mapped")]
     NotMappable(Digest),
     #[error("object {digest} failed verification; quarantined as {quarantined_as}")]
@@ -162,6 +164,12 @@ pub trait ObjectStore: Send + Sync + std::fmt::Debug {
 
     /// Imports an exact physical copy after checking both identities and sizes.
     fn put_physical(&self, reader: &mut dyn Read, digest: &Digest, bytes: u64, rep: &Representation) -> Result<(), CasError>;
+
+    /// Legal erasure: durably removes every copy of `digest`, including
+    /// quarantined ones, and refuses it from then on, for reads and for new
+    /// copies ([`CasError::Erased`]). Returns the files removed; repeating a
+    /// call finishes an interrupted erasure.
+    fn erase(&self, digest: &Digest) -> Result<u64, CasError>;
 }
 
 #[derive(Debug, Clone)]

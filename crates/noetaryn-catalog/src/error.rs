@@ -43,6 +43,10 @@ pub enum CatalogError {
     ReviewedMemory(String),
     #[error("procedural memory: {0}")]
     Procedure(String),
+    #[error("tombstoned by a legal deletion: {0}")]
+    Tombstoned(String),
+    #[error("legal deletion refused: {0}")]
+    TombstoneRefused(String),
     #[error("append-only violation: {0}")]
     AppendOnly(String),
     #[error("lineage cycle rejected: {0}")]
@@ -70,6 +74,8 @@ impl From<tokio_postgres::Error> for CatalogError {
             return match code.as_str() {
                 "NTA01" => Self::AppendOnly(message),
                 "NTL01" => Self::LineageCycle(message),
+                "NTT01" => Self::TombstoneRefused(message),
+                "NTT02" => Self::Tombstoned(message),
                 _ => Self::Db { code: Some(code), message },
             };
         }

@@ -2,7 +2,6 @@
 //! Segmented trees, backup and restore, and transport security.
 
 use super::*;
-use noetaryn_store::Encoding;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn segmented_trees_publish_bottom_up() {
@@ -103,7 +102,7 @@ async fn backup_and_restore_round_trip() {
     let out = env.dir.path().join("backup");
     let made = backup::backup(&mut c, env.store(), &out, JOBS).await.unwrap();
     assert_eq!((made.object_count, made.object_bytes), (before.objects, before.object_bytes));
-    assert_eq!(made.schema_version, 5);
+    assert_eq!(made.schema_version, 6);
     assert!(matches!(backup::backup(&mut c, env.store(), &out, JOBS).await.unwrap_err(), CatalogError::Backup(_)));
     assert_eq!(backup::read_backup_manifest(&out).unwrap(), made);
 
@@ -111,7 +110,7 @@ async fn backup_and_restore_round_trip() {
     let target = env.cluster.spec("restored");
     let restored_root = env.dir.path().join("restored-cas");
     let report = backup::restore(&out, &target, &restored_root, JOBS).await.unwrap();
-    assert_eq!((report.objects, report.object_bytes, report.schema_version), (before.objects, before.object_bytes, 5));
+    assert_eq!((report.objects, report.object_bytes, report.schema_version), (before.objects, before.object_bytes, 6));
 
     let mut r = Catalog::open(&target).await.unwrap();
     assert_eq!(r.status().await.unwrap(), before);

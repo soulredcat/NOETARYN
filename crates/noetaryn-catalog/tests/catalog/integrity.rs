@@ -2,7 +2,6 @@
 //! Rights gating, reference verification and reconciliation.
 
 use super::*;
-use noetaryn_store::Encoding;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn dataset_publication_requires_approved_rights() {

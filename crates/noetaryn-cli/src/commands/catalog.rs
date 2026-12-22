@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `catalog`: migrations, status, publication, verification,
-//! reconciliation, provenance, rights, backup and restore.
+//! reconciliation, provenance, rights, legal deletion, backup and restore.
 
 use std::fs::{self};
 use std::io;
@@ -127,6 +127,16 @@ pub(crate) async fn catalog_cmd(cmd: CatalogCmd) -> Res<u8> {
             let mut c = Catalog::open(&pg.spec()?).await?;
             let id = c.decide_rights(provenance, status, &evidence, &reviewer).await?;
             print(&json!({ "decision_id": id, "provenance_id": provenance, "status": status.as_str() }))?;
+        }
+        CatalogCmd::Tombstone { pg, cas, reason, by, digests, jobs } => {
+            let mut c = Catalog::open(&pg.spec()?).await?;
+            let r = c.tombstone(open_cas(&cas, false)?, &digests, &reason, &by, jobs.jobs).await?;
+            print(&json!(r))?;
+        }
+        CatalogCmd::PropagateErasures { pg, backup: dir, jobs } => {
+            let mut c = Catalog::open(&pg.spec()?).await?;
+            let r = backup::propagate_erasures(&mut c, &dir, jobs.jobs).await?;
+            print(&json!(r))?;
         }
         CatalogCmd::Backup { pg, cas, out, jobs } => {
             let mut c = Catalog::open(&pg.spec()?).await?;

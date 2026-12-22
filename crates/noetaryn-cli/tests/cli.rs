@@ -52,7 +52,7 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(doc["attributes"]["step"], "10");
 
     let migrated = json_ok(cli(cwd, &pg, &["catalog", "migrate"]));
-    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4, 5]));
+    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4, 5, 6]));
     let published = json_ok(cli(cwd, &pg, &["catalog", "publish", "--cas", root_s, &digest]));
     assert_eq!(published["newly_published"], true);
     let status = json_ok(cli(cwd, &pg, &["catalog", "status"]));
@@ -145,6 +145,23 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(lookup["attempts"][0]["active"], false);
     assert!(!cli(cwd, &pg, &["procedure", "export", "--cas", root_s, procedure_id]).status.success());
     assert_eq!(json_ok(cli(cwd, &pg, &["procedure", "revoke", procedure_id, "--reviewer", "fixture owner", "--evidence", "fixture withdrawal"]))["newly_revoked"], true);
+
+    // Legal deletion is refused until the rights are withdrawn; then every
+    // copy goes and the object cannot be stored again.
+    let erased_sha = Digest::of(b"charlie charlie charlie").to_hex();
+    let recorded = json_ok(cli(cwd, &pg, &["catalog", "provenance", "--object", &erased_sha, "--source", "fixture-source",
+        "--status", "approved", "--evidence", "generated fixture", "--transform", "none"]));
+    let provenance_id = recorded["provenance_id"].to_string();
+    let tombstone = ["catalog", "tombstone", "--cas", root_s, "--reason", "fixture takedown", "--by", "fixture owner", &erased_sha];
+    let refused = cli(cwd, &pg, &tombstone);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("legal deletion refused"));
+    json_ok(cli(cwd, &pg, &["catalog", "decide", "--provenance", &provenance_id, "--status", "withdrawn",
+        "--evidence", "fixture withdrawal", "--reviewer", "fixture owner"]));
+    let erased = json_ok(cli(cwd, &pg, &tombstone));
+    assert_eq!((erased["recorded"].as_u64(), erased["files_erased"].as_u64()), (Some(1), Some(1)));
+    assert!(!cli(cwd, &pg, &["cas", "put", root_s, "c.bin"]).status.success());
+    assert!(!cli(cwd, &pg, &["cas", "cat", root_s, &erased_sha]).status.success());
 
     // Damage one object: fsck finds it (exit 3) and quarantines it; the
     // catalog then reports the reference as missing (exit 3).

@@ -60,7 +60,7 @@
     "shards": "manifest",
     "optimizer_state": "separate typed versioned format"
   },
-  "status": "implemented for local POSIX CAS (raw and seekable Zstandard encodings), token shards, Safetensors writers and PostgreSQL catalog v5 with integration, crash, concurrency, migration and backup/restore tests; multi-host backends not yet implemented",
-  "local_layout": "objects/sha256/<first2>/<next2>/<64hex> for raw; objects/sha256-zstd/<first2>/<next2>/<64hex> for zstd",
-  "catalog_schema_version": 5
+  "status": "implemented for local POSIX CAS (raw and seekable Zstandard encodings), token shards, Safetensors writers and PostgreSQL catalog v6 (tombstones for legal deletion included) with integration, crash, concurrency, migration and backup/restore tests; multi-host backends not yet implemented",
+  "local_layout": "objects/sha256/<first2>/<next2>/<64hex> for raw; objects/sha256-zstd/<first2>/<next2>/<64hex> for zstd; objects/erased-sha256/<first2>/<next2>/<64hex> for markers of legally erased objects",
+  "catalog_schema_version": 6
 }

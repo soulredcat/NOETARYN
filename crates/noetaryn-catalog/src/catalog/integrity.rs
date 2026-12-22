@@ -38,6 +38,18 @@ impl Catalog {
         let sink = Arc::clone(&report);
         stream_cataloged_objects(&tx, jobs, move |object| {
             let (digest, expected) = (object.digest, object.bytes);
+            if object.tombstoned {
+                let present = cas.encoding(&digest)?.is_some();
+                let mut r = sink.lock().unwrap_or_else(|e| e.into_inner());
+                r.checked += 1;
+                if present {
+                    r.tombstoned_present += 1;
+                    r.note(format!("{digest}: tombstoned but still stored"));
+                } else {
+                    r.tombstoned += 1;
+                }
+                return Ok(());
+            }
             let found = match verification {
                 Verification::Full => match cas.verify(&digest)? {
                     VerifyOutcome::Valid { bytes } => {
@@ -78,10 +90,13 @@ impl Catalog {
     }
 
     /// Finds objects in a local store that no catalog record references.
-    /// Reports only: nothing is deleted (storage contract v1 reconciles
-    /// conservatively). Objects younger than `grace` are counted separately
-    /// because they may belong to a publication still in flight.
+    /// Orphans are reported, never deleted (storage contract v1 reconciles
+    /// conservatively); objects younger than `grace` are counted separately
+    /// because they may belong to a publication still in flight. Copies of
+    /// tombstoned objects are erased, which finishes an interrupted legal
+    /// deletion.
     pub async fn reconcile(&mut self, cas: Arc<LocalCas>, grace: Duration) -> Result<ReconcileReport, CatalogError> {
+        let eraser = Arc::clone(&cas);
         let (send, mut recv) = tokio::sync::mpsc::channel::<Vec<(Digest, u64, SystemTime)>>(4);
         let scanner = tokio::task::spawn_blocking(move || -> Result<u64, CatalogError> {
             let mut strays = 0u64;
@@ -116,13 +131,20 @@ impl Catalog {
             let rows = self
                 .client
                 .query(
-                    "SELECT u.i FROM unnest($1::text[]) WITH ORDINALITY AS u(sha, i)
-                     WHERE NOT EXISTS (SELECT 1 FROM noetaryn.object o WHERE o.sha256 = u.sha)",
+                    "SELECT u.i, EXISTS (SELECT 1 FROM noetaryn.tombstone t WHERE t.sha256 = u.sha)
+                     FROM unnest($1::text[]) WITH ORDINALITY AS u(sha, i)
+                     WHERE NOT EXISTS (SELECT 1 FROM noetaryn.object o WHERE o.sha256 = u.sha)
+                        OR EXISTS (SELECT 1 FROM noetaryn.tombstone t WHERE t.sha256 = u.sha)",
                     &[&shas],
                 )
                 .await?;
+            let mut erase = Vec::new();
             for row in rows {
                 let (digest, bytes, modified) = batch[(row.get::<_, i64>(0) - 1) as usize];
+                if row.get::<_, bool>(1) {
+                    erase.push(digest);
+                    continue;
+                }
                 let age = now.duration_since(modified).unwrap_or_default();
                 if age >= grace {
                     report.orphans += 1;
@@ -133,6 +155,11 @@ impl Catalog {
                 } else {
                     report.recent_unreferenced += 1;
                 }
+            }
+            if !erase.is_empty() {
+                erase.dedup();
+                let store = Arc::clone(&eraser);
+                report.tombstoned_erased += tokio::task::spawn_blocking(move || erase_all(store.as_ref(), &erase, 1)).await??;
             }
         }
         report.strays = scanner.await??;
@@ -186,7 +213,8 @@ where
 {
     tx.batch_execute(
         "DECLARE noetaryn_objects NO SCROLL CURSOR FOR
-         SELECT o.sha256, o.logical_bytes, p.encodings, p.digests, p.sizes, p.keys, p.versions
+         SELECT o.sha256, o.logical_bytes, p.encodings, p.digests, p.sizes, p.keys, p.versions,
+                EXISTS (SELECT 1 FROM noetaryn.tombstone t WHERE t.sha256 = o.sha256)
          FROM noetaryn.object o CROSS JOIN LATERAL (
            SELECT array_agg(encoding ORDER BY storage_key) AS encodings,
                   array_agg(physical_sha256 ORDER BY storage_key) AS digests,

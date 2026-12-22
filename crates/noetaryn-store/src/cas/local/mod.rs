@@ -2,8 +2,10 @@
 //! [`LocalCas`]: the POSIX object store. Opening and recovery are in
 //! `open`, streaming ingest and publication in `ingest`, the Zstandard
 //! representation in `seekable`, scanning and consistency checks in `scan`,
-//! verified reads in `read`, and exact physical transfers in `transfer`.
+//! verified reads in `read`, exact physical transfers in `transfer`, and
+//! legal erasure in `erase`.
 
+mod erase;
 mod ingest;
 mod open;
 mod read;
@@ -30,12 +32,14 @@ const CAS_FORMAT: &str = "noetaryn-cas\nformat_version=1\nidentity=sha256\nencod
 const LOCK_FILE: &str = "LOCK";
 const OBJECTS_DIR: &str = "objects/sha256";
 const ZSTD_DIR: &str = "objects/sha256-zstd";
+const ERASED_DIR: &str = "objects/erased-sha256";
 
 #[derive(Debug)]
 pub struct LocalCas {
     root: PathBuf,
     objects: PathBuf,
     zstd: PathBuf,
+    erased: PathBuf,
     staging: PathBuf,
     quarantine: PathBuf,
     opts: CasOptions,

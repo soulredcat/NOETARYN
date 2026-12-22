@@ -12,6 +12,7 @@ mod migrations;
 mod publication;
 mod procedure;
 mod semantic;
+mod tombstones;
 mod trees_backup;
 
 use std::collections::BTreeMap;
@@ -24,11 +25,11 @@ use noetaryn_catalog::backup;
 use noetaryn_catalog::database::migrations::MIGRATIONS;
 use noetaryn_catalog::database::testcluster::TestCluster;
 use noetaryn_catalog::{
-    Catalog, CatalogError, ConnectionSpec, ProvenanceRecord, RightsStatus, Verification,
+    Catalog, CatalogError, ConnectionSpec, ProvenanceRecord, RightsStatus, TombstoneReport, Verification,
 };
 use noetaryn_store::manifest::SEGMENT_ROLE;
 use noetaryn_store::{
-    CasOptions, Digest, EncodedManifest, LocalCas, Manifest, ManifestError, ManifestKind,
+    CasError, CasOptions, Digest, Encoding, EncodedManifest, LocalCas, Manifest, ManifestError, ManifestKind,
     ObjectRef, ObjectStore, SegmentedBuilder,
 };
 

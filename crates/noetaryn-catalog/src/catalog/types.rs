@@ -95,12 +95,17 @@ pub struct IntegrityReport {
     pub missing: u64,
     pub corrupt: u64,
     pub size_mismatch: u64,
+    /// Tombstoned objects whose copies are erased, as they must be.
+    pub tombstoned: u64,
+    /// Tombstoned objects that still have a copy in the store (an erasure
+    /// was interrupted; reconciliation finishes it).
+    pub tombstoned_present: u64,
     pub samples: Vec<String>,
 }
 
 impl IntegrityReport {
     pub fn is_clean(&self) -> bool {
-        self.missing == 0 && self.corrupt == 0 && self.size_mismatch == 0
+        self.missing == 0 && self.corrupt == 0 && self.size_mismatch == 0 && self.tombstoned_present == 0
     }
 
     pub(super) fn note(&mut self, what: String) {
@@ -117,6 +122,8 @@ pub struct ReconcileReport {
     pub orphan_bytes: u64,
     /// Unreferenced objects younger than the grace period (likely in flight).
     pub recent_unreferenced: u64,
+    /// Files of tombstoned objects found in the store and erased.
+    pub tombstoned_erased: u64,
     pub strays: u64,
     pub samples: Vec<String>,
 }

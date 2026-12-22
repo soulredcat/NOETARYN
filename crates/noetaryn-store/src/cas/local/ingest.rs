@@ -183,6 +183,7 @@ impl LocalCas {
             Encoding::Zstd => self.compress_into(reader, &mut file, &staging_path)?,
         };
         self.finish_staging(file, &staging_path, &mut guard)?;
+        self.refuse_erased(&digest)?;
         if encoding != Encoding::Raw && matches!(self.verify_copy(&digest, Encoding::Raw)?, VerifyOutcome::Valid { .. }) {
             let dir = self.ensure_object_dir(&digest, Encoding::Raw)?;
             sys::fsync_dir(&dir).ctx("fsync", &dir)?;
@@ -206,6 +207,7 @@ impl LocalCas {
     pub(super) fn publish_copy(&self, digest: Digest, encoding: Encoding, staging_path: &Path, guard: &mut StagingGuard) -> Result<PutOutcome, CasError> {
         let dir = self.ensure_object_dir(&digest, encoding)?;
         let target = dir.join(digest.to_hex());
+        self.refuse_erased(&digest)?;
         let mut repaired = false;
         for _ in 0..4 {
             match sys::rename_noreplace(staging_path, &target) {
@@ -213,6 +215,7 @@ impl LocalCas {
                     guard.release();
                     self.fault(FaultPoint::AfterPublish, guard)?;
                     sys::fsync_dir(&dir).ctx("fsync", &dir)?;
+                    self.withdraw_if_erased(&digest, &target)?;
                     let outcome = if repaired { PutOutcome::Repaired } else { PutOutcome::Stored };
                     return Ok(outcome);
                 }

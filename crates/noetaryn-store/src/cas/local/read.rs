@@ -21,6 +21,7 @@ impl ObjectStore for LocalCas {
     }
 
     fn open(&self, digest: &Digest) -> Result<Box<dyn Read + Send>, CasError> {
+        self.refuse_erased(digest)?;
         for encoding in COPIES {
             let path = self.copy_path(digest, encoding);
             let file = match open_nofollow(&path) {
@@ -61,7 +62,7 @@ impl ObjectStore for LocalCas {
 
     fn size(&self, digest: &Digest) -> Result<Option<u64>, CasError> {
         match self.encoding(digest)? {
-            None => Ok(None),
+            None => self.refuse_erased(digest).map(|()| None),
             Some(Encoding::Raw) => {
                 let path = self.object_path(digest);
                 match fs::symlink_metadata(&path) {
@@ -105,6 +106,9 @@ impl ObjectStore for LocalCas {
                 }
             }
         }
+        if result == VerifyOutcome::Missing {
+            self.refuse_erased(digest)?;
+        }
         Ok(result)
     }
 
@@ -145,6 +149,7 @@ impl ObjectStore for LocalCas {
     }
 
     fn open_physical(&self, digest: &Digest, encoding: Encoding) -> Result<Box<dyn Read + Send>, CasError> {
+        self.refuse_erased(digest)?;
         let path = self.copy_path(digest, encoding);
         match open_nofollow(&path) {
             Ok(f) if f.metadata().ctx("stat", &path)?.is_file() => {
@@ -160,6 +165,10 @@ impl ObjectStore for LocalCas {
 
     fn put_physical(&self, reader: &mut dyn Read, digest: &Digest, bytes: u64, rep: &Representation) -> Result<(), CasError> {
         self.import_copy(reader, digest, bytes, rep)
+    }
+
+    fn erase(&self, digest: &Digest) -> Result<u64, CasError> {
+        self.erase_object(digest)
     }
 }
 
@@ -220,6 +229,7 @@ impl LocalCas {
     /// Maps the raw copy of `digest` and verifies it, for random reads of
     /// large objects; a compressed copy cannot be mapped. A corrupt object is quarantined, as by [`ObjectStore::verify`].
     pub fn map_verified(&self, digest: &Digest) -> Result<MappedObject, CasError> {
+        self.refuse_erased(digest)?;
         let path = self.object_path(digest);
         let file = match open_nofollow(&path) {
             Ok(f) if f.metadata().ctx("stat", &path)?.is_file() => f,

@@ -154,7 +154,7 @@ async fn upgrade_from_v3_preserves_episode_sources_and_propagates_withdrawal() {
     let e = c.register_episode(env.store(), path, ckpt.digest, episodes::approval(120), 4096, JOBS).await.unwrap();
     let before = c.status().await.unwrap();
     let migrated = c.migrate().await.unwrap();
-    assert_eq!((migrated.before, migrated.after, migrated.applied), (3, 5, vec![4, 5]));
+    assert_eq!((migrated.before, migrated.after, migrated.applied), (3, 6, vec![4, 5, 6]));
     let after = c.status().await.unwrap();
     assert_eq!((before.objects,before.object_bytes,before.manifests,before.publications),
         (after.objects,after.object_bytes,after.manifests,after.publications));

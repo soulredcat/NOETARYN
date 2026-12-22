@@ -219,14 +219,15 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-store/src/` | Library root and the deterministic test-data generator |
 | `crates/noetaryn-store/src/identity/` | Object identity: SHA-256 digests and RFC 8785 canonical JSON |
 | `crates/noetaryn-store/src/cas/` | Content-addressed object store: errors, outcomes, reports and the backend-neutral trait |
-| `crates/noetaryn-store/src/cas/local/` | The POSIX object store: open and recover, streaming ingest, seekable Zstandard frames, physical transfer, scan and fsck, verified reads |
+| `crates/noetaryn-store/src/cas/local/` | The POSIX object store: open and recover, streaming ingest, seekable Zstandard frames, physical transfer, scan and fsck, verified reads, legal erasure |
 | `crates/noetaryn-store/src/manifest/` | Manifests: types and validation, codec, segmented trees |
 | `crates/noetaryn-store/src/formats/` | Deterministic file formats: Safetensors weights and token shards |
 | `crates/noetaryn-store/src/platform/` | Operating-system primitives and thread-parallel helpers |
 | `crates/noetaryn-store/tests/` | Integration and crash-recovery tests of the object store |
 | `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |
-| `crates/noetaryn-catalog/src/` | Library root: error type, backup and restore |
-| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, shared reviewed-memory source verification, integrity |
+| `crates/noetaryn-catalog/src/` | Library root: error type |
+| `crates/noetaryn-catalog/src/backup/` | Consistent snapshot backups, non-destructive restores, and propagation of legal deletions to existing backups |
+| `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, shared reviewed-memory source verification, integrity, tombstones for legal deletion |
 | `crates/noetaryn-catalog/src/catalog/episodes/` | Explicit episodic admission, access and bounded lexical retrieval |
 | `crates/noetaryn-catalog/src/catalog/procedure/` | Reviewed procedure admission, revision history, current source access and bounded task lookup |
 | `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission, current source access, revision history and bounded relationship retrieval |
