@@ -34,6 +34,7 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 
 Brain systems (stage 7, docs/architecture/BRAIN.md):
 - The neural-memory tournament (docs/research/NEURAL-MEMORY.md) needs a host family qualified at R5, engine contexts of several thousand tokens, one memory interface for the published write rules, and evaluator exam generators for MQAR, recall after interference and the needle tasks. Its thresholds are fixed after its screening round measures seed noise.
+- The verification gate (docs/research/VERIFICATION.md) needs a claim-world generator whose exam seeds the evaluator holds, a parser trained from scratch from claims to solver programs, the solvers, and catalog support for attacks, validity intervals and copy probabilities.
 
 Knowledge admission (stage 6, docs/architecture/ADMISSION.md):
 - **Live catalog.** Migrated from schema 3 to 7 on 2026-12-22 by `tools/catalog/upgrade.sh` (ADR-039): the rehearsal and the live migration kept every table's row count, and a second run applied nothing. The private snapshot of schema 3 is the rollback point.

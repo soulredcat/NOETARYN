@@ -195,6 +195,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   - Only that probability is presented as a probability, and only after empirical calibration on independent held-out data for a defined event and domain. Token probabilities and self-assessments alone never count as confidence.
   - It drives halting, abstention, requests for more bounded work and permission to write memory.
   - Calibration follows Guo et al. (arXiv:1706.04599); abstention with guaranteed error rates uses conformal prediction (Angelopoulos and Bates, arXiv:2107.07511).
+- **Stage 4 research.** [VERIFICATION](../research/VERIFICATION.md), for the calibrated confidence and abstention that Phase 1 needs.
 - **Innovation Gate.** Expected calibration error, Brier score and selective risk–coverage on held-out and out-of-distribution sets, against the model's raw token probabilities.
 - **Validation Gate.** Calibration maps are versioned and reproducible; the independent evaluator measures calibration on its own exams.
 
@@ -209,6 +210,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Evidence engine.** Claims, evidence and sources keep stable identities in the catalog. Each evidence link records whether it is direct evidence, indirect evidence, inference or an unsupported assumption, with its context and validity time. Source dependencies and common origins are tracked, so derivative reports cannot add support.
 - **Contradictions and revision.** A new claim is compared with existing knowledge for logical, factual, mathematical, temporal, contextual and causal conflict. Scope, conditions and validity times separate a contradiction from a different context or a later state. A contradiction is resolved only when evidence or formal verification justifies it; otherwise the dispute and its uncertainty are kept. A resolution becomes a traceable revision proposal, and admitted revisions keep the superseded knowledge (semantic memory's revision history).
 - **Sources.** Logic-LM (Pan et al., arXiv:2305.12295) and related translation of language into solver programs.
+- **Stage 4 research.** [VERIFICATION](../research/VERIFICATION.md): the publications, their limitations, three original candidates and the gate protocol on a generated claim world.
 - **Alternatives weighed.** A learned verifier alone, which cannot be trusted to check itself; exact matching against sources, which fails on paraphrase.
 - **Innovation Gate.** Verdict accuracy on claims with known truth, including adversarial and paraphrased false claims, against a learned-only verifier. Contradiction detection is scored separately, on conflicts versus legitimately different contexts and successive states, as is resistance to support inflated by derivative sources.
 - **Validation Gate.** Symbolic engines are tested exhaustively on their domains; every verdict reproduces from its stored evidence.
