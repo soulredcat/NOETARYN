@@ -90,11 +90,11 @@ fn carve(rng: &mut Rng, n: usize, loops: f64) -> Vec<u8> {
         (cells[j], cells[wall]) = (OPEN, OPEN);
         stack.push(j);
     }
-    for i in 0..n * n {
+    for (i, cell) in cells.iter_mut().enumerate() {
         let (r, c) = (i / n, i % n);
         let between = (r % 2 == 1 && c % 2 == 0 && c > 0 && c + 1 < n) || (r % 2 == 0 && c % 2 == 1 && r > 0 && r + 1 < n);
-        if cells[i] == WALL && between && rng.f64() < loops {
-            cells[i] = OPEN;
+        if *cell == WALL && between && rng.f64() < loops {
+            *cell = OPEN;
         }
     }
     cells
