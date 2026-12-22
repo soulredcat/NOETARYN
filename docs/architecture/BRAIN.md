@@ -11,6 +11,15 @@ Nothing here is implemented or qualified yet. Each system enters only through it
 - **Durable knowledge has one authority.** Everything that must survive a session lives in the content-addressed store and the PostgreSQL catalog, with provenance, rights, review and tombstones. Neural memory states are derived and can be rebuilt from those records. Knowledge enters the slow weights only through verified consolidation and authorized training.
 - **Bounded, decaying writes.** Every test-time write has a bounded size and a positive forgetting rate, and the rank of each memory state is monitored. This prevents the divergence and silent collapse shown by Léger et al. (arXiv:2612.29065).
 - **The safety envelope is not learned.** Permissions, resource budgets, rights, evaluation and deployment are enforced outside any learned component. A learned router chooses within the envelope and never widens it (M9).
+- **Candidate output is a claim.** Anything the Brain produces stays a claim or a proposal until review and admission accept it into durable memory (B4).
+
+## Gate conventions
+Every Innovation Gate below follows the same rules:
+- parameters, training tokens and FLOPs per token are matched, and memory bytes are reported;
+- three seeds per arm;
+- metrics, thresholds and the decision rule are registered before training and never changed afterwards (M8);
+- the independent evaluator scores the exams;
+- reported compute includes routing, retrieval, verification and dispatch overhead.
 
 ## System map
 | System | Role | State and where it lives | Main interfaces |
@@ -46,6 +55,10 @@ The Continuum Memory System (Nested Learning, arXiv:2512.24695) is the organizin
 
 L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of the neural-memory and test-time-adaptation gates. L5 exists today: B3's episodic, semantic, procedural and associative records. L4 changes only in an authorized training stage.
 
+- **Alternatives weighed.** The conventional split into short-term attention and long-term feed-forward weights; one external memory beside a fixed model.
+- **Innovation Gate.** The full hierarchy against the backbone with only L0 and L1, and against L0, L1 and L2 alone: retention over short, session and long timescales, long-context loss, and recall after interference.
+- **Validation Gate.** Each level's update frequency is deterministic and its state bounded; no level writes a slower level except through that level's rule.
+
 ## Communication and control
 
 ### Cognitive representation
@@ -61,7 +74,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** A learned router reads the working state and the metacognitive confidence. It chooses which memories to query, whether to run the world model, and how many recursive reasoning steps to allow, within the budgets of the envelope. It is trained with a compute penalty, together with the backbone's learned halting.
 - **Sources.** The global workspace above; sparse mixture-of-experts routing; learned halting in BACKBONE.
 - **Alternatives weighed.** Fixed pipelines that always run every system; a separate reinforcement-learned controller, which is less stable and harder to attribute.
-- **Innovation Gate.** Against explicit routing and against always running every system, at matched quality: compute per correct answer, and accuracy at a fixed compute budget.
+- **Innovation Gate.** Against explicit routing and against always running every system, at matched quality: compute per correct answer, accuracy at a fixed compute budget, compute actually saved after routing overhead, and recovery from routing errors.
 - **Validation Gate.** The router never exceeds an envelope budget. Its choices are logged and reproducible from a seed.
 
 ### Adaptive neural working state
@@ -80,6 +93,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   - Titans (arXiv:2501.00663): surprise-driven gradient writes with momentum and forgetting.
   - The MIRAS variants Moneta, Yaad and Memora: other bias objectives and retention gates.
   - Continuous Memory Machines (Regan et al., arXiv:2610.07907): matrix-valued short- and long-term memories on the Continuous Thought Machine, updated jointly.
+  - HOPE (Behrouz et al., arXiv:2512.24695): a self-modifying sequence model that learns its own update rule, combined with the Continuum Memory System.
   - Plastic CTM (Regan et al., TMLR 2026; Sakana AI project page "From Continuous Thought to Continuous Memory"): learned weights W plus a plastic matrix P. During inference, P accumulates the outer products of neuron-level outputs with a per-synapse decay taken from the learned synchronization decay. The synapse uses (W+P) normalized by its Frobenius norm. The page does not state when P resets; here it resets per episode.
 - **Limitations.**
   - Deep test-time memories can diverge or collapse while their prediction loss looks normal (Léger et al., arXiv:2612.29065).
@@ -121,7 +135,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 ## Learning and plasticity
 
 ### Continual learning
-- **Design.** Nested Learning treats the model as optimization problems nested at several update frequencies. Its HOPE module, a self-modifying sequence model with a continuum memory, is the candidate for learning new knowledge without overwriting old knowledge. Here it takes the L2–L4 levels, and any new knowledge passes verification before it reaches L4.
+- **Design.** Nested Learning treats the model as optimization problems nested at several update frequencies. Continual learning is therefore a property of the whole hierarchy rather than one module: L2 and L3 absorb new context quickly, and L4 changes only through verified consolidation. HOPE competes in the neural-memory tournament; this gate measures whether the winning hierarchy learns new knowledge without overwriting old knowledge.
 - **Sources.** Nested Learning and HOPE (Behrouz et al., arXiv:2512.24695).
 - **Alternatives weighed.** Elastic weight consolidation (Kirkpatrick et al., arXiv:1612.00796); replay of admitted data; frozen weights with external memory only.
 - **Innovation Gate.** Sequential learning of held-out knowledge domains: retention of earlier domains, forward transfer and new-domain accuracy, at matched compute, against replay and frozen-weights baselines.
@@ -150,18 +164,35 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Innovation Gate.** Retention and factual reliability after consolidation, against no consolidation and against unverified consolidation, with injected false claims that must not reach the weights.
 - **Validation Gate.** Every consolidated item traces back to its sources; revocation propagates to derived records.
 
+### Adaptive curriculum and selective learning
+- **Design.** These are the B4 objectives for choosing what to learn, all used within the externally authorized training procedure:
+  - Novelty: semantic and associative memory compare verified claims with reviewed knowledge, and the neural memory's surprise signal marks unexpected input.
+  - Knowledge gaps: metacognition's diagnostics locate missing prerequisites, underrepresented concepts and unresolved questions.
+  - Information density: the Unified Knowledge Admission Engine of stage 6 scores it.
+  - Curriculum and selective learning: admitted data is ordered and selected at document, passage and token level by reliability, novelty, density, difficulty, diagnosed gaps, diversity and expected learning utility.
+  
+  The selection policy, selected units, mixture and schedule are versioned and reproducible in the training artifacts. The candidate never changes admission or evaluation authority.
+- **Alternatives weighed.** Uniform sampling of admitted data; static mixtures; loss-based selection alone.
+- **Innovation Gate.** Learning per training token, retention and generalization against uniform sampling and a static mixture, with the total cost of selection included.
+- **Validation Gate.** Selection is deterministic given its recorded state; selected units stay inside the registered admitted corpus.
+
 ## Modeling and self-assessment
 
 ### World model
 - **Now.** Incomplete: the backbone predicts tokens only.
-- **Design.** A hierarchical causal JEPA predicts future latent states of entities and events at several timescales. H-JEPA (Zhang et al., arXiv:2610.06805) supplies the hierarchy and top-down planning by subgoals. Causal-JEPA (Nam et al., arXiv:2602.11389) supplies entity-level masking that forces counterfactual prediction. Hierarchical recursive reasoning in the backbone uses the world model for lookahead.
+- **Design.** A hierarchical causal JEPA predicts future latent states of entities and events at several timescales. H-JEPA (Zhang et al., arXiv:2610.06805) supplies the hierarchy and top-down planning by subgoals. Causal-JEPA (Nam et al., arXiv:2602.11389) supplies object-level latent masking that forces counterfactual prediction; here the objects are the entities and events of a text. Hierarchical recursive reasoning in the backbone uses the world model for lookahead.
 - **Limitations.** Both sources are evaluated on visual and control tasks. Their benefit for language and abstract reasoning is unproven.
 - **Innovation Gate.** Synthetic causal and counterfactual reasoning tasks (extending the R-series generators) and multi-step planning, against the backbone without the world model, at matched compute.
 - **Validation Gate.** Latent predictions are checked for collapse (variance and rank); planning stays within its step budget.
 
 ### Metacognition
 - **Now.** Planned.
-- **Design.** A confidence head predicts whether an answer is correct from internal signals: halting depth, agreement between memories, verification outcome and the world model's prediction error. It is calibrated on held-out data and drives halting, abstention and permission to write memory. Calibration follows Guo et al. (arXiv:1706.04599); abstention with guaranteed error rates uses conformal prediction (Angelopoulos and Bates, arXiv:2107.07511).
+- **Design.** A multidimensional assessment keeps the basis of each conclusion inspectable, as B4 requires.
+  - Its dimensions: evidence strength, source reliability and independence, verification results, logical consistency, freshness, contradiction severity, missing information and known model limits.
+  - A confidence head combines them with internal signals (halting depth, agreement between memories, the world model's prediction error) into the probability that an answer is correct.
+  - Only that probability is presented as a probability, and only after empirical calibration on independent held-out data for a defined event and domain. Token probabilities and self-assessments alone never count as confidence.
+  - It drives halting, abstention, requests for more bounded work and permission to write memory.
+  - Calibration follows Guo et al. (arXiv:1706.04599); abstention with guaranteed error rates uses conformal prediction (Angelopoulos and Bates, arXiv:2107.07511).
 - **Innovation Gate.** Expected calibration error, Brier score and selective risk–coverage on held-out and out-of-distribution sets, against the model's raw token probabilities.
 - **Validation Gate.** Calibration maps are versioned and reproducible; the independent evaluator measures calibration on its own exams.
 
@@ -170,12 +201,14 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** Neuro-symbolic verification turns a candidate claim into checkable parts.
   - Each part is checked against semantic memory with its symbolic constraints.
   - Arithmetic and logic are executed exactly by symbolic engines, not estimated.
-  - The verdict carries its evidence and is stored in the catalog.
+  - The verdict carries its evidence and is stored in the catalog with one of the statuses verified, supported, unverified, disputed, superseded or unknown. Neural predictions and agreement between models never establish a fact.
   
   The Unified Knowledge Admission Engine (stage 6) and consolidation both use it.
+- **Evidence engine.** Claims, evidence and sources keep stable identities in the catalog. Each evidence link records whether it is direct evidence, indirect evidence, inference or an unsupported assumption, with its context and validity time. Source dependencies and common origins are tracked, so derivative reports cannot add support.
+- **Contradictions and revision.** A new claim is compared with existing knowledge for logical, factual, mathematical, temporal, contextual and causal conflict. Scope, conditions and validity times separate a contradiction from a different context or a later state. A contradiction is resolved only when evidence or formal verification justifies it; otherwise the dispute and its uncertainty are kept. A resolution becomes a traceable revision proposal, and admitted revisions keep the superseded knowledge (semantic memory's revision history).
 - **Sources.** Logic-LM (Pan et al., arXiv:2305.12295) and related translation of language into solver programs.
 - **Alternatives weighed.** A learned verifier alone, which cannot be trusted to check itself; exact matching against sources, which fails on paraphrase.
-- **Innovation Gate.** Verdict accuracy on claims with known truth, including adversarial and paraphrased false claims, against a learned-only verifier.
+- **Innovation Gate.** Verdict accuracy on claims with known truth, including adversarial and paraphrased false claims, against a learned-only verifier. Contradiction detection is scored separately, on conflicts versus legitimately different contexts and successive states, as is resistance to support inflated by derivative sources.
 - **Validation Gate.** Symbolic engines are tested exhaustively on their domains; every verdict reproduces from its stored evidence.
 
 ## Existing code
@@ -185,12 +218,13 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 
 ## Build order (stage 7)
 1. Envelope version 2 and the working state, on the qualified backbone.
-2. The neural-memory tournament (L2), including plasticity candidates; then test-time adaptation (L3).
+2. The neural-memory tournament (L2), including HOPE and the plasticity candidates; then test-time adaptation (L3).
 3. Learned episodic retrieval, neural-symbolic semantic memory, learned associations and skill vectors.
-4. Knowledge verification, which needs semantic memory; metacognition, which needs the signals of the systems above.
+4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory.
 5. The world model.
-6. Adaptive cognitive routing, once there are systems to route between.
-7. Continual learning and consolidation, which need verification, episodic memory and the admission engine of stage 6.
+6. Metacognition, which needs the signals of verification and the world model.
+7. Adaptive cognitive routing, which needs metacognition and systems to route between.
+8. Adaptive curriculum, continual learning and consolidation, which need verification, metacognition, episodic memory and the admission engine of stage 6.
 
 ## Stage 3 Exit Gate
 Stage 3 passes when:
@@ -198,3 +232,5 @@ Stage 3 passes when:
 - the design decisions are recorded (ADR-036);
 - a reviewer who did not write this design checks it against MODERNIZATION.md and the B2, B3 and B4 functional objectives (M4), and the review is recorded;
 - the systematic evaluation of plastic recurrent networks (Regan et al., TMLR 2026) is read in full, and the plasticity sections are checked against it rather than against the project page's summary.
+
+**Review of 2026-12-22.** At the owner's direction, the review ran in the session that wrote this design, so it is not independent of its author. Its findings were fixed in this document; the record is in PROGRESS.md. Every criterion above is met except the last: OpenReview refuses automated access to the Regan et al. paper and no other copy was found. Its authors' project page and code release confirm the rule and the experiment list, but not the paper's findings. Stage 3 stays open on that item.
