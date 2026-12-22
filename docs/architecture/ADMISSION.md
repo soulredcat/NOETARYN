@@ -52,3 +52,112 @@ Can one engine admit knowledge better than policy `en-v1` (`crates/noetaryn-data
 - The candidate-side A1 run is a qualification measurement. Its seed, items and per-item decisions stay private; aggregate rates go to EXPERIMENTS.md.
 - The independent evaluator keeps its own hold-out: A1 never reads the documents it held out of B1.
 - The Exit Gate's re-run uses a seed only the evaluator holds.
+
+## Frontier research (M2)
+The survey of data selection for language models by Albalak et al. (arXiv:2402.16827) organizes the field. The sources below are the primary publications behind each target of the audit table.
+
+### Quality qualification
+- **Heuristic rules.** C4 (Raffel et al., arXiv:1910.10683), Gopher's MassiveText rules (Rae et al., arXiv:2112.11446) and RefinedWeb (Penedo et al., arXiv:2306.01116) remove documents by word counts, symbol ratios, stop words, repeated lines and repeated n-grams. FineWeb (Penedo et al., arXiv:2406.17557) and Dolma (Soldaini et al., arXiv:2402.00159) refine the same family. `en-v1` is a small member of it.
+- **Reference-model perplexity.** CCNet (Wenzek et al., arXiv:1911.00359) keeps documents that a language model fitted on Wikipedia finds likely. Perplexity pruning with a small reference model improves training (Marion et al., arXiv:2309.04564; Ankner et al., arXiv:2405.20541).
+- **Learned classifiers and annotators.** DCLM (Li et al., arXiv:2406.11794) trains a classifier toward a reference set; FineWeb-Edu, QuRating (Wettig et al., arXiv:2402.09739), Nemotron-CC (Su et al., arXiv:2412.02595) and phi-1 (Gunasekar et al., arXiv:2306.11644) label quality with large language models.
+- **Limits.**
+  - Annotation by another LLM is excluded by ADR-027, and so is a classifier trained on such labels.
+  - Classifier filtering appears to work by removing bad data more than by finding good data (Nait Saada et al., arXiv:2510.00866). It also reverses decisions when a document is only restyled, for example after Wikipedia-style reformatting (arXiv:2605.23721): it measures style, not knowledge.
+  - Reducing quality to one composite score discards value along other dimensions (Varshney et al., arXiv:2606.07778).
+  - Quality filters remove dialects and minority voices disproportionately (Dodge et al., arXiv:2104.08758; Gururangan et al., arXiv:2201.10474).
+  - Absolute perplexity penalizes rare vocabulary. Specialized scientific text therefore looks like noise.
+
+### Language identity and quality
+- **Classifiers.** fastText language identification (Joulin et al., arXiv:1607.01759) is the usual choice, but its distributed models are third-party pretrained models. At web scale, language identifiers fail on short, mixed and noisy text (Caswell et al., arXiv:2010.14571).
+- **Marker words.** Counting English marker words (`en-v1`) accepts word salad and rejects nothing that keeps English vocabulary.
+
+### Information density
+- **Compression.** Language modeling is compression (Delétang et al., arXiv:2309.10668), and compression efficiency tracks capability (Huang et al., arXiv:2404.09937).
+- **Selection by compression.** The entropy law (Yin et al., arXiv:2407.06645) selects data with a low compression ratio, that is high information. ZIP-FIT (Obbad et al., arXiv:2410.18194) uses gzip for task alignment. PreSelect (arXiv:2503.00808) scores data by how well it predicts capability.
+- **Hashed n-gram features.** DSIR (Xie et al., arXiv:2302.03169) weights data cheaply with hashed n-gram features.
+- **Limits.** Compression alone rewards random noise, which does not compress either. Word count is not information.
+
+### Deduplication
+- **Lexical.** MinHash (Broder, 1997) and suffix-array deduplication (Lee et al., arXiv:2107.06499) remove exact and near copies. `minhash-v1` in `noetaryn-text` is this family.
+- **Semantic.** SemDeDup (Abbas et al., arXiv:2303.09540) and D4 (Tirumala et al., arXiv:2308.12284) remove semantic duplicates by clustering embeddings of a pretrained model. Kazdan et al. (arXiv:2603.06603) show that semantic collisions accelerate with corpus size, so semantic redundancy grows faster than lexical redundancy.
+- **Limits.** Embeddings from a third-party model are excluded (ADR-027). NOETARYN's own latent space exists only after the backbone qualifies (stage 5). Lexical methods miss reordered and abridged copies.
+
+### Claim-level verification
+- **Atomic facts and claims.** FActScore (Min et al., arXiv:2305.14251) decomposes text into atomic facts and checks each one. FEVER (Thorne et al., arXiv:1803.05355) set the claim-verification task, and LLM-OASIS (arXiv:2411.19655) falsifies claims extracted from Wikipedia to test verifiers.
+- **Conflicting sources.** Truth discovery resolves conflicting claims by weighting source reliability and dependence (Li et al., arXiv:1505.02463). Knowledge conflicts within and between sources are surveyed by Xu et al. (arXiv:2403.08319).
+- **Limits.** Current claim verifiers decompose and judge with an LLM, and often look up the web for evidence. Truth discovery assumes structured claims.
+
+### Versioned policies and lineage
+- **Documentation.** Datasheets (Gebru et al., arXiv:1803.09010), data cards (Pushkarna et al., arXiv:2204.01075) and the Data Provenance Initiative (Longpre et al., arXiv:2310.16787) document datasets after the fact.
+- **Limits.** None of them binds each document decision to a pinned policy and reference.
+
+## Design
+The engine is the crate `noetaryn-admission`. It decides **units** under a pinned **policy** against a fitted **reference model** and an index of admitted **knowledge**. A unit is a corpus document (an article or a dialogue) or a memory record. Every decision is APPROVED, QUARANTINED or REJECTED (B4.md), with every reason that applies and every measured signal. Decisions are never collapsed into one score: each dimension has its own threshold, in response to arXiv:2606.07778.
+
+### Levels
+Qualification works at four levels:
+- the **source**: rights and review, which the catalog already enforces;
+- the **unit**: integrity, language and density;
+- the **claim**: novelty, support and conflict against admitted knowledge;
+- the **lineage**: the policy, reference and decision ledger bound into the output.
+
+### The reference model
+The engine has its own statistical language model. It is fitted only on a seeded sample of a pool the catalog has already admitted, and no other model is involved (ADR-027).
+- **Model.** A hashed word unigram and an interpolated bigram with absolute discounting. Its tables have fixed sizes, and its counts are exact integers, so a refit is byte-identical whatever the thread count.
+- **Function words.** The model's most frequent words are its function words. They replace the hand-written marker list of `en-v1`.
+- **Thresholds.** For every signal the policy names a quantile of the reference sample. The fitted model records the resulting thresholds, so a policy is a rule ("the 1st percentile") and the reference supplies the numbers.
+
+### Unit signals
+| Dimension | Signal | Replaces |
+|---|---|---|
+| Integrity | Control characters | Same check |
+| Language identity | Coverage: the share of words the reference vocabulary knows | Letter and ASCII shares, marker words |
+| Language quality | Contextual information gain: per-word entropy under the unigram minus per-word cross-entropy under the bigram, in bits | Marker words |
+| Structure | The share of words inside terminated sentences of at least three words | — |
+| Redundancy | The compression ratio of the text, and the share of repeated word 4-grams | — |
+| Information | The text's total contextual information in bits | Word count |
+| Provenance | Phrases that mark machine-generated or boilerplate text, listed in the policy | Hard-coded phrase list |
+
+### Original candidate: contextual information gain
+Contextual information gain measures how much the words of a text predict each other: bits per word under the unigram minus bits per word under the bigram.
+- **Why it can help.** Absolute perplexity (CCNet) conflates rare vocabulary with bad language, so specialized text looks like noise. A shuffled text keeps its vocabulary and its unigram entropy but loses the gain. A specialized text keeps the gain even when its vocabulary is rare.
+- **What would refute it.** A1's D1 detection, together with the false rejection rate on natural documents, tests it against CCNet's absolute threshold, fitted on the same model.
+
+### Original candidate: one claim index for novelty, deduplication and conflict
+Claims are sentences of 4–80 words.
+- **Canonical forms.** Each claim has two forms, built after its function words are dropped:
+  - the bag of its content words, with numbers kept;
+  - its content words in order, with every number masked; the numbers are kept as the claim's values.
+- **One index.** A single index of admitted claims answers three questions:
+  - **Novelty and semantic deduplication.** The share of a unit's claims whose bag is not yet admitted. A unit with too little that is new is rejected as redundant, and its ledger entry names the unit that first carried its claims.
+  - **Support.** The number of distinct origins already asserting a claim. Repeats from one origin add nothing, which keeps derivative reports from inflating support (B4.md).
+  - **Conflict.** A numeric claim whose masked form is admitted with different values from another unit. A claim is eligible only when at least two of its content words carry high self-information under the reference model, so generic templates ("the population was # at the # census") never conflict.
+- **Decision.** A unit with enough conflicting claims is quarantined, never rejected: a dispute is kept and resolved only by evidence (B4.md). The quarantined unit stays out of the training corpus until review.
+- **What would refute it.** A1's D5 and D6 detection, and the false rejection rate.
+- **Limits.**
+  - The forms are lexical: a true paraphrase with other words is not matched. The index's interface takes claim keys, so a learned representation from the qualified backbone can replace them through the same Innovation Gate (stage 7).
+  - Conflict detection covers numeric claims only.
+  - Sentence splitting is rule-based.
+
+### Policy and lineage
+- **Policy.** A canonical JSON document (RFC 8785) whose SHA-256 is its identity. It holds the quantiles, the claim thresholds, the provenance phrases and the engine version. A new rule is a new policy, and existing decisions are never rewritten.
+- **Reference model.** A derived manifest whose parent is the pool it was fitted from.
+- **Pool manifest.** An admitted pool names the policy and the reference model. Its leaves include the decision ledger, which records the decision, reasons and signals of every unit (including the ones it approves) but no raw text. The catalog records the lineage from raw sources through policy and reference to the admitted pool, its tokenizer and its tokens.
+
+### Memory admission
+A semantic record is a unit with one structured claim. Before registration, the engine checks:
+- the record's text, for integrity and language;
+- its claim, against the active claims of the same subject, relation and scope.
+
+The outcomes are:
+- an identical active claim rejects the record as a duplicate;
+- a different object with overlapping validity quarantines it, and it can be registered only as `disputed`;
+- a supersession is not a conflict.
+
+The assessment is stored with the registration.
+
+### Alternatives weighed
+- **Learned quality classifiers.** Excluded: their positive sets are labeled by other LLMs, and they measure style (arXiv:2510.00866, arXiv:2605.23721).
+- **Embedding-based semantic deduplication.** Excluded until NOETARYN's own latent space qualifies (ADR-027).
+- **Gopher rules with CCNet perplexity.** Kept as the strongest admissible alternative: it is the A1 alternative arm.
+- **Keeping `en-v1`.** The control arm.

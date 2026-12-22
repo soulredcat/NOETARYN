@@ -166,3 +166,10 @@
     Nothing reads B1's activations or layer structure, so a result carries over to the backbone without an adapter. Mechanisms that need the latent state itself, such as the neural-memory levels, are gated on the backbone.
   - **Evidence.** Every result names B1 as its substrate. A mechanism that passes its gates on B1 is qualified again on the backbone before it counts toward stage 8.
   - **Lifetime.** The B1 inference path belongs to the Transformer family and is removed with it (BACKBONE.md step 3, ROADMAP.md stage 9). Results obtained on B1 stay reproducible from their recorded revisions.
+- ADR-038 (2026-12-22): The design of the Unified Knowledge Admission Engine (docs/architecture/ADMISSION.md, ROADMAP.md stage 6).
+  - **One engine.** One crate, `noetaryn-admission`, decides corpus documents and memory records with one interface. Every decision is approved, quarantined or rejected, with all its reasons and measured signals, under a pinned policy.
+  - **Own measurements only.** Language identity, language quality and information density come from NOETARYN's own reference model. That model is fitted on a seeded sample of an admitted pool, and no other model is involved (ADR-027).
+  - **Many dimensions.** Each dimension has its own threshold, set as a quantile of the reference sample. No single composite quality score is formed.
+  - **One claim index.** It serves semantic deduplication, novelty, support counted by independent origin, and numeric conflict. A conflict quarantines; it never rejects.
+  - **Lineage.** Policies are canonical JSON identified by SHA-256. The reference model is a derived manifest of its pool. An admitted pool binds its policy, its reference model and a ledger of every decision.
+  - **Order.** The engine replaces `en-v1` only after it passes A1 (docs/experiments/A1.md), and `en-v1` is then removed (M5). Lexical claim keys are a prototype: a learned representation replaces them only through its own Innovation Gate.
