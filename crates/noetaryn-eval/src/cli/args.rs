@@ -187,6 +187,31 @@ pub(super) enum Cmd {
         #[arg(long)]
         dialogues_per_million: u32,
     },
+    /// Stage the non-English messages of one OpenAssistant tree file (its
+    /// bytes on standard input, from `noetaryn-store cas cat`) for A1.
+    AdmissionMessages {
+        /// The held-out pool's name.
+        #[arg(long)]
+        name: String,
+        /// SHA-256 of the tree file.
+        #[arg(long)]
+        tree: Digest,
+    },
+    /// Re-run the A1 admission exam (stage 6's Exit Gate) from a fresh
+    /// secret seed on a training pool already checked against this pool's
+    /// hold-out (a pool stream on standard input, from `noetaryn-data
+    /// export-pool`); sign its report and keep the seed and per-item ledger.
+    AdmissionExam {
+        /// The held-out pool's name.
+        #[arg(long)]
+        name: String,
+        /// SHA-256 of the checked training pool.
+        #[arg(long)]
+        train: Digest,
+        /// Staged OpenAssistant tree files, in order.
+        #[arg(long = "tree", required = true)]
+        trees: Vec<Digest>,
+    },
     /// Print the identities of a pool's held-out documents, one per line.
     HeldoutKeys {
         #[arg(long)]

@@ -11,6 +11,7 @@
 //! OpenSSH Ed25519 key. Decision rules and per-role submission slots are
 //! fixed when a protocol is declared, before the exam exists.
 
+pub mod admission;
 pub mod conversation;
 pub mod custody;
 pub mod exam;

@@ -111,6 +111,17 @@ python3 tools/evaluator/b1_holdout.py PRIVATE_ROOT UNSPLIT_SHA256
 
 The script verifies the installed signing key and signed receipts, binds the split to the identities' digest, checks current catalog admission and resumes from the evaluator's signed log. The private output directory is `PRIVATE_ROOT/data/private/b1/holdout-b1/`. Fit the tokenizer only after the signed training-pool check reports clean exclusion.
 
+## Admission exam (A1, stage 6)
+Stage 6's Exit Gate needs A1 (docs/experiments/A1.md) re-run from a seed no candidate saw. The evaluator holds the exam's harness. `en-v1` and the Gopher/CCNet alternative live there as frozen baselines of this exam only, and the decision rule is the pre-registered one.
+1. `admission-messages` reads one staged OpenAssistant tree file on standard input, checks its SHA-256 and keeps its non-English messages of at least 200 bytes. The statement carries their count.
+2. `admission-exam` reads a training pool as a pool stream. It runs only on a pool the hold-out's log signs as checked and excluded, so it never reads a held-out document. It runs once per training pool, because a second seed could only fish for a pass. It draws a fresh seed, decides every item in the three arms and signs the aggregate report. The seed and the per-item ledger stay in its state; the statement carries the ledger's SHA-256.
+
+The operator runs both after `b1_holdout.py`. The script verifies the signing key and every receipt and resumes from the signed log:
+
+```sh
+python3 tools/evaluator/a1_rerun.py PRIVATE_ROOT --tree TREE_SHA256 --tree TREE_SHA256
+```
+
 ## Conversation protocols (B1)
 
 A conversation protocol uses format `noetaryn.conversation-protocol`, version 1. Before any candidate is scored, it binds one named hold-out, the SHA-256 of a training pool already signed as excluded from that hold-out, its token manifest and tokenizer manifest, the tokenizer identity, the validation rate, the hash of the independently authored questions, a generation limit, fixed role slots and the same pre-registered verdict rules used for synthetic exams. Each role pins the model shape and completed training steps. A tuned role names its base role; its checkpoint must name a base checkpoint already scored under that role.
@@ -353,6 +364,8 @@ noetaryn-data export-pool --cas PRIVATE/cas --pool UNSPLIT | tools/evaluator/run
 tools/evaluator/run.sh heldout-keys --name b1 > held-out.txt
 noetaryn-data split --cas PRIVATE/cas --pool UNSPLIT --held-out held-out.txt
 noetaryn-data export-pool --cas PRIVATE/cas --pool TRAIN | tools/evaluator/run.sh check-pool --name b1 --train TRAIN
+noetaryn-store cas cat PRIVATE/cas TREE | tools/evaluator/run.sh admission-messages --name b1 --tree TREE
+noetaryn-data export-pool --cas PRIVATE/cas --pool TRAIN | tools/evaluator/run.sh admission-exam --name b1 --train TRAIN --tree TREE --tree TREE
 tools/evaluator/run.sh log --pool b1 > pool-receipts.jsonl
 ```
 
@@ -365,7 +378,12 @@ Unit tests cover:
 - protocol validation;
 - every rule kind;
 - held-out pools: seeded selection independent of pool order, refusal of empty hold-outs and of the wrong split, and checks that find a held-out document, an exact copy and a near duplicate, and refuse a training pool not derived from the held-out pool;
-- pool streams (`crates/noetaryn-text`): an altered or missing shard, bytes after the end, a missing end and another root are refused.
+- pool streams (`crates/noetaryn-text`): an altered or missing shard, bytes after the end, a missing end and another root are refused;
+- the A1 harness: every defect class, the Gopher rules, the `en-v1` rules and the decision rule.
+
+Given the seed of the candidate-side A1 run (EXPERIMENTS.md E012), the evaluator's harness reproduced that run's per-item ledger byte for byte and its aggregate report, reading the pool through the pool stream.
+
+The A1 commands ran end to end with the real binaries and the B1 data in a throwaway state directory. The exam was refused before a hold-out existed and before a passed training-pool check. A tree file with other bytes was refused, a staged tree could not be staged again, and the check of the B1 training pool against the throwaway hold-out was signed as unclean. With that check marked clean in the throwaway log, the exam drew a fresh seed, kept its ledger and signed a report that verified; a second run was refused. That seed was visible to the candidate side, so the run is a test, not the Exit Gate; it passed all four criteria.
 
 An end-to-end run of the held-out pool commands with the real binaries, in a throwaway state directory, held out 8 of 30 articles and 2 of 10 dialogues at 30%. The identities' SHA-256 matched the signed statement, a second hold-out under the same name was refused, a clean training pool was signed as clean, a pool with one held-out document copied under another key was signed with one exact violation, and all three statements verified.
 

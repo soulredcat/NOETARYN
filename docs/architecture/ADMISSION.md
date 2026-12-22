@@ -70,7 +70,7 @@ The Validation Gate passed on 2026-12-22. Every check recorded at entry holds:
 - **Numerics.** Every signal is finite on degenerate input.
 - **Memory path.** Against native PostgreSQL test catalogs it refuses duplicates and quarantines numeric conflicts, including two conflicting registrations at once. The database enforces both rules.
 
-The Exit Gate's last criterion is the independent evaluator's re-run of A1 from its own seed. Using the engine on the live catalog needs its owner-authorized migration to schema 7.
+The Exit Gate's last criterion is the independent evaluator's re-run of A1 from its own seed (docs/evaluation/EVALUATOR.md, "Admission exam"). The live catalog is at schema 7 since 2026-12-22 (ADR-039).
 
 ### Replacement in ingestion
 The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.

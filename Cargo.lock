@@ -613,8 +613,10 @@ name = "noetaryn-eval"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "flate2",
  "getrandom",
  "libc",
+ "noetaryn-admission",
  "noetaryn-catalog",
  "noetaryn-cognition",
  "noetaryn-learn",

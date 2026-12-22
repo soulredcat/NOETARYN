@@ -301,6 +301,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/memory/semantic/` | Independent reviewed-graph protocols, scan/path reference audit, bounded semantic context and frozen answer scoring |
 | `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
+| `crates/noetaryn-eval/src/admission/` | The independent A1 admission exam: draws from a pool stream and staged trees, defect classes, the frozen `en-v1` and Gopher/CCNet baselines, arms and the pre-registered decision rule |
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, candidates of either architecture family, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |

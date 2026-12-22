@@ -252,6 +252,8 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         }
         Cmd::Log { pool: Some(pool), .. } => pools::pool_log(&state, &pool),
         Cmd::Log { .. } => Err(invalid("name a protocol or a pool")),
+        Cmd::AdmissionMessages { name, tree } => pools::admission_messages(&state, &name, tree),
+        Cmd::AdmissionExam { name, train, trees } => pools::admission_exam(&state, &name, train, &trees),
         Cmd::Holdout { name, pool, articles_per_million, dialogues_per_million } => {
             pools::holdout(&state, &name, pool, Rates { articles_per_million, dialogues_per_million })
         }
