@@ -87,7 +87,7 @@ The gate conventions of BRAIN.md apply: matched parameters, training tokens and 
 - **Track A: synthetic recall**, trained from scratch per task:
   - MQAR in Zoology's setting (arXiv:2312.04927, appendix E): vocabulary 8,192, sequence lengths 64–512, key-value pairs up to N/4, a power-law query position; its unsaturated regime starts at D/d ≥ 0.5;
   - recall of 64 random pairs after a 6,400-token stream, with uncorrelated and with correlated keys (mean cosine similarity above 0.6);
-  - binding with 1 to 64 items at small width (Double-Take's setting).
+  - associative capacity in Double-Take's setting (arXiv:2610.13073, appendix C.1): MQAR instances with N ∈ {1, 2, 4, 8, 16, 32, 64} pairs at a memory width of 32. The paper's separate binding task (key and value at different positions, ten candidate outputs) is not specified enough to reproduce and is not used.
 - **Track B: language and long context.** The host at R5's shape trains on the admitted English corpus with contexts of several thousand tokens. It measures:
   - held-out bits per byte;
   - needle retrieval inserted into natural text at 4K–16K: UUID needles, multiple keys, multiple queries and multiple values (RULER's S-NIAH-3, MK, MQ and MV variants, arXiv:2404.06654);
@@ -117,7 +117,7 @@ Among qualifying arms, the highest mean recall wins; within 0.01, the lower FLOP
 - MQAR in Zoology's form: D pairs, each key once, then the keys again at even offsets of the query region with gaps drawn without replacement with probability ∝ (g + 1)^(a − 1), and random tokens elsewhere. A test reads every query's value back from the pairs, and finds most queries in the first quarter of the region, against a quarter for uniform gaps.
 - Recall after interference: target pairs of multi-token keys, distractor pairs up to the stream length, then every target key in random order. Correlated keys share a base token at each position with probability ρ; at ρ = 0.85 the keys agree at more than 0.6 of positions (the cosine of their positional one-hot codes), and at ρ = 0 at almost none.
 
-Binding in Double-Take's setting is not built yet: its definition is checked against the paper first.
+The capacity sweep in Double-Take's setting draws from the MQAR generator with N from 1 to 64. The paper fixes N and the width, but not the vocabulary or the sequence length; the pre-registration fixes those. An earlier version of this document called the sweep "binding"; reading the paper's appendix corrected it.
 
 ## Validation Gate (stage 7)
 - A float64 CPU reference of every write rule in the tournament, with CPU/GPU parity and gradient checks by finite differences, including through the inner loop and, where meta-learned, second order.
