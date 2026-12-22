@@ -28,6 +28,7 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
   - P5, probe and chat commands (training, its checkpoints, `backbone-train` and evaluator scoring are done);
   - P6, registered qualification against the Transformer;
   - P7, removal of the superseded family.
+- The backbone's disclosed pilot (BACKBONE.md, "Pilot") runs `tools/experiments/backbone/pilot.sh`; the pre-registration follows from its three seeds.
 - The backbone's gradient is ill-conditioned: under FP32 roundoff of the parameters the reference gradient moves by up to about 1e-2 of a tensor's scale, mostly through the Gated DeltaNet-2 output normalization of small readouts (BACKBONE.md, "Engine qualification"). This bounds reduced precision and must be examined before the BF16 engine.
 - The installed evaluator (revision bf9bc4e) predates backbone scoring and catalog schema 7. The next installation is built from 1ccce58 (`target/evaluator/build.json`) and waits for the owner's one command, the single step that stays with the owner (ADR-039): `sudo tools/evaluator/install.sh target/evaluator/release/noetaryn-evaluator`.
 

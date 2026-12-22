@@ -260,6 +260,10 @@ The Innovation and Validation Gates of ADR-035 run at the smallest scale that an
   3. The pre-registration, written before the candidates train, which fixes the decision rules.
   4. Training.
   5. Scoring by the independent evaluator, which must score both families on the same exam (P4, P5).
+- **Pilot (disclosed, ADR-028).** `tools/experiments/backbone/pilot.sh` fixes its rules before any run. It trains on fresh private data from R4's generator configuration and scores on an exam generated from the pilot's own seeds, candidate-side; the experiment's exam stays with the evaluator. Every run trains 2,000 steps of 128 sequences, a quarter of the budget, at R4's parameter count (d_ff 608: 10,780,319 parameters against 10,795,392), with isolated trace steps.
+  1. Learning rate: 6e-4 (R2's), 1.2e-3 and 2.4e-3 at two outer steps, seed 1. The lowest final validation bits per byte wins.
+  2. Recursion depth: one, two and three outer steps at that rate, seed 1. The highest mean reasoning accuracy over the pilot exam's in- and out-of-distribution families wins; within 0.01 of it, the fewest outer steps.
+  3. Seeds 2 and 3 at the chosen rate and depth. The pre-registration reports all three seeds and every run of the pilot.
 - **Criteria the pre-registration makes binding:**
   - **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.
   - **Retention and efficiency.** Retention of R4's accepted capabilities, capability per parameter and per training FLOP, and measured average depth with halting.
