@@ -80,9 +80,12 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   - Titans (arXiv:2501.00663): surprise-driven gradient writes with momentum and forgetting.
   - The MIRAS variants Moneta, Yaad and Memora: other bias objectives and retention gates.
   - Continuous Memory Machines (Regan et al., arXiv:2610.07907): matrix-valued short- and long-term memories on the Continuous Thought Machine, updated jointly.
-  - Plastic CTM (Sakana AI, 2026): synchronization-driven fast weights. Only secondary descriptions were reviewed so far, so its primary publication must be read before its protocol is registered.
-- **Limitations.** Deep test-time memories can diverge or collapse while their prediction loss looks normal (Léger et al., arXiv:2612.29065). CMM is so far evaluated on algorithmic and in-context tasks only.
-- **Innovation Gate.** One tournament at matched parameters, training tokens and FLOPs per token. Metrics: multi-query associative recall, recall after interference, held-out language-model loss and long-context retrieval. The winner is compared with the backbone without L2.
+  - Plastic CTM (Regan et al., TMLR 2026; Sakana AI project page "From Continuous Thought to Continuous Memory"): learned weights W plus a plastic matrix P. During inference, P accumulates the outer products of neuron-level outputs with a per-synapse decay taken from the learned synchronization decay. The synapse uses (W+P) normalized by its Frobenius norm. The page does not state when P resets; here it resets per episode.
+- **Limitations.**
+  - Deep test-time memories can diverge or collapse while their prediction loss looks normal (Léger et al., arXiv:2612.29065).
+  - CMM is so far evaluated on algorithmic, maze, few-shot and frozen-feature classification tasks, not on language.
+  - The systematic evaluation of plastic recurrent networks reports that the benefit of plasticity depends on the task and architecture, that some plastic models barely use their plasticity, and that the canonical maze-exploration benchmark is saturated under modern training. These findings come from the project page's summary of the TMLR paper.
+- **Innovation Gate.** One tournament at matched parameters, training tokens and FLOPs per token. Metrics: multi-query associative recall, recall after interference, held-out language-model loss and long-context retrieval. Every candidate is also run with its test-time writes disabled: a candidate whose score does not drop is not using its memory and fails. Saturated benchmarks are not used. The winner is compared with the backbone without L2.
 - **Validation Gate.** Write-size bounds and forgetting are tested; memory-state rank is monitored, with a test that a collapsed memory is detected; the memory writes have their own CPU/GPU parity and gradient checks.
 
 ### Episodic memory
@@ -126,7 +129,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 
 ### Neural plasticity
 - **Design.** Fast synaptic change during computation is one candidate mechanism of the neural-memory family, not a separate system. Plastic CTM and differentiable plasticity (Miconi et al., arXiv:1804.02464) are tested as L2 write rules beside gradient-based writes. Fast-weight programmers (Schlag et al., arXiv:2102.11174) are the theory that links them.
-- **Innovation Gate.** Inside the neural-memory tournament, with few-shot in-context learning added to its metrics.
+- **Innovation Gate.** Inside the neural-memory tournament, with few-shot in-context learning and continual learning added to its metrics, and with the same write-disabled control.
 - **Validation Gate.** As for the neural memory.
 
 ### Test-time adaptation (L3)
@@ -194,4 +197,4 @@ Stage 3 passes when:
 - every target system has its role, state, interfaces, sources, alternatives, Innovation Gate and Validation Gate recorded here;
 - the design decisions are recorded (ADR-036);
 - a reviewer who did not write this design checks it against MODERNIZATION.md and the B2, B3 and B4 functional objectives (M4), and the review is recorded;
-- the primary publications marked as unread (Plastic CTM) are read and the affected sections updated.
+- the systematic evaluation of plastic recurrent networks (Regan et al., TMLR 2026) is read in full, and the plasticity sections are checked against it rather than against the project page's summary.
