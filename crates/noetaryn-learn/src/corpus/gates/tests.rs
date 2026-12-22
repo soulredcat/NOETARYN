@@ -32,6 +32,26 @@ fn biographies_state_every_attribute_once() {
 }
 
 #[test]
+fn work_cities_compose_from_employer_records() {
+    let mut rng = Rng::stream(11, "two-hop");
+    let world = bio_world(&mut rng);
+    let without = [Attribute::BirthDate, Attribute::BirthCity, Attribute::University, Attribute::Major, Attribute::Employer];
+    for (i, p) in people(&mut rng, &world, 200, &mut std::collections::BTreeSet::new()).iter().enumerate() {
+        let wording = Wording { held_out: i % 2 == 1, shuffled: i % 3 == 0, full_name: true };
+        let bio = biography_of(&mut rng, &world, p, wording, &without);
+        assert_eq!(bio.matches(". ").count() + 1, without.len());
+        assert!(bio.contains(&p.value(&world, Attribute::Employer)));
+        let city = p.value(&world, Attribute::EmployerCity);
+        assert!(city == p.value(&world, Attribute::BirthCity) || !bio.contains(&city), "{bio}");
+        let record = employer_record(&mut rng, &world, p.employer, wording.held_out);
+        assert!(record.contains(&world.employers[p.employer].0) && record.contains(&city), "{record}");
+    }
+    let p = &people(&mut Rng::stream(12, "p"), &world, 1, &mut std::collections::BTreeSet::new())[0];
+    let full = Wording { held_out: false, shuffled: true, full_name: false };
+    assert_eq!(biography(&mut Rng::stream(13, "b"), &world, p, full), biography_of(&mut Rng::stream(13, "b"), &world, p, full, &ATTRIBUTES));
+}
+
+#[test]
 fn biography_wordings_split_into_train_and_held_out() {
     let mut rng = Rng::stream(4, "bio-wording");
     let world = bio_world(&mut rng);

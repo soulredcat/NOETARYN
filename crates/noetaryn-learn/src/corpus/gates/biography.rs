@@ -175,7 +175,14 @@ fn template(rng: &mut Rng, held_out: bool) -> usize {
 
 /// A biography stating each attribute once.
 pub fn biography(rng: &mut Rng, world: &BioWorld, p: &Person, wording: Wording) -> String {
-    let mut order = ATTRIBUTES;
+    biography_of(rng, world, p, wording, &ATTRIBUTES)
+}
+
+/// A biography stating each of `attributes` once, in that order unless
+/// shuffled. Without the employer's city, the work city is reached only
+/// through an employer record: two-hop composition over stored records.
+pub fn biography_of(rng: &mut Rng, world: &BioWorld, p: &Person, wording: Wording, attributes: &[Attribute]) -> String {
+    let mut order = attributes.to_vec();
     if wording.shuffled {
         for i in (1..order.len()).rev() {
             order.swap(i, rng.index(i + 1));
@@ -191,6 +198,17 @@ pub fn biography(rng: &mut Rng, world: &BioWorld, p: &Person, wording: Wording) 
         })
         .collect();
     sentences.join(" ")
+}
+
+/// A record of employer `e`'s city, in a training or held-out wording.
+pub fn employer_record(rng: &mut Rng, world: &BioWorld, e: usize, held_out: bool) -> String {
+    let (name, city) = (&world.employers[e].0, &world.cities[world.employers[e].1]);
+    match template(rng, held_out) {
+        0 => format!("{name} is based in {city}."),
+        1 => format!("{name} has its headquarters in {city}."),
+        2 => format!("The offices of {name} are in {city}."),
+        _ => format!("{city} is the home of {name}."),
+    }
 }
 
 /// A question of `attribute` and its answer.
