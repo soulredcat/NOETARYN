@@ -9,8 +9,6 @@ use noetaryn_store::{
 
 use crate::error::{bad_row, CatalogError};
 
-use super::*;
-
 /// How publication checks the referenced objects before committing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verification {
@@ -87,6 +85,8 @@ pub struct CatalogStatus {
     pub manifests: u64,
     pub publications: u64,
 }
+
+pub(super) const SAMPLE_LIMIT: usize = 20;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct IntegrityReport {

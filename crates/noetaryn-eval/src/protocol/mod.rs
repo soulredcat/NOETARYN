@@ -6,15 +6,11 @@
 //! exists.
 
 mod decide;
+mod limits;
 mod spec;
 #[cfg(test)]
 mod tests;
 
 pub use decide::*;
+pub use limits::*;
 pub use spec::*;
-
-pub const PROTOCOL_FORMAT: &str = "noetaryn.evaluation-protocol";
-pub const MAX_ANSWER_TOKENS: usize = 64;
-pub const MAX_ITEMS_PER_FAMILY: usize = 100_000;
-pub const MAX_DOCUMENTS: usize = 100_000;
-pub const MAX_SLOTS: u32 = 64;

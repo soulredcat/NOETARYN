@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Connecting, migrating and reporting the catalog's status.
+//! The catalog session: its connection, migration and status report.
 
 use tokio_postgres::{Client, NoTls};
 
@@ -8,6 +8,19 @@ use crate::error::CatalogError;
 use crate::database::migrations::{self, MigrationReport, LATEST_VERSION};
 
 use super::*;
+
+#[derive(Debug)]
+pub struct Catalog {
+    pub(super) client: Client,
+    pub(super) spec: ConnectionSpec,
+    pub(super) connection: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Catalog {
+    fn drop(&mut self) {
+        self.connection.abort();
+    }
+}
 
 impl Catalog {
     /// Connects without checking the schema version (used by `migrate`).

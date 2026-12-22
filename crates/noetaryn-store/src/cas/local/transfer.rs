@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Verified transfer of an exact physical representation between stores.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use crate::identity::digest::Digest;
 

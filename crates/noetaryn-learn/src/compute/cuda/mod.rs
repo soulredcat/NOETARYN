@@ -21,6 +21,8 @@
 //! docs/architecture/ACCELERATION.md.
 
 mod buffers;
+mod device;
+mod error;
 mod launch;
 pub mod attention;
 pub mod backbone;
@@ -29,61 +31,9 @@ pub mod infer;
 pub mod mixed;
 pub mod muon;
 
-use std::fmt;
-use std::io;
-
 use buffers::*;
 use launch::*;
 
 pub use buffers::DeviceMemory;
-
-#[derive(Debug)]
-pub struct GpuError(pub String);
-
-impl fmt::Display for GpuError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for GpuError {}
-
-impl From<GpuError> for io::Error {
-    fn from(e: GpuError) -> Self {
-        io::Error::other(e.0)
-    }
-}
-
-fn err(e: impl fmt::Debug) -> GpuError {
-    GpuError(format!("{e:?}"))
-}
-
-/// Serializes the tests that use the device. A stream capture in one test
-/// must not overlap the module loads, allocations or synchronizations of
-/// another in the same process: CUDA invalidates the capture.
-#[cfg(test)]
-fn device_lock() -> std::sync::MutexGuard<'static, ()> {
-    static DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    DEVICE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// True when the CUDA driver, NVRTC and cuBLASLt libraries can be loaded.
-pub fn libraries_present() -> Result<(), GpuError> {
-    // SAFETY: each call only tries to load the library and reports success.
-    let found = unsafe {
-        [
-            ("CUDA driver", cudarc::driver::sys::is_culib_present()),
-            ("NVRTC", cudarc::nvrtc::sys::is_culib_present()),
-            ("cuBLASLt", cudarc::cublaslt::sys::is_culib_present()),
-        ]
-    };
-    let missing: Vec<&str> = found.iter().filter(|(_, ok)| !ok).map(|(n, _)| *n).collect();
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(GpuError(format!(
-            "CUDA libraries not found: {} (install the CUDA 13.1 NVRTC and cuBLAS packages, which hold cuBLASLt; see docs/architecture/ACCELERATION.md)",
-            missing.join(", ")
-        )))
-    }
-}
+pub use device::*;
+pub use error::*;

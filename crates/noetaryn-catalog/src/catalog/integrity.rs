@@ -17,6 +17,9 @@ use crate::error::CatalogError;
 use super::*;
 use super::representations::CatalogedObject;
 
+/// Rows fetched per cursor round trip when streaming the object table.
+const FETCH_ROWS: usize = 10_000;
+
 impl Catalog {
     /// Checks that every cataloged object exists in the store with the
     /// recorded size (and, with [`Verification::Full`], the recorded digest).

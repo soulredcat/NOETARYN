@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Explicit episodic admission: the conversation record is inspected and
+//! staged, then registered with its checkpoint provenance and approval in
+//! the publication transaction.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{BufReader, Seek, SeekFrom};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use noetaryn_cognition::conversation::{inspect_record, RecordSummary};
+use noetaryn_store::{Digest, Manifest, ManifestKind, ObjectRef, ObjectStore};
+use tokio_postgres::Transaction;
+
+use crate::catalog::{Catalog, Verification};
+use crate::catalog::memory::MemoryRegistration;
+use crate::error::CatalogError;
+
+use super::types::{episode_error, from_millis, EpisodeApproval, EpisodeReceipt};
+
+const RECORD_ROLE: &str = "conversation.jsonl";
+const SUMMARY_ROLE: &str = "summary.json";
+
+pub(in crate::catalog) struct EpisodeRegistration {
+    record: Digest,
+    parent: Digest,
+    checkpoint: Digest,
+    created: SystemTime,
+    last_turn: SystemTime,
+    retain_until: SystemTime,
+    approval: EpisodeApproval,
+}
+
+impl EpisodeRegistration {
+    pub(in crate::catalog) async fn check_parent(&self, tx: &Transaction<'_>) -> Result<(), CatalogError> {
+        let found: bool = tx.query_one(
+            "WITH RECURSIVE tree(sha) AS (
+               SELECT $1::text UNION SELECT mo.object_sha256 FROM noetaryn.manifest_object mo
+               JOIN tree ON tree.sha=mo.manifest_sha256 WHERE mo.role='noetaryn.segment'
+             ) SELECT EXISTS (SELECT 1 FROM noetaryn.manifest m WHERE m.sha256=$1 AND m.kind='checkpoint')
+                 AND EXISTS (SELECT 1 FROM tree JOIN noetaryn.manifest_object mo ON mo.manifest_sha256=tree.sha
+                   WHERE mo.object_sha256=$2 AND mo.role<>'noetaryn.segment')",
+            &[&self.parent.to_hex(), &self.checkpoint.to_hex()]).await?.get(0);
+        if !found {
+            return Err(episode_error("the recorded checkpoint is absent from the declared checkpoint manifest"));
+        }
+        Ok(())
+    }
+
+    /// Called in the same transaction that commits the manifest references.
+    /// A repeated registration may verify its original approval, never reset
+    /// its retention or revoke an earlier revocation.
+    pub(in crate::catalog) async fn record(&self, tx: &Transaction<'_>, manifest: Digest) -> Result<(), CatalogError> {
+        let sha = manifest.to_hex();
+        let record = self.record.to_hex();
+        let parent = self.parent.to_hex();
+        let checkpoint = self.checkpoint.to_hex();
+        let inserted = tx.execute(
+            "INSERT INTO noetaryn.episode (manifest_sha256,record_sha256,checkpoint_manifest_sha256,checkpoint_sha256,
+                created_at,last_turn_at,retain_until,reviewer,approval_evidence)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (manifest_sha256) DO NOTHING",
+            &[&sha,&record,&parent,&checkpoint,&self.created,&self.last_turn,&self.retain_until,&self.approval.reviewer,&self.approval.evidence]).await?;
+        if inserted == 0 {
+            let equal: bool = tx.query_one(
+                "SELECT record_sha256=$2 AND checkpoint_manifest_sha256=$3 AND checkpoint_sha256=$4 AND
+                        created_at=$5 AND last_turn_at=$6 AND retain_until=$7 AND reviewer=$8 AND approval_evidence=$9
+                 FROM noetaryn.episode WHERE manifest_sha256=$1",
+                &[&sha,&record,&parent,&checkpoint,&self.created,&self.last_turn,&self.retain_until,&self.approval.reviewer,&self.approval.evidence]).await?.get(0);
+            if !equal {
+                return Err(episode_error("the episode already has a different immutable approval"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Verification over the opened file precedes durable staging. A changed
+/// file between inspection and the put cannot acquire the inspected identity.
+fn stage_record(cas: &dyn ObjectStore, path: PathBuf, max_line_bytes: usize) -> Result<(RecordSummary, ObjectRef, ObjectRef), CatalogError> {
+    let mut input = BufReader::new(File::open(path)?);
+    let summary = inspect_record(&mut input, max_line_bytes)?;
+    if !summary.complete_pairs || summary.assistant_turns == 0 || !summary.timestamps_complete || !summary.timestamps_monotonic {
+        return Err(episode_error("episode admission needs complete timestamped conversation pairs"));
+    }
+    input.seek(SeekFrom::Start(0))?;
+    let record = cas.put(&mut input)?;
+    if record.digest != summary.record_sha256 || record.bytes != summary.record_bytes {
+        return Err(episode_error("the record changed after inspection"));
+    }
+    let summary_bytes = serde_json::to_vec(&summary).map_err(|e| episode_error(e.to_string()))?;
+    let receipt = cas.put_bytes(&summary_bytes)?;
+    Ok((summary, ObjectRef { role: RECORD_ROLE.into(), sha256: record.digest, bytes: record.bytes },
+        ObjectRef { role: SUMMARY_ROLE.into(), sha256: receipt.digest, bytes: receipt.bytes }))
+}
+
+impl Catalog {
+    /// Admit an explicitly reviewed private conversation into episodic
+    /// storage. The checkpoint parent and record identity are verified in
+    /// the publication transaction; approval is distinct from training rights.
+    pub async fn register_episode(&mut self, cas: Arc<dyn ObjectStore>, path: PathBuf, parent: Digest,
+                                  approval: EpisodeApproval, max_line_bytes: usize, jobs: usize) -> Result<EpisodeReceipt, CatalogError> {
+        let retain_until = from_millis(approval.retain_until_unix_ms)?;
+        if approval.reviewer.trim().is_empty() || approval.evidence.trim().is_empty() || retain_until <= SystemTime::now() {
+            return Err(episode_error("episode admission requires explicit review evidence, a reviewer and a future retention deadline"));
+        }
+        let store = Arc::clone(&cas);
+        let (summary, record, record_summary) = tokio::task::spawn_blocking(move || stage_record(store.as_ref(), path, max_line_bytes)).await??;
+        let registration = EpisodeRegistration { record: record.sha256, parent, checkpoint: summary.checkpoint_sha256,
+            created: from_millis(summary.created_unix_ms.ok_or_else(|| episode_error("missing episode creation time"))?)?,
+            last_turn: from_millis(summary.last_recorded_unix_ms.ok_or_else(|| episode_error("missing episode turn time"))?)?,
+            retain_until, approval };
+        let attributes = BTreeMap::from([("format".into(), "noetaryn.episode/1".into()),
+            ("checkpoint".into(), summary.checkpoint_sha256.to_hex()), ("tokenizer".into(), summary.tokenizer.to_hex())]);
+        let summary_digest = record_summary.sha256;
+        let encoded = Manifest::new(ManifestKind::Episode, vec![parent], vec![record, record_summary], attributes)?.encode()?;
+        let receipt = self.publish_registered(cas, &encoded, Verification::Full, jobs, Some(MemoryRegistration::Episode(&registration))).await?;
+        Ok(EpisodeReceipt { episode: self.episode_info(&receipt.manifest).await?, summary: summary_digest,
+            newly_published: receipt.newly_published })
+    }
+}
