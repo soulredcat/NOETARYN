@@ -14,8 +14,8 @@
   in tools/; 300 for library modules; 400 for tests, SQL and CUDA sources.
 
 Without arguments (the pre-commit hook) the files staged for commit are
-checked against the placement and length rules, and the folder map against
-the index, the tree the commit records: untracked files that other work
+checked against the placement and length rules, and the indexed folder map
+against the index, the tree the commit records: untracked files that other work
 leaves in a shared checkout are not part of the commit. With --all, every
 tracked and untracked (not ignored) file. Exit status 1 on any violation.
 Standard library only; run with `python3 -I`.
@@ -50,8 +50,12 @@ def git(*args):
     return [line for line in out.split("\n") if line]
 
 
-def folder_map():
-    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+def folder_map(staged):
+    """Folders named in the AGENTS.md map: the indexed copy when checking a commit."""
+    if staged:
+        text = subprocess.run(["git", "-C", str(ROOT), "show", ":AGENTS.md"], check=True, capture_output=True, text=True).stdout
+    else:
+        text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     return {m.group(1) for m in map(MAP_ROW.match, text.split("\n")) if m}
 
 
@@ -104,9 +108,9 @@ def placement(path):
     return None
 
 
-def folder_problems(paths):
+def folder_problems(paths, staged):
     """Folder map coverage and folder sizes over the whole tree."""
-    mapped = folder_map()
+    mapped = folder_map(staged)
     counts, folders = {}, set()
     for path in paths:
         parent = PurePosixPath(path).parent
@@ -141,7 +145,7 @@ def main(argv):
         paths = everything
     else:
         paths = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR") if (ROOT / p).is_file()]
-    problems = folder_problems(everything)
+    problems = folder_problems(everything, argv != ["--all"])
     for path in sorted(set(paths)):
         where = placement(path)
         if where:
@@ -156,7 +160,7 @@ def main(argv):
     if problems:
         print(f"layout: {len(problems)} problem(s); see AGENTS.md", file=sys.stderr)
         return 1
-    print(f"layout: ok ({len(paths)} files checked, {len(folder_map())} mapped folders)")
+    print(f"layout: ok ({len(paths)} files checked, {len(folder_map(argv != ["--all"]))} mapped folders)")
     return 0
 
 
