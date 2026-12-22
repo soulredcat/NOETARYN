@@ -615,4 +615,15 @@ The result also shows two weaknesses of `uka-1`:
 Both are the starting point of the next policy, which needs its own pre-registration. Limits:
 - The natural documents were all admitted by `en-v1`, so its false rejection rate is near zero by construction.
 - The defect classes are synthetic, except for the non-English messages.
-- The exam is a candidate-side measurement until the independent evaluator re-runs it from its own seed (ADMISSION.md, Exit Gate).
+- The exam above is a candidate-side measurement. The independent re-run below is the decision.
+
+**Independent re-run (stage 6 Exit Gate).** The evaluator built from edc0438 (contracts/evaluator/installs.md) ran A1 on 2026-12-22 at 17:11 UTC. It used a seed only it holds, the same checked training pool (`aafb980f…`) and the same two tree files. It signed the report as entry 5 of its log; the receipt (SHA-256 `ad13ef05…c8644e`), the items and the ledger stay private. All four criteria passed:
+
+| | `en-v1` | Alternative | Engine |
+|---|---|---|---|
+| False rejection (anchors and natural documents) | 0.0% | 20.0% | 2.0% |
+| Macro detection (seven defective sets) | 13.0% | 67.1% | 78.1% |
+
+- The engine detected 94.4% of word salad, 93.6% of repetition, 31.2% of fragment lists, 99.6% of character noise, 90.4% of claim conflicts, 41.2% of abridged reordering and 96.0% of non-English messages.
+- Its margins are 65.1 points over `en-v1` (20 required) and 11.0 over the alternative (5 required), and no set fell below `en-v1`'s.
+- The candidate-side macro figures are reproduced within a point. Fragment lists fell from 45.2% to 31.2% on the new draw, which confirms them as `uka-1`'s weakest class.
