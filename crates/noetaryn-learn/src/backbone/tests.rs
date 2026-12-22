@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::network::{gradient, loss};
-use super::objective::{exit_steps, exits};
+use super::objective::exits;
 use super::*;
 use crate::model::Steps;
 use crate::support::rng::Rng;
@@ -88,12 +88,37 @@ fn isolated_steps_are_invariant_to_earlier_steps() {
 }
 
 #[test]
-fn exits_form_a_distribution_and_inference_exits_at_the_threshold() {
-    let p = exits(&[0.5, 0.5, 0.9]);
-    assert_eq!(p, vec![0.5, 0.25, 0.25]);
-    assert_eq!(exit_steps(&[vec![0.2, 0.6], vec![0.5, 0.5], vec![0.0, 0.0]], 0.5), vec![1, 0]);
-    let single = exits(&[0.3]);
-    assert_eq!(single, vec![1.0]);
+fn exits_form_a_distribution() {
+    assert_eq!(exits(&[0.5, 0.5, 0.9]), vec![0.5, 0.25, 0.25]);
+    assert_eq!(exits(&[0.3]), vec![1.0]);
+}
+
+/// The exit rule at its extremes, causality, and full depth before the
+/// first early exit: tokens that precede every halted token compute
+/// exactly what they compute at full depth.
+#[test]
+fn inference_halts_tokens_causally() {
+    let (layout, p) = perturbed(config(40, 12, Steps::Shared));
+    let mut rng = Rng::new(4);
+    let tokens: Vec<u32> = (0..12).map(|_| rng.below(40) as u32).collect();
+    let steps = layout.config.recursion.outer;
+    let (v, full) = (layout.config.vocab, infer(&layout, &p, &tokens, 1.0));
+    assert!(full.exits.iter().all(|&j| j == steps - 1));
+    assert!(infer(&layout, &p, &tokens, 1e-12).exits.iter().all(|&j| j == 0));
+    // At full depth, 1 − margin is each token's cumulative exit probability
+    // before the last step. A threshold below the largest one, above every
+    // earlier token's, halts that token first.
+    let before: Vec<f64> = full.margin.iter().map(|m| 1.0 - m).collect();
+    let k = (0..12).max_by(|&a, &b| before[a].total_cmp(&before[b])).unwrap();
+    assert!(k > 0, "{before:?}");
+    let threshold = (before[..k].iter().copied().fold(0.0, f64::max) + before[k]) / 2.0;
+    let mid = infer(&layout, &p, &tokens, threshold);
+    assert_eq!(mid.exits.iter().position(|&j| j < steps - 1), Some(k), "{:?}", mid.exits);
+    assert_eq!(mid.logits[..k * v], full.logits[..k * v]);
+    for len in [k + 1, 9, 12] {
+        let prefix = infer(&layout, &p, &tokens[..len], threshold);
+        assert_eq!((&prefix.logits[..], &prefix.exits[..]), (&mid.logits[..len * v], &mid.exits[..len]));
+    }
 }
 
 #[test]

@@ -181,11 +181,13 @@ fn backbone_check(a: BackboneCheckArgs) -> io::Result<()> {
     let gradient = gradient_check(&layout, &params, &window, weights, a.probes, a.step, a.seed, threads);
     let invariance = (config.steps == Steps::Isolated && config.vocab >= 257).then(|| step_invariance(&layout, &params)).transpose().map_err(invalid)?;
     let engine = a.device.map(|device| cuda_backbone::parity(&layout, &params, weights, device, 2, a.seed)).transpose()?;
+    let inference = a.device.map(|device| cuda_backbone::infer_parity(&layout, &params, device, 4, a.seed)).transpose()?;
     let optimizer = a.device.map(|device| muon::parity(&layout, &params, Hybrid::default(), device, 3, a.seed)).transpose()?;
-    write_json(&a.out, &json!({"config": config, "parameters": layout.parameters(), "noise": a.noise, "step": a.step, "gradient": gradient, "step_invariance": invariance, "engine": engine, "optimizer": optimizer}))?;
+    write_json(&a.out, &json!({"config": config, "parameters": layout.parameters(), "noise": a.noise, "step": a.step, "gradient": gradient, "step_invariance": invariance, "engine": engine, "inference": inference, "optimizer": optimizer}))?;
     let (engine_passed, optimizer_passed) = (engine.as_ref().is_none_or(|e| e.passed), optimizer.as_ref().is_none_or(|o| o.passed));
-    if !gradient.passed || invariance == Some(false) || !engine_passed || !optimizer_passed {
-        return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}, engine parity {engine_passed}, optimizer parity {optimizer_passed}", gradient.max_ratio)));
+    let inference_passed = inference.as_ref().is_none_or(|i| i.passed);
+    if !gradient.passed || invariance == Some(false) || !engine_passed || !inference_passed || !optimizer_passed {
+        return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}, engine parity {engine_passed}, inference parity {inference_passed}, optimizer parity {optimizer_passed}", gradient.max_ratio)));
     }
     Ok(())
 }

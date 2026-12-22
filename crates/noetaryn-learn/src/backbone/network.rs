@@ -9,9 +9,9 @@ use crate::model::slots;
 use crate::training::IGNORE_TARGET;
 
 use super::layout::{BackboneLayout, Stage};
-use super::objective::{exit_steps, objective, Loss, Objective};
+use super::objective::{objective, Loss, Objective};
 use super::ops::{matmul, normalize, normalize_backward, sigmoid, Normed};
-use super::stack::{stack, stack_backward, Ctx, StackTape};
+use super::stack::{stack, stack_backward, Ctx, Freeze, StackTape};
 
 struct Outer {
     z: Vec<StackTape>,
@@ -46,19 +46,19 @@ fn run(ctx: &Ctx<'_>, tokens: &[u32]) -> Pass {
     let d = c.d_model;
     let rows: Vec<f64> = tokens.iter().flat_map(|&t| p[layout.tok + t as usize * d..][..d].iter().copied()).collect();
     let x0 = normalize(&rows, None, d, true);
-    let (e, prelude) = stack(ctx, Stage::Prelude, x0.y.clone());
+    let (e, prelude) = stack(ctx, Stage::Prelude, x0.y.clone(), None);
     let zero = vec![0.0; e.len()];
     let (mut y, mut z) = (zero.clone(), zero);
     let mut outer = Vec::with_capacity(c.recursion.outer);
     for _ in 0..c.recursion.outer {
         let mut z_tapes = Vec::with_capacity(c.recursion.inner);
         for _ in 0..c.recursion.inner {
-            let (next, tape) = stack(ctx, Stage::Core, add(&add(&z, &y), &e));
+            let (next, tape) = stack(ctx, Stage::Core, add(&add(&z, &y), &e), None);
             z = next;
             z_tapes.push(tape);
         }
-        let (y_out, y_tape) = stack(ctx, Stage::Core, add(&y, &z));
-        let (cv, coda) = stack(ctx, Stage::Coda, y_out.clone());
+        let (y_out, y_tape) = stack(ctx, Stage::Core, add(&y, &z), None);
+        let (cv, coda) = stack(ctx, Stage::Coda, y_out.clone(), None);
         let head = normalize(&cv, Some(&p[layout.head_norm..][..d]), d, true);
         let yk = normalize(&y_out, None, d, true);
         let lambda = yk.y.chunks_exact(d).map(|r| sigmoid(r.iter().zip(&p[layout.halt_w..][..d]).map(|(a, b)| a * b).sum::<f64>() + p[layout.halt_b])).collect();
@@ -94,14 +94,87 @@ pub(crate) fn loss(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets
     objective(&mut logits(layout, p64, &pass), &lambda, targets.unwrap_or(&window[1..]), scale, weights, false).0
 }
 
-/// Logits at each token's inference exit (`tokens × vocab`).
-pub fn readout(layout: &BackboneLayout, p: &[f32], tokens: &[u32]) -> Vec<f64> {
+/// Inference of one sequence under the exit rule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inference {
+    /// Logits of each token at its exit step (`tokens × vocab`).
+    pub logits: Vec<f64>,
+    /// The outer step at which each token exits.
+    pub exits: Vec<usize>,
+    /// Per token, the smallest distance of its cumulative exit probability
+    /// from the threshold over the steps before the last at which it
+    /// decided (the last step exits unconditionally): how close its exit
+    /// came to another step.
+    pub margin: Vec<f64>,
+}
+
+/// Inference of `tokens`: each token exits at the first outer step whose
+/// cumulative exit probability reaches `threshold` (the last step at the
+/// latest). From then on it repeats that step: in every later outer step
+/// the input of each of its sublayers is the one of its exit step, and its
+/// outputs are discarded, so later tokens read its final keys, values and
+/// recurrent contributions. A threshold of 1 runs every token to full depth.
+pub fn infer(layout: &BackboneLayout, p: &[f32], tokens: &[u32], threshold: f64) -> Inference {
     let (p64, slots) = (widen(p), slots_of(layout, tokens));
-    let pass = run(&Ctx { layout, p: &p64, slots: &slots }, tokens);
-    let all = logits(layout, &p64, &pass);
-    let lambda: Vec<Vec<f64>> = pass.outer.iter().map(|o| o.lambda.clone()).collect();
-    let v = layout.config.vocab;
-    exit_steps(&lambda, layout.config.recursion.halt_threshold).iter().enumerate().flat_map(|(t, &j)| all[j][t * v..(t + 1) * v].to_vec()).collect()
+    let ctx = Ctx { layout, p: &p64, slots: &slots };
+    let (c, rows) = (&layout.config, tokens.len());
+    let (d, v, steps) = (c.d_model, c.vocab, c.recursion.outer);
+    let emb: Vec<f64> = tokens.iter().flat_map(|&t| p64[layout.tok + t as usize * d..][..d].iter().copied()).collect();
+    let (e, _) = stack(&ctx, Stage::Prelude, normalize(&emb, None, d, true).y, None);
+    let emb_t: Vec<f64> = (0..d).flat_map(|j| (0..v).map(move |t| (t, j))).map(|(t, j)| p64[layout.tok + t * d + j]).collect();
+    let (mut y, mut z) = (vec![0.0; rows * d], vec![0.0; rows * d]);
+    let mut out = Inference { logits: vec![0.0; rows * v], exits: vec![steps - 1; rows], margin: vec![f64::INFINITY; rows] };
+    let (mut halted, mut rest, mut cumulative) = (vec![false; rows], vec![1.0; rows], vec![0.0; rows]);
+    // Per application of an outer step (z_0..z_{n-1}, y, coda), the sublayer inputs halted tokens repeat.
+    let mut held: Vec<Vec<Vec<f64>>> = Vec::new();
+    for j in 0..steps {
+        let freeze = |app: usize| held.get(app).map(|inputs| Freeze { halted: &halted, inputs });
+        let mut tapes = Vec::with_capacity(c.recursion.inner + 2);
+        for app in 0..c.recursion.inner {
+            let (next, tape) = stack(&ctx, Stage::Core, add(&add(&z, &y), &e), freeze(app).as_ref());
+            z = next;
+            tapes.push(tape);
+        }
+        let (y_out, tape) = stack(&ctx, Stage::Core, add(&y, &z), freeze(c.recursion.inner).as_ref());
+        tapes.push(tape);
+        let (cv, tape) = stack(&ctx, Stage::Coda, y_out.clone(), freeze(c.recursion.inner + 1).as_ref());
+        tapes.push(tape);
+        let head = normalize(&cv, Some(&p64[layout.head_norm..][..d]), d, true);
+        let yk = normalize(&y_out, None, d, true);
+        let active: Vec<usize> = (0..rows).filter(|&t| !halted[t]).collect();
+        let last = j + 1 == steps;
+        for &t in &active {
+            let lambda = sigmoid(yk.y[t * d..][..d].iter().zip(&p64[layout.halt_w..][..d]).map(|(a, b)| a * b).sum::<f64>() + p64[layout.halt_b]);
+            cumulative[t] += if last { rest[t] } else { rest[t] * lambda };
+            rest[t] *= 1.0 - lambda;
+            if !last {
+                out.margin[t] = out.margin[t].min((cumulative[t] - threshold).abs());
+            }
+            if cumulative[t] >= threshold || last {
+                out.exits[t] = j;
+                let row = &head.y[t * d..][..d];
+                for (tok, logit) in out.logits[t * v..][..v].iter_mut().enumerate() {
+                    *logit = (0..d).map(|i| row[i] * emb_t[i * v + tok]).sum();
+                }
+            }
+        }
+        if held.is_empty() {
+            held = tapes.iter().map(|tape| tape.inputs().map(<[f64]>::to_vec).collect()).collect();
+        } else {
+            for (store, tape) in held.iter_mut().zip(&tapes) {
+                for (rows_held, input) in store.iter_mut().zip(tape.inputs()) {
+                    for &t in &active {
+                        rows_held[t * d..][..d].copy_from_slice(&input[t * d..][..d]);
+                    }
+                }
+            }
+        }
+        for &t in &active {
+            halted[t] = out.exits[t] == j;
+        }
+        y = y_out;
+    }
+    out
 }
 
 /// Forward and backward of one window: the loss and the full gradient of

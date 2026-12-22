@@ -275,12 +275,13 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/compute/cuda/infer/` | FP32 evaluation on the device: batched document scoring and greedy decoding with a key-value cache, agreeing with the CPU scorer; one sequence extended incrementally with its full logits |
 | `crates/noetaryn-learn/src/compute/cuda/mixed/` | The mixed-precision training step: FP32 master weights, BF16 tensor-core products, fused row kernels, micro-batches |
 | `crates/noetaryn-learn/src/compute/cuda/backbone/` | The backbone engine prototype on CUDA: FP32 forward and backward of batches (stacks, attention, Gated DeltaNet-2, SwiGLU, recursion, head and objective), its parity check against the CPU reference, and the training stepper |
+| `crates/noetaryn-learn/src/compute/cuda/backbone/infer/` | Backbone inference on CUDA under the exit rule: the exit and freeze kernels' driver, the readout, the scorer for documents and greedy decoding, and its parity check against the reference inference |
 | `crates/noetaryn-learn/src/compute/cuda/backbone/kernels/` | The engine's NVRTC kernels: row operations and the objective, the attention core, the Gated DeltaNet-2 convolution and recurrence |
 | `crates/noetaryn-learn/src/compute/cuda/muon/` | The backbone's Muon/AdamW hybrid update on the device (FP32 Newton–Schulz products) and its parity check against the CPU reference |
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
 | `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend, validation in bits per byte, and resumable checkpoints |
 | `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |
-| `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring, explicit target windows, interval statistics and pre-registered verdict rules |
+| `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring of both families (the backbone's reference scorer under its exit rule), explicit target windows, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
 | `crates/noetaryn/` | Crate: the `noetaryn` command line over frozen checkpoints (local only) |
 | `crates/noetaryn/src/` | Binary root, shared incremental decoder and command dispatch |
@@ -300,7 +301,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/exam/` | Exposure keys, exam generation with exposure exclusion, scoring |
 | `crates/noetaryn-eval/src/protocol/` | Protocol specification and validation, decisions |
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
-| `crates/noetaryn-eval/src/cli/` | Evaluator commands, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
+| `crates/noetaryn-eval/src/cli/` | Evaluator commands, candidates of either architecture family, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
 | `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, complete reviewed-record context assembly, lexical retrieval, reviewed source identities, semantic and procedural records |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |

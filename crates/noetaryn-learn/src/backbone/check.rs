@@ -10,7 +10,7 @@ use crate::model::Steps;
 use crate::support::rng::Rng;
 
 use super::network::{gradient, loss};
-use super::{readout, BackboneLayout, Objective};
+use super::{infer, BackboneLayout, Objective};
 
 /// Relative tolerance between the analytic and the numeric derivative.
 pub const TOLERANCE: f64 = 1e-4;
@@ -107,6 +107,6 @@ pub fn step_invariance(layout: &BackboneLayout, params: &[f32]) -> Result<bool, 
     if long.len() > c.ctx {
         return Err(format!("step invariance needs a context of at least {} tokens", long.len()));
     }
-    let last = |tokens: &[u32]| readout(layout, params, tokens)[(tokens.len() - 1) * c.vocab..].to_vec();
+    let last = |tokens: &[u32]| infer(layout, params, tokens, c.recursion.halt_threshold).logits[(tokens.len() - 1) * c.vocab..].to_vec();
     Ok(last(&short) == last(&long))
 }

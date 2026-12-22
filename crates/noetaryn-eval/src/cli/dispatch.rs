@@ -7,13 +7,10 @@ use std::io;
 use std::time::Instant;
 
 use noetaryn_eval::custody::{self, ensure_dir, invalid, write_new, State};
-use noetaryn_eval::exam::{self, Exam, ExamMetrics, Exposure, ExposureSet, ExposureSummary};
+use noetaryn_eval::exam::{Exam, ExamMetrics, Exposure, ExposureSet, ExposureSummary};
 use noetaryn_eval::holdout::Rates;
-use noetaryn_eval::protocol::{decide, Protocol, Scoring};
+use noetaryn_eval::protocol::{decide, Protocol};
 use noetaryn_eval::sign::{self};
-use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
-use noetaryn_learn::evaluation::scoring::ModelScorer;
-use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -142,38 +139,27 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             if scores.iter().any(|st| st["candidate"]["sha256"] == candidate_sha.as_str()) {
                 return Err(invalid("this checkpoint was already scored in this protocol"));
             }
-            let loaded = load_frozen_checkpoint(&bytes)?;
+            let candidate = Candidate::load(&bytes)?;
             let candidate_bytes = bytes.len();
             drop(bytes);
-            loaded.config.require_tokenizer_v1()?;
+            candidate.require_tokenizer_v1()?;
             let (exam, exam_sha) = d.exam()?;
-            let ctx = loaded.layout.config.ctx;
+            let ctx = candidate.ctx();
             let need = exam.longest_prompt() + d.protocol.exam.max_answer_tokens;
             if need > ctx {
                 return Err(invalid(format!("the candidate's context ({ctx}) is shorter than the exam needs ({need})")));
             }
             let started = Instant::now();
-            let (spec, params) = (&d.protocol.exam, &loaded.params);
-            let metrics: ExamMetrics = match spec.scoring {
-                Scoring::Cpu => exam::score(&mut ModelScorer { layout: &loaded.layout, params }, &exam, &r.interface, spec.max_answer_tokens, threads())?,
-                Scoring::Cuda => {
-                    let mut device = InferEngine::new(&loaded.layout, params, 0, EVALUATION_SHARE).map_err(io::Error::from)?;
-                    exam::score(&mut device, &exam, &r.interface, spec.max_answer_tokens, threads())?
-                }
-            };
+            let spec = &d.protocol.exam;
+            let metrics: ExamMetrics = candidate.score(&exam, &r.interface, spec.max_answer_tokens, spec.scoring, threads())?;
+            let mut identity = candidate.record();
+            identity["sha256"] = json!(candidate_sha);
+            identity["bytes"] = json!(candidate_bytes);
             let body = json!({
                 "exam": {"sha256": exam_sha},
                 "role": role,
                 "label": label,
-                "candidate": {
-                    "sha256": candidate_sha,
-                    "bytes": candidate_bytes,
-                    "parameters": loaded.layout.total,
-                    "model": loaded.config.model,
-                    "train_seed": loaded.config.seed,
-                    "train_steps": loaded.config.steps,
-                    "checkpoint_step": loaded.step,
-                },
+                "candidate": identity,
                 "interface": r.interface,
                 "scoring": spec.scoring,
                 "declared_training_shards": r.training_shards,

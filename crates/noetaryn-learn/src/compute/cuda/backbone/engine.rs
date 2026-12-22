@@ -16,7 +16,8 @@ use crate::training::IGNORE_TARGET;
 
 use super::super::{err, int, long, Buf, GpuError, A};
 use super::device::Dev;
-use super::stack::{self, Ctx, Meta};
+use super::infer::Halt;
+use super::stack::{self, Ctx, Freeze, Meta};
 use super::tape::{Dims, Normed, Scratch, StackTape};
 
 /// Limits of the kernels (rows.cu, delta.cu).
@@ -26,16 +27,16 @@ const MAX_TAPS: usize = 16;
 
 /// Per outer step: the coda, the head's normalized rows, the gate's
 /// normalized answer latent.
-struct Outer {
-    coda: StackTape,
+pub(super) struct Outer {
+    pub coda: StackTape,
     head: Normed,
     yk: Normed,
 }
 
 /// Batch inputs and the activations outside the stacks.
-struct Batch {
+pub(super) struct Batch {
     tok: Buf<i32>,
-    target: Buf<i32>,
+    pub target: Buf<i32>,
     /// Rows of each distinct token, for the embedding gradient.
     order: Buf<i32>,
     start: Buf<i32>,
@@ -43,9 +44,9 @@ struct Batch {
     raw: Buf<f32>,
     x0: Normed,
     zero: Buf<f32>,
-    lambda: Buf<f32>,
+    pub lambda: Buf<f32>,
     dlambda: Buf<f32>,
-    logits: Buf<f32>,
+    pub logits: Buf<f32>,
     loss: Buf<f32>,
 }
 
@@ -65,16 +66,16 @@ struct Back {
 /// of `ctx + 1` tokens. Every reduction has a fixed order, so a gradient is
 /// reproducible on the same device and libraries.
 pub struct BackboneEngine {
-    dev: Dev,
-    layout: BackboneLayout,
-    x: Dims,
-    meta: Meta,
+    pub(super) dev: Dev,
+    pub(super) layout: BackboneLayout,
+    pub(super) x: Dims,
+    pub(super) meta: Meta,
     prelude: StackTape,
     /// Core applications in order: per outer step `inner` on z, then one on y.
-    core: Vec<StackTape>,
-    outer: Vec<Outer>,
+    pub(super) core: Vec<StackTape>,
+    pub(super) outer: Vec<Outer>,
     scratch: Scratch,
-    batch: Batch,
+    pub(super) batch: Batch,
     back: Back,
 }
 
@@ -136,7 +137,7 @@ impl BackboneEngine {
 
     /// Uploads the tokens, targets, slots and embedding rows of `windows`;
     /// returns the number of distinct tokens and of predicted targets.
-    fn load(&self, windows: &[Vec<u32>], targets: Option<&[u32]>) -> Result<(usize, usize), GpuError> {
+    pub(super) fn load(&self, windows: &[Vec<u32>], targets: Option<&[u32]>) -> Result<(usize, usize), GpuError> {
         let (t, rows) = (self.x.t, self.x.rows);
         if windows.len() != self.x.seqs || windows.iter().any(|w| w.len() != t + 1) || targets.is_some_and(|m| m.len() != rows) {
             return Err(GpuError(format!("a batch is {} windows of {} tokens (and {rows} targets)", self.x.seqs, t + 1)));
@@ -185,7 +186,7 @@ impl BackboneEngine {
     pub unsafe fn gradient(&self, params: u64, grads: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
         let (distinct, count) = self.load(windows, targets)?;
         let c = Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads, meta: &self.meta };
-        self.forward(&c)?;
+        self.forward(&c, None)?;
         self.objective(true, scale, weights)?;
         self.backward(&c, distinct)?;
         self.loss_sum(count)
@@ -199,7 +200,7 @@ impl BackboneEngine {
     /// length on the engine's stream.
     pub unsafe fn loss(&self, params: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
         let (_, count) = self.load(windows, targets)?;
-        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads: 0, meta: &self.meta })?;
+        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads: 0, meta: &self.meta }, None)?;
         self.objective(false, scale, weights)?;
         self.loss_sum(count)
     }
@@ -218,32 +219,37 @@ impl BackboneEngine {
         Ok(Loss { value, nll, count })
     }
 
-    fn forward(&self, c: &Ctx<'_>) -> Result<(), GpuError> {
+    /// The forward pass; with `halt`, under its exit rule.
+    pub(super) fn forward(&self, c: &Ctx<'_>, halt: Option<&Halt>) -> Result<(), GpuError> {
         let (dev, x, b, l) = (c.dev, self.x, &self.batch, &self.layout);
         let (n, d) = (x.rows * x.d, x.d);
         dev.each("gather_rows", n, &[A::P(c.at(l.tok)), A::P(b.tok.ptr), long(n), int(d), A::P(b.raw.ptr)])?;
         dev.rows("norm_forward", x.rows, &[A::P(b.raw.ptr), A::P(0), int(d), A::I(1), A::P(b.x0.y.ptr), A::P(b.x0.inv.ptr)])?;
         dev.copy(self.prelude.sources[0].v.ptr, b.x0.y.ptr, n)?;
-        stack::forward(c, &self.prelude)?;
+        stack::forward(c, &self.prelude, None)?;
+        let freeze = |j: usize, app: usize| halt.filter(|_| j > 0).map(|h| Freeze { exit: h.exit.ptr, step: j, held: &h.held[app] });
         let e = self.prelude.out.ptr;
         let (mut y, mut z) = (b.zero.ptr, b.zero.ptr);
         let mut core = self.core.iter();
         for (j, o) in self.outer.iter().enumerate() {
-            for _ in 0..l.config.recursion.inner {
+            for app in 0..l.config.recursion.inner {
                 let tape = core.next().expect("core tapes");
                 dev.each("add3", n, &[A::P(z), A::P(y), A::P(e), long(n), A::P(tape.sources[0].v.ptr)])?;
-                stack::forward(c, tape)?;
+                stack::forward(c, tape, freeze(j, app))?;
                 z = tape.out.ptr;
             }
             let tape = core.next().expect("core tapes");
             dev.each("add3", n, &[A::P(y), A::P(z), A::P(0), long(n), A::P(tape.sources[0].v.ptr)])?;
-            stack::forward(c, tape)?;
+            stack::forward(c, tape, freeze(j, l.config.recursion.inner))?;
             y = tape.out.ptr;
             dev.copy(o.coda.sources[0].v.ptr, y, n)?;
-            stack::forward(c, &o.coda)?;
+            stack::forward(c, &o.coda, freeze(j, l.config.recursion.inner + 1))?;
             dev.rows("norm_forward", x.rows, &[A::P(o.coda.out.ptr), A::P(c.at(l.head_norm)), int(d), A::I(1), A::P(o.head.y.ptr), A::P(o.head.inv.ptr)])?;
             dev.rows("norm_forward", x.rows, &[A::P(y), A::P(0), int(d), A::I(1), A::P(o.yk.y.ptr), A::P(o.yk.inv.ptr)])?;
             dev.rows("halt_forward", x.rows, &[A::P(o.yk.y.ptr), A::P(c.at(l.halt_w)), A::P(c.at(l.halt_b)), int(d), A::P(b.lambda.at(j * x.rows))])?;
+            if let Some(h) = halt {
+                dev.each("halt_update", x.rows, &[A::P(b.lambda.ptr), A::P(h.exit.ptr), int(x.rows), int(j), int(self.outer.len()), A::F(h.threshold)])?;
+            }
             dev.mm_dx((x.rows, x.vocab, d), o.head.y.ptr, c.at(l.tok), b.logits.at(j * x.rows * x.vocab), false)?;
         }
         Ok(())

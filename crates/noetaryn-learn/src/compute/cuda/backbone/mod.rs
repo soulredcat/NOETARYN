@@ -12,6 +12,7 @@ mod attention;
 mod delta;
 mod device;
 mod engine;
+mod infer;
 mod parity;
 mod stack;
 mod stepper;
@@ -20,5 +21,6 @@ mod tape;
 mod tests;
 
 pub use engine::BackboneEngine;
+pub use infer::{infer_parity, BackboneInference, InferParity, Readout};
 pub use parity::{parity, EngineParity};
 pub use stepper::BackboneStepper;

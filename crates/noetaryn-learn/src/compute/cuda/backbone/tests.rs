@@ -117,3 +117,53 @@ fn device_training_resumes_bit_for_bit() {
     run(split.path(), 2, false);
     assert!(whole == run(split.path(), 4, true), "the resumed device run's checkpoint differs");
 }
+
+/// Device inference follows the reference exit rule: with shared and
+/// isolated steps, at the layout's threshold and at full depth.
+#[test]
+fn inference_matches_the_reference() {
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    for steps in [Steps::Shared, Steps::Isolated] {
+        for threshold in [0.5, 1.0] {
+            let mut config = layout(steps).config;
+            config.recursion.halt_threshold = threshold;
+            let layout = BackboneLayout::new(config);
+            let mut params = layout.init(5);
+            layout.perturb(&mut params, &mut Rng::stream(5, "infer-test"), 0.1);
+            let report = infer_parity(&layout, &params, 0, 3, 9).unwrap();
+            let outer = layout.config.recursion.outer as f64;
+            assert!(report.passed && 2 * report.ambiguous < report.rows, "{steps:?} {threshold}: {report:?}");
+            assert!(if threshold == 1.0 { report.mean_depth == outer } else { report.mean_depth < outer }, "{report:?}");
+        }
+    }
+}
+
+/// The device scorer agrees with the reference scorer on documents and
+/// greedy continuations.
+#[test]
+fn device_scorer_agrees_with_the_reference() {
+    use crate::evaluation::backbone::BackboneScorer;
+    use crate::evaluation::scoring::Scorer;
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    let layout = layout(Steps::Isolated);
+    let mut params = layout.init(5);
+    layout.perturb(&mut params, &mut Rng::stream(6, "scorer-test"), 0.1);
+    let mut rng = Rng::new(8);
+    let docs: Vec<Vec<u32>> = [5, 17, 30, 9].iter().map(|&n| std::iter::once(256).chain((1..n).map(|_| rng.below(256) as u32)).collect()).collect();
+    let mut reference = BackboneScorer { layout: &layout, params: &params };
+    let mut device = BackboneInference::new(0, &layout, &params, 3).unwrap();
+    let (want, got) = (reference.doc_bits(&docs, 4).unwrap(), device.doc_bits(&docs, 1).unwrap());
+    for (w, g) in want.iter().zip(&got) {
+        assert!(w.1 == g.1 && (w.0 - g.0).abs() <= 1e-4 * w.0, "{want:?} vs {got:?}");
+    }
+    let prompts: Vec<Vec<u32>> = docs.iter().map(|d| d[..4].to_vec()).collect();
+    assert_eq!(reference.greedy(&prompts, 6, 4).unwrap(), device.greedy(&prompts, 6, 1).unwrap());
+}

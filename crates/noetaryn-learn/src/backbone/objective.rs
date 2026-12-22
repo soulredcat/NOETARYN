@@ -110,18 +110,3 @@ pub(super) fn objective(logits: &mut [Vec<f64>], lambda: &[Vec<f64>], targets: &
     }
     (loss, dlambda)
 }
-
-/// Each token's inference exit: the first outer step whose cumulative exit
-/// probability reaches `threshold`.
-pub(super) fn exit_steps(lambda: &[Vec<f64>], threshold: f64) -> Vec<usize> {
-    (0..lambda[0].len())
-        .map(|t| {
-            let gates: Vec<f64> = lambda.iter().map(|l| l[t]).collect();
-            let mut cumulative = 0.0;
-            exits(&gates).iter().position(|&q| {
-                cumulative += q;
-                cumulative >= threshold
-            }).unwrap_or(gates.len() - 1)
-        })
-        .collect()
-}

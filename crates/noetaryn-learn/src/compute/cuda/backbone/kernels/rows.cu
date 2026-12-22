@@ -287,3 +287,60 @@ extern "C" __global__ void objective(float* logits, const float* lambda, const i
         for (int i = threadIdx.x; i < vocab; i += THREADS) row[i] = (expf(row[i] - mx[j]) / sm[j] - (i == t ? 1.0f : 0.0f)) * k[j];
     }
 }
+
+// Inference: a row that exited before `step` repeats its exit step, so its
+// sublayer input (rows × d) is the same sublayer's input in that step,
+// held[exit[r]].
+extern "C" __global__ void freeze_rows(float* hn, const float* const* held, const int* exit, int step, long n, int d) {
+    for (long i = blockIdx.x * (long)blockDim.x + threadIdx.x; i < n; i += (long)gridDim.x * blockDim.x) {
+        int e = exit[i / d];
+        if (e >= 0 && e < step) hn[i] = held[e][i];
+    }
+}
+
+// The exit rule after outer step `step`: an active row (exit −1) exits when
+// its cumulative exit probability, recomputed in double from the gates
+// (steps × rows), reaches `threshold`, or at the last step.
+extern "C" __global__ void halt_update(const float* lambda, int* exit, int rows, int step, int steps, float threshold) {
+    for (int r = blockIdx.x * blockDim.x + threadIdx.x; r < rows; r += gridDim.x * blockDim.x) {
+        if (exit[r] >= 0) continue;
+        double rest = 1.0, cumulative = 0.0;
+        for (int j = 0; j <= step; j++) {
+            double l = lambda[(long)j * rows + r];
+            cumulative += j == steps - 1 ? rest : rest * l;
+            rest *= 1.0 - l;
+        }
+        if (cumulative >= threshold || step == steps - 1) exit[r] = step;
+    }
+}
+
+// One block per row: at the row's exit step, the NLL of its target (0 when
+// negative) and the first arg max of its logits; and its exit margin, the
+// smallest distance of the cumulative exit probability from the threshold
+// over the steps before the last up to its exit. Writes rows × 3.
+extern "C" __global__ void exit_readout(const float* logits, const float* lambda, const int* exit, const int* target, int rows, int vocab, int steps, float threshold, float* out) {
+    int r = blockIdx.x, e = exit[r], t = target[r];
+    const float* row = logits + ((long)e * rows + r) * vocab;
+    float m = NEG_INF;
+    for (int i = threadIdx.x; i < vocab; i += THREADS) m = fmaxf(m, row[i]);
+    m = block_max(m);
+    float acc = 0.0f, first = (float)vocab;
+    for (int i = threadIdx.x; i < vocab; i += THREADS) {
+        acc += expf(row[i] - m);
+        if (row[i] == m) first = fminf(first, (float)i);
+    }
+    float sum = block_sum(acc);
+    first = -block_max(-first);
+    if (threadIdx.x == 0) {
+        double rest = 1.0, cumulative = 0.0, margin = 1e300;
+        for (int j = 0; j <= e && j < steps - 1; j++) {
+            double l = lambda[(long)j * rows + r];
+            cumulative += rest * l;
+            rest *= 1.0 - l;
+            margin = fmin(margin, fabs(cumulative - threshold));
+        }
+        out[3 * r] = t >= 0 ? logf(sum) + m - row[t] : 0.0f;
+        out[3 * r + 1] = first;
+        out[3 * r + 2] = (float)margin;
+    }
+}

@@ -3,6 +3,7 @@
 //! interval statistics and the pre-registered verdict rules. Independent
 //! evaluation is the separate `noetaryn-eval` crate.
 
+pub mod backbone;
 pub mod scoring;
 pub mod stats;
 pub mod verdict;

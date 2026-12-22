@@ -24,11 +24,12 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 - The owner directed replacing the conventional Transformer components with a hybrid Gated DeltaNet-2 backbone: hybrid RoPE/NoPE, RMSNorm with QK-Norm, gated grouped-query attention, adaptive SwiGLU, Attention Residuals, adaptive latent recurrence with hierarchical recursive reasoning and learned halting, the Muon/AdamW hybrid and a multi-objective developmental objective.
 - P1 (CPU reference) and P3 (the Muon/AdamW hybrid, FP32 prototype with GPU parity) are done and checked by `noetaryn-learn backbone-check`. Open:
   - P2b, the optimized CUDA engine (the FP32 prototype, P2a, is done);
-  - P4, inference;
-  - P5, evaluation, probe and chat commands (training, its checkpoints and `backbone-train` are done);
+  - P4 optimizations: skipping halted rows and incremental decoding (the exit rule, its device prototype and evaluator scoring are done);
+  - P5, probe and chat commands (training, its checkpoints, `backbone-train` and evaluator scoring are done);
   - P6, registered qualification against the Transformer;
   - P7, removal of the superseded family.
 - The backbone's gradient is ill-conditioned: under FP32 roundoff of the parameters the reference gradient moves by up to about 1e-2 of a tensor's scale, mostly through the Gated DeltaNet-2 output normalization of small readouts (BACKBONE.md, "Engine qualification"). This bounds reduced precision and must be examined before the BF16 engine.
+- The evaluator installed for the independent runs predates backbone scoring; scoring a backbone candidate there needs the next evaluator installation (the owner's sudo, contracts/evaluator/installs.md).
 
 Open after B0 (GOAL.md, ADR-023):
 - Generalization beyond the trained lengths is the open reasoning problem (E005):

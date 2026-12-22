@@ -229,8 +229,8 @@ pub(super) struct BackboneCheckArgs {
     #[arg(long, default_value_t = 0.3)]
     pub(super) deep_supervision: f64,
     /// CUDA device on which the GPU paths are compared with the reference
-    /// (the engine and the Muon/AdamW update); without it the check runs on
-    /// the CPU only.
+    /// (the engine, its inference under the exit rule, and the Muon/AdamW
+    /// update); without it the check runs on the CPU only.
     #[arg(long)]
     pub(super) device: Option<usize>,
     #[arg(long)]

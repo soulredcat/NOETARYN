@@ -3,7 +3,8 @@
 //! stack's sources are its input and every sublayer output. Each sublayer
 //! reads a depth mixture of the sources (Attention Residuals), normalizes it
 //! with RMSNorm and applies its mixer or feed-forward network. The stack's
-//! output is a final depth mixture.
+//! output is a final depth mixture. At inference, halted tokens repeat
+//! earlier sublayer inputs ([`Freeze`]).
 
 use crate::model::Slot;
 
@@ -41,8 +42,23 @@ pub(super) struct StackTape {
     out_alpha: Vec<f64>,
 }
 
+/// Halted tokens of an inference pass: the normalized input of every
+/// sublayer of a halted row is taken from `inputs` (one `rows × d` buffer per
+/// sublayer, in order) instead of being computed.
+pub(super) struct Freeze<'a> {
+    pub halted: &'a [bool],
+    pub inputs: &'a [Vec<f64>],
+}
+
+impl StackTape {
+    /// The normalized input of every sublayer, in order.
+    pub(super) fn inputs(&self) -> impl Iterator<Item = &[f64]> {
+        self.subs.iter().map(|(_, s)| s.hn.y.as_slice())
+    }
+}
+
 /// Runs `stage` on `u` (`rows × d`); returns its output and its tape.
-pub(super) fn stack(ctx: &Ctx<'_>, stage: Stage, u: Vec<f64>) -> (Vec<f64>, StackTape) {
+pub(super) fn stack(ctx: &Ctx<'_>, stage: Stage, u: Vec<f64>, freeze: Option<&Freeze<'_>>) -> (Vec<f64>, StackTape) {
     let (layout, p) = (ctx.layout, ctx.p);
     let c = &layout.config;
     let d = c.d_model;
@@ -52,7 +68,13 @@ pub(super) fn stack(ctx: &Ctx<'_>, stage: Stage, u: Vec<f64>) -> (Vec<f64>, Stac
         for ffn_part in [false, true] {
             let (res, norm) = if ffn_part { (plan.ffn_res, plan.ffn_norm) } else { (plan.mix_res, plan.mix_norm) };
             let (h, alpha) = depth_mix(&p[res..][..d], &sources, d);
-            let hn = normalize(&h, Some(&p[norm..][..d]), d, true);
+            let mut hn = normalize(&h, Some(&p[norm..][..d]), d, true);
+            if let Some(f) = freeze {
+                let held = &f.inputs[subs.len()];
+                for t in (0..f.halted.len()).filter(|&t| f.halted[t]) {
+                    hn.y[t * d..][..d].copy_from_slice(&held[t * d..][..d]);
+                }
+            }
             let (v, kind) = match (ffn_part, plan.mixer) {
                 (true, _) => {
                     let (v, cache) = ffn(p, plan.ffn, &hn.y, d, c.d_ff);

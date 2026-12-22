@@ -63,13 +63,27 @@ fn keys(c: &Ctx<'_>, tape: &StackTape, s: usize) -> Result<(), GpuError> {
 }
 
 /// Runs the stack on `tape.sources[0].v`, already filled, into `tape.out`.
-pub(super) fn forward(c: &Ctx<'_>, tape: &StackTape) -> Result<(), GpuError> {
+/// Halted rows of an inference pass at outer step `step`: rows whose exit
+/// step (`exit`) precedes it take each sublayer input from that sublayer's
+/// input in their exit step (`held[l]`, the addresses of sublayer `l`'s
+/// input in every outer step).
+#[derive(Clone, Copy)]
+pub(super) struct Freeze<'a> {
+    pub exit: u64,
+    pub step: usize,
+    pub held: &'a [Buf<u64>],
+}
+
+pub(super) fn forward(c: &Ctx<'_>, tape: &StackTape, freeze: Option<Freeze<'_>>) -> Result<(), GpuError> {
     let (dev, rows, d) = (c.dev, c.x.rows, c.x.d);
     keys(c, tape, 0)?;
     for (l, sub) in tape.subs.iter().enumerate() {
         let (b, res, norm) = part(c, tape, l);
         dev.rows("mix_forward", rows, &[A::P(tape.vals.ptr), A::P(tape.keys.ptr), int(l + 1), A::P(c.at(res)), int(d), A::P(sub.h.ptr), A::P(sub.alpha.ptr)])?;
         dev.rows("norm_forward", rows, &[A::P(sub.h.ptr), A::P(c.at(norm)), int(d), A::I(1), A::P(sub.hn.y.ptr), A::P(sub.hn.inv.ptr)])?;
+        if let Some(f) = freeze {
+            dev.each("freeze_rows", rows * d, &[A::P(sub.hn.y.ptr), A::P(f.held[l].ptr), A::P(f.exit), int(f.step), long(rows * d), int(d)])?;
+        }
         let (plan, out) = (&c.layout.stage(tape.stage)[b], tape.sources[l + 1].v.ptr);
         match &sub.mix {
             Mix::Ffn(t) => ffn_forward(c, plan.ffn, sub.hn.y.ptr, t, out)?,

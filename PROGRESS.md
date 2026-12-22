@@ -55,6 +55,11 @@
   - Resumed runs write the same checkpoint as uninterrupted runs, byte for byte, on the CPU reference and on the device. Each device update matches the reference update from the same state.
   - A short run on R4's training data lowered the loss and resumed from its checkpoint.
   - The Rust workspace tests, including native PostgreSQL and CUDA, passed with clean clippy.
+- Backbone inference (P4 prototype, docs/architecture/BACKBONE.md, "Inference"):
+  - `backbone::infer` defines the exit rule: a token exits at the first outer step whose cumulative exit probability reaches τ, and in every later step each sublayer repeats the token's input from its exit step. Tests show that τ = 1 is full depth, that early exits leave earlier tokens bitwise unchanged, and that inference is causal.
+  - `compute/cuda/backbone/infer` applies the rule on the device. `backbone-check --device` compares it with the reference: exits and arg max match, and NLL agrees within the reference's own FP32 sensitivity. Rows within 1e-4 of the threshold are counted, not compared.
+  - `evaluation::backbone::BackboneScorer` (reference) and `BackboneInference` (device) score documents and greedy continuations and agree with each other. `noetaryn-evaluator score` reads backbone checkpoints by their declared format.
+  - The prototype computes every row; it reports mean exit depth as the work that skipping would save. Skipping and incremental decoding follow profiling (ADR-035).
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.
