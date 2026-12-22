@@ -100,6 +100,8 @@ Every arm with retrieval also runs with retrieval off and with a shuffled store.
 
 The thresholds are fixed in the pre-registration after a disclosed pilot, and never changed afterwards (M8).
 
+**Built (stage 7).** The biography generator (`corpus::synth::biography` in `noetaryn-learn`): bioS's six attributes and vocabulary sizes (200 cities, 300 universities, 100 majors, 263 employers, each employer in one city), invented names and places, unique full names across blocks, shuffled order and full-name wordings, and training and held-out templates for biographies and questions.
+
 ## Validation Gate (stage 7)
 - Indexes rebuild from the catalog bit for bit, and a tombstoned record disappears from every index.
 - Attribution reproduces: ρ recomputed from stored keys equals the logged value.

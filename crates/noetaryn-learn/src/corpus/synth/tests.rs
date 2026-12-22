@@ -271,3 +271,42 @@ fn chain_letter_budget_and_invalid_bindings() {
         assert_eq!(chain_queries(bad), None);
     }
 }
+
+#[test]
+fn biographies_state_every_attribute_once() {
+    let mut rng = Rng::stream(3, "bio");
+    let world = bio_world(&mut rng);
+    assert_eq!((world.cities.len(), world.universities.len(), world.majors.len(), world.employers.len()), (200, 300, 100, 263));
+    let mut taken = std::collections::BTreeSet::new();
+    let block = people(&mut rng, &world, 500, &mut taken);
+    let next = people(&mut rng, &world, 500, &mut taken);
+    let names: HashSet<String> = block.iter().chain(&next).map(Person::name).collect();
+    assert_eq!(names.len(), 1000, "full names are unique across blocks");
+    for (i, p) in block.iter().enumerate() {
+        let wording = Wording { held_out: i % 2 == 1, shuffled: i % 3 == 0, full_name: i % 4 == 0 };
+        let bio = biography(&mut rng, &world, p, wording);
+        assert_eq!(bio.matches(". ").count() + 1, ATTRIBUTES.len(), "{bio}");
+        assert!(bio.is_ascii());
+        for a in ATTRIBUTES {
+            assert!(bio.contains(&p.value(&world, a)), "{a:?}: {bio}");
+            let (q, answer) = question(&mut rng, &world, p, a, wording.held_out);
+            assert!(q.contains(&p.name()) && q.ends_with('?') && answer == p.value(&world, a));
+        }
+        assert_eq!(bio.matches(&p.name()).count() == ATTRIBUTES.len(), wording.full_name || p.first == p.last, "{bio}");
+    }
+}
+
+#[test]
+fn biography_wordings_split_into_train_and_held_out() {
+    let mut rng = Rng::stream(4, "bio-wording");
+    let world = bio_world(&mut rng);
+    let p = people(&mut rng, &world, 1, &mut std::collections::BTreeSet::new()).remove(0);
+    let collect = |rng: &mut Rng, held_out| -> HashSet<String> {
+        (0..200).map(|_| biography(rng, &world, &p, Wording { held_out, shuffled: false, full_name: true }).split(". ").next().unwrap().to_string()).collect()
+    };
+    let (train, held) = (collect(&mut rng, false), collect(&mut rng, true));
+    assert_eq!((train.len(), held.len()), (2, 2));
+    assert!(train.is_disjoint(&held));
+    let again = bio_world(&mut Rng::stream(4, "bio-wording"));
+    assert_eq!(again, world);
+}
