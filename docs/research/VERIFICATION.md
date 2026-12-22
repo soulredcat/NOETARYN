@@ -79,14 +79,16 @@ Results that bear on the design:
 
 **V2. Support discounted for dependence, decided by grounded semantics.**
 - The support of claim a is N_eff(a) = Σ_{s∈S(a)} Π_{s'∈Pre(s)} (1 − c · P(s ~ s')). P(s ~ s') is Dong et al.'s copy probability computed over the catalog: claims two sources share that are verified count as shared true values, shared claims that were refuted or superseded as shared false values, and conflicting claims as different values. P = 1 on recorded provenance edges, so derivations from one origin, including the system's own, count once.
-- An attack links two claims that conflict in the same scope and validity interval. Supersession is not an attack.
+- Two claims conflict if they give one relation of one subject different values at a common time in the same scope. A claim attacks a conflicting claim of no greater strength (preference-based argumentation, Amgoud and Cayrol 2002): strength 3 for direct evidence or an exact check, 2 for N_eff ≥ τ, 1 otherwise, and 0 for a query no source asserted. The stronger side of a conflict wins and equals stay undecided. Supersession is not an attack.
 - The statuses:
   - verified: an exact check or direct evidence, and accepted in the grounded extension;
   - supported: N_eff ≥ τ, and accepted;
+  - unverified: accepted on less support;
   - disputed: undecided in the grounded extension;
   - superseded: a later valid claim with direct evidence;
-  - unverified: everything else;
-  - unknown: no record.
+  - refuted: rejected in the grounded extension, so a stronger claim contradicts it;
+  - unknown: no record and no conflicting claim.
+- Refuted is separate from unverified because the two call for opposite answers: a claim with too little support may be true, while a refuted one is contradicted by better evidence.
 - **Prediction.** With 0% to 80% copiers and provenance stripped, the number of copiers needed to promote a false claim to supported grows at least fivefold over the admission engine's distinct-origin count (ADMISSION.md, "Support"). Recall of supported claims in worlds of independent sources falls by at most 2 points.
 - **Refuted if** there is no gain once provenance is stripped. Falsifiers with an error rate near zero are expected to defeat both rules; they are reported, not excluded.
 
@@ -103,7 +105,7 @@ The gate conventions of BRAIN.md apply. Every item is generated from seeds with 
 **The claim world.**
 - 10,000 entities and 50 relations with validity intervals; 20% of facts appear exactly once (the condition of Kalai et al.).
 - Sources with error rates 0.05, 0.2 and 0.4; copiers with copy probability 0.5 and 0.8; falsifiers as in Dong et al.
-- Every claim carries a gold label among the six statuses.
+- Every claim carries a gold label among the seven statuses.
 - **Arithmetic:** claims a op b = c and chains of 2 to 5 steps, with false values off by one, with swapped digits or with changed units.
 - **Logic:** rule bases in the style of ProofWriter, under closed and open worlds, trained at depth up to 3 and tested at depth 5, with two sampling distributions over the same problems to expose shortcuts.
 - **Time:** generated successions, contradictions and different contexts that the system must tell apart.
@@ -122,7 +124,7 @@ The gate conventions of BRAIN.md apply. Every item is generated from seeds with 
   - V3.
 
 **Metrics.**
-- Accuracy and macro-F1 over the six statuses, and the confusion between contradiction and scope.
+- Accuracy and macro-F1 over the seven statuses, and the confusion between contradiction and scope.
 - Support inflation, and the falsification cost: the copiers needed to promote a false claim.
 - Brier score, log score, adaptive class-wise ECE, and the area under the risk–coverage curve.
 - Realized against target error per group.
@@ -131,7 +133,7 @@ The gate conventions of BRAIN.md apply. Every item is generated from seeds with 
 
 **Decision rule.** An arm qualifies only if all of these hold:
 1. **Reproducible.** Every verdict reproduces from its stored evidence.
-2. **Verification.** Macro-F1 over the six statuses on the adversarial and held-out-template splits exceeds the learned-only verifier's by the evaluator's `exceeds` rule in at least two of three seeds, and is not worse in distribution.
+2. **Verification.** Macro-F1 over the seven statuses on the adversarial and held-out-template splits exceeds the learned-only verifier's by the evaluator's `exceeds` rule in at least two of three seeds, and is not worse in distribution.
 3. **Confidence.** Brier and log scores on the held-out-template split are better than raw probabilities' and temperature scaling's. The realized error per group stays within α plus the registered margin.
 
 The thresholds and margins are fixed in the pre-registration after a disclosed pilot measures seed noise (ADR-028), and never changed afterwards (M8). An arm that fails is recorded, and the stage-6 claim index keeps its distinct-origin support until a successor qualifies.
@@ -143,6 +145,6 @@ The thresholds and margins are fixed in the pre-registration after a disclosed p
 - The calibration maps are versioned, and the independent evaluator measures them on its own exams.
 
 ## Work before the gate
-- A generator of the claim world, with the evaluator holding its exam seeds. Built so far (`crates/noetaryn-verify/src/world`): arithmetic claims and chains of one to five operations, plain or with units, false by one, by swapped digits or by an unconverted unit; rule bases in the style of ProofWriter with a planted chain of the requested depth among distractors, under both worlds and both samplings; temporal pairs drawn uniformly over contradiction, succession, different context and agreement. Each kind has two training and two held-out wordings, and every label comes from the exact engines. Still to build: the sources, copiers and falsifiers over entities and relations, the six statuses, and the adversarial and contrastive variants.
+- A generator of the claim world, with the evaluator holding its exam seeds. Built so far (`crates/noetaryn-verify/src/world`): arithmetic claims and chains of one to five operations, plain or with units, false by one, by swapped digits or by an unconverted unit; rule bases in the style of ProofWriter with a planted chain of the requested depth among distractors, under both worlds and both samplings; temporal pairs drawn uniformly over contradiction, succession, different context and agreement. Each kind has two training and two held-out wordings, and every label comes from the exact engines. The catalog (`world::catalog`) holds entities whose functional relations change over time, independent sources at the gate's error rates, primary records, copiers and falsifiers that jointly promote one false value per target segment, with a fifth of the segments asserted exactly once; its gold statuses (`world::status`) apply the definitions of V2 with the true origins, which the verifier must infer. Still to build: the adversarial and contrastive variants.
 - A parser trained from scratch from claims to solver programs, and the solvers: arithmetic, propositional and first-order logic, and interval reasoning for time.
 - Catalog support for attacks, validity intervals and copy probabilities beside the claim index.

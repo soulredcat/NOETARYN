@@ -99,3 +99,83 @@ fn held_out_wordings_differ_from_training_wordings() {
     let held: BTreeSet<_> = (0..200).map(|_| logic_item(&mut g, 1, World::Closed, Sampling::Balanced, Templates::HeldOut).unwrap().template).collect();
     assert!(train.is_disjoint(&held) && train.len() == 2 && held.len() == 2);
 }
+
+fn small() -> WorldConfig {
+    WorldConfig { entities: 600, relations: 20, slots_per_entity: 3, ..WorldConfig::gate() }
+}
+
+#[test]
+fn catalogs_reproduce_and_record_true_origins() {
+    let world = catalog(&mut Seeded::stream(6, "catalog"), &small());
+    assert_eq!(world, catalog(&mut Seeded::stream(6, "catalog"), &small()));
+    assert_eq!(world.names.iter().collect::<BTreeSet<_>>().len(), world.names.len());
+    let campaign = world.sources.len() as u32;
+    for (a, &origin) in world.assertions.iter().zip(&world.origins) {
+        let claim = world.claims[a.claim as usize];
+        match world.sources[a.source as usize] {
+            Source::Record => assert!(world.holds(&claim) && origin == 0),
+            Source::Independent { .. } => assert_eq!(origin, a.source),
+            Source::Copier { parent, .. } => assert_eq!(origin, parent),
+            Source::Falsifier { parent } => assert!(origin == parent || (origin == campaign && !world.holds(&claim))),
+        }
+    }
+    // About a fifth of the true segments are asserted by exactly one source.
+    let mut count = std::collections::BTreeMap::new();
+    for a in &world.assertions {
+        let c = world.claims[a.claim as usize];
+        *count.entry((c.entity, c.relation, c.interval)).or_insert(0) += 1;
+    }
+    let once = count.values().filter(|&&n| n == 1).count() as f64 / world.facts.len() as f64;
+    assert!((0.15..0.35).contains(&once), "{once}");
+}
+
+#[test]
+fn gold_statuses_follow_their_definitions() {
+    let world = catalog(&mut Seeded::stream(7, "gold"), &small());
+    let gold = Gold::new(&world, 2);
+    let mut origins = vec![BTreeSet::new(); world.claims.len()];
+    for (a, &o) in world.assertions.iter().zip(&world.origins) {
+        origins[a.claim as usize].insert(o);
+    }
+    let mut seen = BTreeSet::new();
+    for (c, status) in gold.status.iter().enumerate() {
+        let claim = &world.claims[c];
+        seen.insert(*status);
+        match status {
+            Status::Verified => assert!(world.holds(claim) && origins[c].contains(&0)),
+            Status::Supported => assert!(origins[c].len() >= 2 && !origins[c].contains(&0)),
+            Status::Unverified => assert!(origins[c].len() < 2),
+            Status::Refuted => assert!((0..world.claims.len()).any(|d| world.claims[d].conflicts(claim) && matches!(gold.status[d], Status::Verified | Status::Supported | Status::Unverified | Status::Superseded))),
+            Status::Disputed => assert!((0..world.claims.len()).any(|d| world.claims[d].conflicts(claim) && gold.status[d] == Status::Disputed)),
+            Status::Superseded => assert!(claim.interval.end().is_some()),
+            Status::Unknown => panic!("asserted claims have a record"),
+        }
+    }
+    assert_eq!(seen.len(), 6, "{seen:?}");
+    // Verified claims are true, and copies alone never make a claim supported.
+    let precision = |s: Status| {
+        let of: Vec<usize> = (0..world.claims.len()).filter(|&c| gold.status[c] == s).collect();
+        of.iter().filter(|&&c| world.holds(&world.claims[c])).count() as f64 / of.len() as f64
+    };
+    assert_eq!(precision(Status::Verified), 1.0);
+    assert!(precision(Status::Supported) > precision(Status::Unverified), "{} {}", precision(Status::Supported), precision(Status::Unverified));
+    assert!(precision(Status::Refuted) < 0.5, "{}", precision(Status::Refuted));
+}
+
+#[test]
+fn status_items_cover_every_status() {
+    let world = catalog(&mut Seeded::stream(8, "items"), &small());
+    let gold = Gold::new(&world, 2);
+    let mut g = Seeded::stream(8, "draw");
+    let mut seen = BTreeSet::new();
+    for i in 0..700 {
+        let templates = if i % 2 == 0 { Templates::Train } else { Templates::HeldOut };
+        let item = status_item(&mut g, &world, &gold, templates);
+        assert_eq!(item.status, gold.query(&world, &item.claim));
+        assert_eq!(item.truth, world.holds(&item.claim));
+        assert!(item.text.contains(&world.names[item.claim.entity as usize]) && item.text.contains(&relation_name(item.claim.relation)));
+        assert_eq!(item.template < 2, templates == Templates::Train);
+        seen.insert(item.status);
+    }
+    assert_eq!(seen.len(), 7, "{seen:?}");
+}

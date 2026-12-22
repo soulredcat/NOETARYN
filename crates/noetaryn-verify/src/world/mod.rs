@@ -8,16 +8,23 @@
 //!   with swapped digits or in another unit;
 //! - `logic`: rule bases in the style of ProofWriter, by proof depth, world
 //!   and sampling;
-//! - `time`: contradictions, successions, different contexts and agreement.
+//! - `time`: contradictions, successions, different contexts and agreement;
+//! - `catalog`: entities, timelines and sources, with independent sources,
+//!   primary records, copiers and falsifiers;
+//! - `status`: the gold statuses of its claims, and items to verify.
 
 mod arith;
+mod catalog;
 mod logic;
 mod seeded;
+mod status;
 mod time;
 
 pub use arith::*;
+pub use catalog::*;
 pub use logic::*;
 pub use seeded::*;
+pub use status::*;
 pub use time::*;
 
 use serde::{Deserialize, Serialize};
