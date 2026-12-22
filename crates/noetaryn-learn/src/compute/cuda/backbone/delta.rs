@@ -86,6 +86,31 @@ pub(super) fn branches(pred: &[i32], t: usize) -> Result<Vec<i32>, GpuError> {
     Ok(branch)
 }
 
+/// Per row `a`, the rows whose τ-th predecessor along the chains is `a`
+/// (τ = 0 is the row itself), as entries `row · taps + τ` in row order: the
+/// offsets of each row's entries (rows + 1) and the entries.
+pub(super) fn successors(pred: &[i32], taps: usize) -> (Vec<i32>, Vec<i32>) {
+    let chain = |row: usize| std::iter::successors(Some(row), |&a| usize::try_from(pred[a]).ok()).take(taps);
+    let mut start = vec![0i32; pred.len() + 1];
+    for row in 0..pred.len() {
+        for a in chain(row) {
+            start[a + 1] += 1;
+        }
+    }
+    for a in 0..pred.len() {
+        start[a + 1] += start[a];
+    }
+    let mut fill: Vec<usize> = start.iter().map(|&s| s as usize).collect();
+    let mut succ = vec![0i32; start[pred.len()] as usize];
+    for row in 0..pred.len() {
+        for (tau, a) in chain(row).enumerate() {
+            succ[fill[a]] = (row * taps + tau) as i32;
+            fill[a] += 1;
+        }
+    }
+    (start, succ)
+}
+
 /// One block per sequence, head and block of value columns.
 fn scan(x: &Dims, shape: ScanShape, shared: usize) -> LaunchConfig {
     LaunchConfig { grid_dim: ((x.seqs * x.gh * shape.blocks) as u32, 1, 1), block_dim: (shape.threads as u32, 1, 1), shared_mem_bytes: shared as u32 }
@@ -167,8 +192,10 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
     let dpre = [w(9), w(10), w(4), w(12), w(13), w(11), w(2)];
     for (i, dconv) in [w(7), w(8), w(15)].into_iter().enumerate() {
         let ch = widths[i];
-        let args = [A::P(dconv), A::P(t.pre[i].ptr), A::P(c.at(off[8 + i])), A::P(pred), int(x.seqs), int(x.t), int(ch), int(x.taps), A::P(dpre[i]), A::P(s.contrib.ptr)];
-        dev.each("conv_backward", x.seqs * ch, &args)?;
+        let args = [A::P(dconv), A::P(c.at(off[8 + i])), A::P(c.meta.succ_start.ptr), A::P(c.meta.succ.ptr), int(rows), int(ch), int(x.taps), A::P(dpre[i])];
+        dev.each("conv_dx", rows * ch, &args)?;
+        let args = [A::P(dconv), A::P(t.pre[i].ptr), A::P(pred), int(x.seqs), int(x.t), int(ch), int(x.taps), A::P(s.contrib.ptr)];
+        dev.each("conv_dw", x.seqs * x.taps * ch, &args)?;
         dev.colsum(x.seqs, ch * x.taps, s.contrib.ptr, c.grad(off[8 + i]), None)?;
     }
     for (i, &width) in widths.iter().enumerate() {

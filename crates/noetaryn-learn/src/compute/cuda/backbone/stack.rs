@@ -22,6 +22,10 @@ pub(super) struct Meta {
     pub pred: Buf<i32>,
     /// 1 for a token that a later token continues from across a trace.
     pub branch: Buf<i32>,
+    /// Each row's successors along the chains (delta::successors): the
+    /// offsets and the entries.
+    pub succ_start: Buf<i32>,
+    pub succ: Buf<i32>,
     pub rope: Buf<f32>,
 }
 

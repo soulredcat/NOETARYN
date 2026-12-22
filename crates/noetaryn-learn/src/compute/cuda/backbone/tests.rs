@@ -161,7 +161,7 @@ fn inference_matches_the_reference() {
             layout.perturb(&mut params, &mut Rng::stream(5, "infer-test"), 0.1);
             let report = infer_parity(&layout, &params, 0, 3, 9).unwrap();
             let outer = layout.config.recursion.outer as f64;
-            assert!(report.passed && 2 * report.ambiguous < report.rows, "{steps:?} {threshold}: {report:?}");
+            assert!(report.passed && 2 * report.ambiguous < report.rows && report.ties < report.compared, "{steps:?} {threshold}: {report:?}");
             assert!(if threshold == 1.0 { report.mean_depth == outer } else { report.mean_depth < outer }, "{report:?}");
         }
     }

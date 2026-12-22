@@ -218,7 +218,9 @@ fn backbone_check(a: BackboneCheckArgs) -> io::Result<()> {
     let optimizer = a.device.map(|device| muon::parity(&layout, &params, Hybrid::default(), device, 3, a.seed)).transpose()?;
     write_json(&a.out, &json!({"config": config, "parameters": layout.parameters(), "noise": a.noise, "step": a.step, "gradient": gradient, "step_invariance": invariance, "engine": engine, "inference": inference, "optimizer": optimizer}))?;
     let (engine_passed, optimizer_passed) = (engine.as_ref().is_none_or(|e| e.passed), optimizer.as_ref().is_none_or(|o| o.passed));
-    let inference_passed = inference.as_ref().is_none_or(|i| i.passed);
+    // At noise 0 the halting head sits at the threshold, so no exit is
+    // decisive; every check with noise must compare rows.
+    let inference_passed = inference.as_ref().is_none_or(|i| i.passed && (i.compared > 0 || a.noise == 0.0));
     if !gradient.passed || invariance == Some(false) || !engine_passed || !inference_passed || !optimizer_passed {
         return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}, engine parity {engine_passed}, inference parity {inference_passed}, optimizer parity {optimizer_passed}", gradient.max_ratio)));
     }

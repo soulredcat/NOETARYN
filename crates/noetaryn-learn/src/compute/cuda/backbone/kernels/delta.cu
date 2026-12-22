@@ -4,8 +4,6 @@
 // and decay activations, and per-head group sums. The state recurrence is
 // in scan.cu.
 
-#define MAX_TAPS 16
-
 #define GRID_LOOP(n) for (long idx = blockIdx.x * (long)blockDim.x + threadIdx.x; idx < (n); idx += (long)gridDim.x * blockDim.x)
 
 __device__ float sigmoidf(float x) {
@@ -28,25 +26,36 @@ extern "C" __global__ void conv_forward(const float* x, const float* w, const in
     }
 }
 
-// Adjoint of conv_forward, one thread per sequence and channel: overwrites
-// `dx` and writes the sequence's tap gradients into `dw` (seqs × ch × taps).
-extern "C" __global__ void conv_backward(const float* dy, const float* x, const float* w, const int* pred, int seqs, int T, int ch, int taps, float* dx, float* dw) {
-    GRID_LOOP((long)seqs * ch) {
+// Input gradient of conv_forward, one thread per row and channel:
+// `dx[a,c] = Σ w[c,τ] dy[i,c]` over the rows `i` whose τ-th predecessor is
+// `a`, listed in row order by `start` and `succ` (entries `i·taps + τ`).
+extern "C" __global__ void conv_dx(const float* dy, const float* w, const int* start, const int* succ, int rows, int ch, int taps, float* dx) {
+    GRID_LOOP((long)rows * ch) {
         int c = idx % ch;
-        long s = idx / ch;
-        float acc[MAX_TAPS];
-        for (int tau = 0; tau < taps; tau++) acc[tau] = 0.0f;
-        for (int i = 0; i < T; i++) dx[(s * T + i) * ch + c] = 0.0f;
+        long at = idx / ch;
+        float acc = 0.0f;
+        for (int e = start[at]; e < start[at + 1]; e++) {
+            int row = succ[e] / taps, tau = succ[e] % taps;
+            acc += w[c * taps + tau] * dy[(long)row * ch + c];
+        }
+        dx[idx] = acc;
+    }
+}
+
+// Tap gradients of conv_forward per sequence, one thread per sequence, tap
+// and channel: `dw[(s·ch + c)·taps + τ] = Σ_i dy[i,c] x[a_τ(i),c]` over the
+// sequence's rows in order.
+extern "C" __global__ void conv_dw(const float* dy, const float* x, const int* pred, int seqs, int T, int ch, int taps, float* dw) {
+    GRID_LOOP((long)seqs * taps * ch) {
+        int c = idx % ch, tau = (idx / ch) % taps;
+        long s = idx / ((long)ch * taps);
+        float acc = 0.0f;
         for (int i = 0; i < T; i++) {
             long row = s * T + i, at = row;
-            float g = dy[row * ch + c];
-            for (int tau = 0; tau < taps && at >= 0; tau++) {
-                dx[at * ch + c] += w[c * taps + tau] * g;
-                acc[tau] += g * x[at * ch + c];
-                at = pred[at];
-            }
+            for (int k = 0; k < tau && at >= 0; k++) at = pred[at];
+            if (at >= 0) acc += dy[row * ch + c] * x[at * ch + c];
         }
-        for (int tau = 0; tau < taps; tau++) dw[idx * taps + tau] = acc[tau];
+        dw[(s * ch + c) * taps + tau] = acc;
     }
 }
 

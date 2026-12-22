@@ -18,7 +18,7 @@ use super::super::{compile, err, grid, launch, long, per_row, Buf, GpuError, A, 
 const KERNELS: [(&str, &[&str]); 4] = [
     (include_str!("kernels/rows.cu"), &["gather_rows", "scatter_rows", "norm_forward", "norm_backward", "mix_forward", "mix_backward", "add3", "add_into", "gate_forward", "gate_backward", "swiglu_forward", "swiglu_backward", "halt_forward", "halt_backward", "objective", "freeze_rows", "halt_update", "exit_readout"]),
     (include_str!("kernels/attend.cu"), &["rope", "scores", "softmax_rows", "attend_values", "attend_dprob", "softmax_backward_rows", "attend_dq", "attend_dkv"]),
-    (include_str!("kernels/delta.cu"), &["conv_forward", "conv_backward", "act_forward", "act_backward", "decay_forward", "decay_backward", "group_sum"]),
+    (include_str!("kernels/delta.cu"), &["conv_forward", "conv_dx", "conv_dw", "act_forward", "act_backward", "decay_forward", "decay_backward", "group_sum"]),
     (include_str!("kernels/scan.cu"), &["recur_scan", "recur_adjoint", "recur_reduce"]),
 ];
 

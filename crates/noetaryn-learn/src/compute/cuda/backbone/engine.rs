@@ -20,10 +20,9 @@ use super::infer::Halt;
 use super::stack::{self, Ctx, Freeze, Meta};
 use super::tape::{Dims, Normed, Scratch, StackTape};
 
-/// Limits of the kernels (rows.cu, delta.cu).
+/// Limits of the kernels (rows.cu).
 const MAX_SOURCES: usize = 64;
 const MAX_STEPS: usize = 16;
-const MAX_TAPS: usize = 16;
 
 /// Per outer step: the coda, the head's normalized rows, the gate's
 /// normalized answer latent.
@@ -92,8 +91,8 @@ impl BackboneEngine {
         let c = &layout.config;
         let x = Dims::new(layout, seqs.max(1));
         let sources = 1 + 2 * layout.stages.iter().map(Vec::len).max().unwrap_or(0);
-        if sources > MAX_SOURCES || c.recursion.outer > MAX_STEPS || x.taps > MAX_TAPS {
-            return Err(GpuError(format!("backbone shape beyond the kernels' limits ({MAX_SOURCES} sources, {MAX_STEPS} outer steps, {MAX_TAPS} taps)")));
+        if sources > MAX_SOURCES || c.recursion.outer > MAX_STEPS {
+            return Err(GpuError(format!("backbone shape beyond the kernels' limits ({MAX_SOURCES} sources, {MAX_STEPS} outer steps)")));
         }
         let mut dev = Dev::new(stream, x.rows * [x.heads, x.kvh, x.gh, 1].into_iter().max().unwrap_or(1))?;
         let half = x.dim / 2;
@@ -104,7 +103,7 @@ impl BackboneEngine {
             })
             .collect();
         let ints = |dev: &mut Dev, n: usize| dev.upload(&vec![0i32; n]);
-        let meta = Meta { pos: ints(&mut dev, x.rows)?, hole0: ints(&mut dev, x.rows)?, hole1: ints(&mut dev, x.rows)?, pred: ints(&mut dev, x.rows)?, branch: ints(&mut dev, x.rows)?, rope: dev.upload(&table)? };
+        let meta = Meta { pos: ints(&mut dev, x.rows)?, hole0: ints(&mut dev, x.rows)?, hole1: ints(&mut dev, x.rows)?, pred: ints(&mut dev, x.rows)?, branch: ints(&mut dev, x.rows)?, succ_start: ints(&mut dev, x.rows + 1)?, succ: ints(&mut dev, x.rows * x.taps)?, rope: dev.upload(&table)? };
         let prelude = StackTape::new(&mut dev, layout, Stage::Prelude, &x)?;
         let (r, steps) = (c.recursion, c.recursion.outer);
         let mut core = Vec::new();
@@ -156,6 +155,7 @@ impl BackboneEngine {
             pred.extend(predecessors(&slots).iter().map(|p| p.map_or(-1, |p| (s * t + p) as i32)));
         }
         let branch = super::delta::branches(&pred, t)?;
+        let (succ_start, succ) = super::delta::successors(&pred, self.x.taps);
         let mut order: Vec<i32> = (0..rows as i32).collect();
         order.sort_by_key(|&r| (tok[r as usize], r));
         let (mut start, mut ids) = (vec![0i32], vec![]);
@@ -169,7 +169,7 @@ impl BackboneEngine {
         }
         start.push(rows as i32);
         let (m, b) = (&self.meta, &self.batch);
-        for (dst, host) in [(&b.tok, &tok), (&b.target, &target), (&m.pos, &pos), (&m.hole0, &hole0), (&m.hole1, &hole1), (&m.pred, &pred), (&m.branch, &branch), (&b.order, &order), (&b.start, &start), (&b.ids, &ids)] {
+        for (dst, host) in [(&b.tok, &tok), (&b.target, &target), (&m.pos, &pos), (&m.hole0, &hole0), (&m.hole1, &hole1), (&m.pred, &pred), (&m.branch, &branch), (&m.succ_start, &succ_start), (&m.succ, &succ), (&b.order, &order), (&b.start, &start), (&b.ids, &ids)] {
             self.dev.write(dst.ptr, host)?;
         }
         Ok((ids.len(), target.iter().filter(|&&t| t >= 0).count()))
