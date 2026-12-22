@@ -231,7 +231,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-catalog/src/` | Library root: error type |
 | `crates/noetaryn-catalog/src/backup/` | Consistent snapshot backups, non-destructive restores, and propagation of legal deletions to existing backups |
 | `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, shared reviewed-memory source verification, integrity, tombstones for legal deletion |
-| `crates/noetaryn-catalog/src/catalog/episodes/` | Explicit episodic admission, access and bounded lexical retrieval |
+| `crates/noetaryn-catalog/src/catalog/episodes/` | Explicit episodic admission, access, bounded lexical retrieval and the derived lexical index |
 | `crates/noetaryn-catalog/src/catalog/procedure/` | Reviewed procedure admission, revision history, current source access and bounded task lookup |
 | `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission with the knowledge admission engine's decision on each new claim, current source access, revision history and bounded relationship retrieval |
 | `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
@@ -310,7 +310,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/holdout/` | Held-out natural-language documents: the seeded draw from a pool stream, the check of training pools for exact and near duplicates |
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, candidates of either architecture family, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
-| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, complete reviewed-record context assembly, lexical retrieval, reviewed source identities, semantic and procedural records |
+| `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, complete reviewed-record context assembly, lexical retrieval and its derived index, reviewed source identities, semantic and procedural records |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |
 | `crates/noetaryn-cognition/tests/` | CPU tests of cognitive message, context and record contracts |
 | `db/` | Database definitions |

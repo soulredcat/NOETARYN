@@ -19,6 +19,7 @@ use super::{Catalog, Verification};
 use super::memory::MemoryRegistration;
 
 mod access;
+mod index;
 mod search;
 
 pub use search::{EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits};

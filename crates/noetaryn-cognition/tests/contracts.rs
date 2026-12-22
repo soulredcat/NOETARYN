@@ -191,3 +191,41 @@ fn lexical_retrieval_ranks_verified_records_and_binds_query_counts() {
         Representation::Text { text: Cow::Borrowed("different terms") }).unwrap()).unwrap();
     assert!(other.rank(&docs).is_err());
 }
+
+#[test]
+fn derived_index_scores_as_scans_and_forgets_removed_episodes() {
+    use noetaryn_cognition::retrieval::LexicalIndex;
+    let first = record();
+    let variants = [("private reply", "another answer"), ("private user text", "unrelated question"), ("private", "public"), ("reply", "reply reply private")];
+    let mut texts = vec![first.clone()];
+    for (from, to) in variants {
+        texts.push(String::from_utf8(first.clone()).unwrap().replace(from, to).into_bytes());
+    }
+    let episodes: Vec<Digest> = (0..texts.len()).map(|i| Digest::of(format!("episode {i}").as_bytes())).collect();
+    let build = |order: &[usize]| {
+        let mut index = LexicalIndex::default();
+        for &i in order {
+            index.insert(episodes[i], Digest::of(&texts[i]), Cursor::new(&texts[i]), 4096).unwrap();
+        }
+        index
+    };
+    let index = build(&[0, 1, 2, 3, 4]);
+    assert_eq!(index.identity(), build(&[4, 2, 0, 3, 1]).identity(), "the order of insertion leaves no trace");
+    for text in ["private reply", "PRIVATE question answer", "unrelated", "public reply text"] {
+        let query = LexicalQuery::new(CognitiveMessage::new(EPISODIC_COMPONENT, Representation::Text { text: Cow::Borrowed(text) }).unwrap()).unwrap();
+        let scans: Vec<_> = (0..texts.len()).map(|i| query.scan(episodes[i], Digest::of(&texts[i]), Cursor::new(&texts[i]), 4096).unwrap()).collect();
+        let (ranked, searched) = (query.rank(&scans).unwrap(), index.search(&query));
+        assert_eq!(ranked.len(), searched.len(), "{text}");
+        for (a, b) in ranked.iter().zip(&searched) {
+            assert_eq!((a.episode, a.score.to_bits(), a.matched_terms), (b.episode, b.score.to_bits(), b.matched_terms), "{text}");
+        }
+    }
+    let mut pruned = index.clone();
+    assert!(pruned.remove(&episodes[2]) && !pruned.remove(&episodes[2]));
+    assert!(!pruned.mentions(&episodes[2]) && index.mentions(&episodes[2]));
+    assert_eq!(pruned.identity(), build(&[0, 1, 3, 4]).identity(), "removal equals a rebuild without the episode");
+    let mut twice = index.clone();
+    assert!(twice.insert(episodes[0], Digest::of(&texts[0]), Cursor::new(&texts[0]), 4096).is_err());
+    assert!(twice.insert(Digest::of(b"forged"), Digest::of(&texts[1]), Cursor::new(&texts[0]), 4096).is_err(), "an unverified record is refused");
+    assert_eq!(twice, index);
+}
