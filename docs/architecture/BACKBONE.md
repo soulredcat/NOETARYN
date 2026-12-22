@@ -34,7 +34,7 @@ The owner directed that the conventional Transformer components be replaced. Thi
 Until step 3, the Transformer exists only as the qualification baseline. If the backbone fails qualification, the parts that failed are redesigned. They are not shipped beside the baseline.
 
 ## Layer structure
-A model is an embedding, a prelude, a recurrent core, a coda and the tied output head. Prelude, core and coda are sequences of blocks. A block is a token mixer followed by a feed-forward network, and each of the two is a sublayer with a pre-RMSNorm.
+A model is an RMS-normalized embedding lookup, a prelude, a recurrent core, a coda and the tied output head. Prelude, core and coda are sequences of blocks. A block is a token mixer followed by a feed-forward network, and each of the two is a sublayer with a pre-RMSNorm.
 
 - **Token mixers.** A per-model layer pattern assigns each block a mixer:
   - `G`: a Gated DeltaNet-2 recurrent mixer;
@@ -114,6 +114,17 @@ h_l = Σ_{i<l} softmax_i(w_l · RMSNorm(v_i)) v_i
 - In the recurrent core, the depth mixture restarts at every iteration from that iteration's injected state. Memory stays bounded by the core's depth and not by the number of iterations.
 - mHC (manifold-constrained hyper-connections, arXiv 2512.24880) was weighed and not adopted. It widens the residual into several streams projected onto doubly stochastic matrices, which multiplies residual activations by the stream count. The AttnRes paper reports gains over standard residuals at matched cost.
 
+### Initialization
+Attention Residuals average their sources instead of summing them, and their keys are RMS-normalized. A source of small magnitude would amplify its key gradients by its inverse RMS, so every source starts at unit scale and no projection is scaled down:
+- weight matrices N(0, 1/fan_in); convolution taps N(0, 1/taps);
+- the tied embedding N(0, 1/d). Its lookup is RMS-normalized, so the first source has unit scale and the initial logits unit variance;
+- norm gains and β 1; pseudo-queries, gate biases and the halting gate 0;
+- per head, a = ln(1 + 15h/(H−1)), and δ the inverse softplus of a step drawn log-uniformly from [10⁻³, 10⁻¹].
+
+The reference measured why. With N(0, 0.02) matrices and output projections scaled by 1/sqrt(2·blocks), central differences near initialization did not converge at any usable step. With unit-scale sources they converge at initialization and under perturbation.
+
+The per-head output RMSNorm of a G mixer still amplifies the gradient of a token whose readout is small, such as the first token, whose state is rank one. That behavior belongs to the design. Training handles it with gradient clipping and the normalized updates of the Muon/AdamW hybrid.
+
 ### Adaptive latent recurrence and recurrent state
 - The prelude maps tokens to an embedding state e.
 - The core is applied repeatedly, with input injection at every application (core input s + e), so the latent state cannot drift away from its input.
@@ -168,13 +179,19 @@ Each phase lands with its tests, and every commit leaves the workspace passing.
 
 | Phase | Content | Status |
 |---|---|---|
-| P1 | CPU reference of the complete backbone: forward, hand-derived backward, finite-difference gradient checks per component and end to end, sequential Gated DeltaNet-2 recurrence with its adjoint, step invariance | — |
+| P1 | CPU reference of the complete backbone: forward, hand-derived backward, finite-difference gradient checks per component and end to end, sequential Gated DeltaNet-2 recurrence with its adjoint, step invariance | Done: `crates/noetaryn-learn/src/backbone/`; `noetaryn-learn backbone-check` qualifies a declared shape |
 | P2 | CUDA training engine: BF16 tensor-core matrix products, fused RMSNorm, SwiGLU and AttnRes kernels, gated grouped-query flash attention with QK-Norm, RoPE and windows, chunkwise Gated DeltaNet-2 forward and backward (fp32 state), recurrence under CUDA graphs; parity with P1 | — |
 | P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | — |
 | P4 | Inference: recurrent-state decoding, KV cache only for attention mixers, halting that skips work, evaluator scoring | — |
 | P5 | Checkpoint format with an architecture family, CLI (`train`, `evaluate`, `probe-chains`, `chat`), evaluator support, measured throughput and memory (kept private) | — |
 | P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | — |
 | P7 | Decision and removal of the superseded family (M5) | — |
+
+## Reference qualification (P1)
+`noetaryn-learn backbone-check --config SHAPE.json` qualifies the CPU reference on a declared shape:
+- **Gradient.** Every tensor's hand-derived derivative is compared with central finite differences in f64, on every CPU core. Richardson extrapolation over steps h and h/2 cancels the h² term. A probe passes when |a − n| ≤ 10⁻⁴·(|a| + |n|) plus its roundoff floor, which is 64 ulps of the loss over the step. The report also lists the plain relative error, without the floor.
+- **Step invariance.** With isolated trace steps and byte tokens, the last step of `?b=c,7` and of `?b=c,a,7` must give bitwise identical logits.
+- **Defaults.** The check perturbs the initialization by noise 0.1, so every path carries gradient, and uses relative step 10⁻⁶. At larger noise the recursion becomes sharp enough that a smaller step is needed.
 
 ## Qualification criteria (fixed in P6's pre-registration)
 - **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.

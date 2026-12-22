@@ -23,6 +23,11 @@
   - Candidate side, not the decision: at 5–6 hops the seeds reach 83.2–100%, at 7–8 hops 9.2–98.8%. In-distribution skills, agreement and English bits per byte are retained.
   - **Independent decision: valid; H1, H2 and K1–K5 accepted.** The reinstalled evaluator from `bf9bc4e` signed all 21 statements with one recorded binary. R4 reaches 94.2–99.8% at 5–6 hops; two of three seeds exceed every reference interval at 7–8 hops (36.4–95.0%). All IID skills and agreement are retained, and English bits per byte meets K5. The signed log verifies and the independent evaluation lineage is published (E008).
 - Training runs on a deterministic CUDA backend validated against a CPU reference (docs/architecture/ACCELERATION.md); the CPU trainer was removed under ADR-022.
+- Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md), P1: the f64 CPU reference of the hybrid Gated DeltaNet-2 backbone is in `crates/noetaryn-learn/src/backbone/`.
+  - It covers Gated DeltaNet-2 mixers (causal convolution along the step chain, exact reverse-time adjoint of the recurrence), gated grouped-query attention with QK-Norm and alternating RoPE-local and NoPE-global positions, adaptive SwiGLU, Attention Residuals, hierarchical recursion through the core, learned exit gates and the multi-objective loss.
+  - `noetaryn-learn backbone-check` qualifies a declared shape. Every tensor's hand-derived gradient agrees with Richardson-extrapolated central differences within relative tolerance 10⁻⁴ beyond the roundoff floor, and isolated trace steps are bitwise invariant.
+  - The check replaced N(0, 0.02) initialization with unit-scale sources: with scaled-down Attention Residual sources, central differences did not converge near initialization.
+  - All 234 Rust workspace tests, including native PostgreSQL and CUDA, and 27 Python tests passed, with clean clippy.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.

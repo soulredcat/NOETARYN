@@ -15,6 +15,7 @@
 //!   intervals and the pre-registered verdict rules.
 //! * [`support`]: shared utilities (seeded random numbers).
 
+pub mod backbone;
 pub mod compute;
 pub mod corpus;
 pub mod evaluation;

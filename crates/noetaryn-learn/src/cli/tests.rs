@@ -109,3 +109,21 @@ fn dialogue_accounting_counts_target_context_and_padding_positions() {
     assert_eq!(totals["context_only_positions"].as_u64().unwrap() + totals["padding_positions"].as_u64().unwrap(), 15);
     assert!(super::inspect_dialogue::totals(8, &[Window { start: 0, end: 2, score_from: 0 }]).is_err());
 }
+
+#[test]
+fn backbone_check_qualifies_a_declared_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let (config, out) = (dir.path().join("backbone.json"), dir.path().join("report.json"));
+    let shape = serde_json::json!({
+        "vocab": 257, "ctx": 12, "d_model": 8, "prelude": "G", "core": "GA", "coda": "A",
+        "attention": {"heads": 2, "kv_heads": 1, "head_dim": 4, "window": 4, "rope_base": 10000.0},
+        "delta": {"heads": 2, "key_dim": 4, "value_dim": 4, "conv": 3},
+        "d_ff": 16, "recursion": {"inner": 1, "outer": 2, "halt_threshold": 0.5}, "steps": "isolated"
+    });
+    std::fs::write(&config, shape.to_string()).unwrap();
+    let cli = super::Cli::try_parse_from(["noetaryn-learn", "backbone-check", "--config", config.to_str().unwrap(), "--probes", "2", "--out", out.to_str().unwrap()]).unwrap();
+    super::run(cli).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(report["gradient"]["passed"], true);
+    assert_eq!(report["step_invariance"], true);
+}

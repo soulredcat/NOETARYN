@@ -166,6 +166,33 @@ pub(super) enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Qualify the backbone's CPU reference on a declared shape: gradient
+    /// against finite differences on every CPU core, tensor by tensor, and
+    /// with isolated steps and byte tokens step invariance (BACKBONE.md).
+    BackboneCheck {
+        /// JSON backbone configuration.
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// Coordinates probed per tensor.
+        #[arg(long, default_value_t = 4)]
+        probes: usize,
+        /// Relative finite-difference step.
+        #[arg(long, default_value_t = 1e-6)]
+        step: f64,
+        /// Noise added to the initialization so every path carries gradient.
+        #[arg(long, default_value_t = 0.1)]
+        noise: f64,
+        /// Exit-entropy weight of the objective.
+        #[arg(long, default_value_t = 0.1)]
+        entropy: f64,
+        /// Deep-supervision weight of the objective.
+        #[arg(long, default_value_t = 0.3)]
+        deep_supervision: f64,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Mean, deviation and range of evaluation metrics across runs.
     Summarize {
         #[arg(long = "eval", required = true)]

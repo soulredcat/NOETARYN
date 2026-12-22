@@ -6,7 +6,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::time::Instant;
 
+use noetaryn_learn::backbone::{gradient_check, step_invariance, BackboneConfig, BackboneLayout, Objective};
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
+use noetaryn_learn::model::Steps;
+use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::corpus::dataset::{self, Exam};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::{Layout, ModelConfig};
@@ -131,6 +134,25 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
             println!("{}", serde_json::to_string_pretty(&all["majority"]).map_err(io::Error::other)?);
         }
         Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
+        Cmd::BackboneCheck { config, seed, probes, step, noise, entropy, deep_supervision, out } => {
+            let config: BackboneConfig = read_json(&config)?;
+            config.validate().map_err(invalid)?;
+            let layout = BackboneLayout::new(config.clone());
+            let mut params = layout.init(seed);
+            let mut rng = Rng::stream(seed, "backbone-check");
+            for v in params.iter_mut() {
+                *v += (rng.normal() * noise) as f32;
+            }
+            let window: Vec<u32> = (0..=config.ctx).map(|_| rng.below(config.vocab as u64) as u32).collect();
+            let weights = Objective { entropy, deep_supervision };
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let gradient = gradient_check(&layout, &params, &window, weights, probes, step, seed, threads);
+            let invariance = (config.steps == Steps::Isolated && config.vocab >= 257).then(|| step_invariance(&layout, &params)).transpose().map_err(invalid)?;
+            write_json(&out, &json!({"config": config, "parameters": layout.total, "noise": noise, "step": step, "gradient": gradient, "step_invariance": invariance}))?;
+            if !gradient.passed || invariance == Some(false) {
+                return Err(invalid(format!("backbone check failed: tolerance ratio {:.3}, step invariance {invariance:?}", gradient.max_ratio)));
+            }
+        }
         Cmd::Summarize { evals, out } => {
             let mut series: BTreeMap<String, Vec<f64>> = BTreeMap::new();
             let mut candidates = Vec::new();
