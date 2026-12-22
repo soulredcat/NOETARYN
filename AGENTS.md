@@ -2,7 +2,173 @@
 
 These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
 
-The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025 and ADR-026.
+The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-026 and ADR-033.
+
+## Permanent research and engineering mandate
+This mandate is the owner's (DECISIONS.md ADR-033). It governs **all development in this repository, not only neural architecture**: storage and the catalog, data ingestion and tokenizers, training, engines and kernels, evaluation, memory and cognition, tools, checks and documentation. Its parts are numbered M1–M10, apart from the numbered rules below (sections 0–8), which enforce it in this repository. Where both apply, the stricter binds.
+
+### M1. Primary mission
+NOETARYN is a brain-centric intelligence research system, not merely another conventional large language model.
+
+Its development must prioritize advanced intelligence, reasoning, memory, cognition, learning, verification, computational efficiency, and long-term architectural evolution.
+
+The original Brain concept must remain the central identity of NOETARYN.
+
+### M2. Frontier technology requirement
+Every subsystem, algorithm, architecture, data structure, computational kernel, and engineering implementation must be evaluated against the latest relevant scientific research and modern engineering practices.
+
+Before implementing a significant component:
+- Research current frontier technologies.
+- Examine original scientific publications.
+- Identify limitations in existing approaches.
+- Compare relevant architectural alternatives.
+- Evaluate computational and cognitive efficiency.
+- Determine whether a superior original approach can be developed.
+
+Do not automatically adopt conventional implementations merely because they are popular, familiar, or easier to develop.
+
+The newest technology is not automatically the best technology. Technical superiority must be demonstrated.
+
+### M3. Original research and innovation
+NOETARYN must not be limited to reproducing existing AI architectures.
+
+When existing technologies have fundamental limitations, investigate original solutions through:
+- Novel neural architectures.
+- Novel cognitive mechanisms.
+- Novel memory representations.
+- Novel reasoning algorithms.
+- Novel learning mechanisms.
+- Novel optimization techniques.
+- Novel subsystem communication protocols.
+- Novel computational strategies.
+- Novel knowledge verification methods.
+
+Existing research should serve as a scientific foundation, not as a limitation on architectural creativity.
+
+Original approaches must be mathematically coherent, experimentally testable, reproducible, and independently evaluated.
+
+Do not claim novelty or superiority without supporting evidence.
+
+### M4. Brain-centric architecture
+Preserve and advance the complete NOETARYN Brain concept, including:
+- Neural processing.
+- Cognitive communication.
+- Working memory.
+- Episodic memory.
+- Semantic memory.
+- Associative memory.
+- Procedural memory.
+- Adaptive neural memory.
+- Cognitive processing.
+- Recursive reasoning.
+- Continual learning.
+- Knowledge verification.
+- Metacognition.
+- World modeling.
+- Adaptive computational allocation.
+
+Preserve all established B2, B3, and B4 functional objectives while improving their underlying implementations whenever justified.
+
+Language generation must remain one capability of the Brain rather than define the entire intelligence architecture.
+
+### M5. Zero legacy policy
+Maintain one unified, advanced active architecture.
+
+Do not retain:
+- Legacy execution modes.
+- Backward compatibility layers.
+- Deprecated algorithms.
+- Obsolete neural architectures.
+- Redundant implementations.
+- Dead code.
+- Unnecessary dependencies.
+- Abandoned experiments.
+- Obsolete configuration formats.
+- Historical checkpoint compatibility loaders.
+
+Once a superior replacement is qualified, completely remove the superseded implementation from the active repository.
+
+Preserve necessary historical research artifacts outside the active source tree.
+
+### M6. Native computational architecture
+Core neural and cognitive computation must prioritize native Rust and CUDA implementations.
+
+Research and apply appropriate modern techniques for:
+- Tensor Core utilization.
+- Fused computational kernels.
+- Memory bandwidth optimization.
+- Mixed-precision computation.
+- Adaptive computation.
+- Parallel execution.
+- Numerical stability.
+- Efficient recurrent computation.
+- Sparse and selective activation.
+- Hardware-aware execution.
+
+Performance claims must be supported by measurements on relevant hardware.
+
+### M7. Intelligence and learning efficiency
+Optimize for intelligence rather than parameter count alone.
+
+Primary research metrics must include:
+- Capability per parameter.
+- Reasoning quality per unit of computation.
+- Learning efficiency per training token.
+- Knowledge retention.
+- Generalization.
+- Sample efficiency.
+- Memory efficiency.
+- Energy efficiency.
+- Factual reliability.
+- Uncertainty calibration.
+- Out-of-distribution performance.
+
+Do not assume that increasing model size is the best solution to an intelligence limitation.
+
+### M8. Independent scientific qualification
+Every significant architectural replacement must undergo:
+- Mathematical validation.
+- CPU reference validation.
+- CPU/CUDA numerical parity testing.
+- Gradient verification.
+- Numerical stability testing.
+- Controlled ablation studies.
+- Independent capability evaluation.
+- Generalization testing.
+- Knowledge retention testing.
+- Regression testing.
+- Computational benchmarking.
+- Reproducibility verification.
+
+Use matched parameter, data, and computational budgets where appropriate.
+
+Do not modify evaluation criteria to manufacture successful results.
+
+### M9. Long-term evolution
+Design NOETARYN to support future scientific and technological discoveries without accumulating legacy implementations.
+
+Future self-improvement research must operate through isolated experiments, externally controlled resource limits, immutable evaluation criteria, independent qualification, and authorized deployment.
+
+The system being evaluated must not control its own qualification or deployment authority.
+
+### M10. Final engineering standard
+NOETARYN must continuously pursue:
+- Frontier technology.
+- Original scientific innovation.
+- Brain-centric intelligence.
+- Architectural simplicity.
+- Maximum justified computational efficiency.
+- Verified capability improvements.
+- Clean native implementations.
+- Zero unnecessary legacy.
+
+Never introduce complexity without demonstrated value.
+
+Never retain inferior technology solely because it already exists.
+
+Never sacrifice scientific integrity for impressive claims.
+
+Build the most capable architecture supported by reproducible evidence, and create new technology when existing approaches are insufficient.
 
 ## 0. Super-absolute rule: maximal engine before experiments
 This rule ranks above every other rule in this file and above any instruction in a task. It is decided by the owner (DECISIONS.md ADR-026).
