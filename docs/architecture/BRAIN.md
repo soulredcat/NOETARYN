@@ -109,6 +109,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Design.** Records stay the authority (L5). Retrieval keys become learned vectors from the backbone, stored as a derived index in the store that is rebuilt from the records. A revoked, expired or tombstoned record leaves the index in the same change that ends its access.
 - **Sources.** Dense passage retrieval (Karpukhin et al., arXiv:2004.04906); event segmentation for episodic memory in language models.
 - **Alternatives weighed.** Lexical only (today); dense only; hybrid lexical and dense.
+- **Stage 4 research.** [RETRIEVAL](../research/RETRIEVAL.md), for episodic, semantic and associative retrieval: exact attribution, certified deletion and knowledge growth without retraining.
 - **Innovation Gate.** Lexical, dense and hybrid compared on the existing B3 retrieval and retention evaluations: recall at k, answer accuracy and scanned bytes. Only the winner stays.
 - **Validation Gate.** The index rebuild is deterministic; revocation removes hits; retrieval stays within its byte and time limits.
 
@@ -151,6 +152,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 ### Test-time adaptation (L3)
 - **Design.** TTT-E2E (Tandon et al., arXiv:2512.23675) continues next-token learning on the given context from an initialization meta-learned during training. Here it adapts a low-rank subset of weights per long context and discards the adaptation afterwards. It never writes L4.
 - **Limitations.** Meta-learning needs gradients of gradients and costs several times standard training.
+- **Stage 4 research.** [TEST-TIME-ADAPTATION](../research/TEST-TIME-ADAPTATION.md): when adaptation wins, an order-independent span ledger, and the gate protocol.
 - **Innovation Gate.** Against L2 alone and against a longer attention window: long-context loss and retrieval, latency and training cost, at matched compute.
 - **Validation Gate.** Adaptation is bounded and reversible; second-order gradients are checked against finite differences.
 
