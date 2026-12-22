@@ -100,6 +100,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
   - Deep test-time memories can diverge or collapse while their prediction loss looks normal (Léger et al., arXiv:2612.29065).
   - CMM is so far evaluated on algorithmic, maze, few-shot and frozen-feature classification tasks, not on language.
   - The systematic evaluation of plastic recurrent networks reports that the benefit of plasticity depends on the task and architecture, that some plastic models barely use their plasticity, and that the canonical maze-exploration benchmark is saturated under modern training. These findings come from the project page's summary of the TMLR paper.
+- **Stage 4 research.** [NEURAL-MEMORY](../research/NEURAL-MEMORY.md): the publications in MIRAS terms, their limitations, three original candidates and the tournament protocol.
 - **Innovation Gate.** One tournament at matched parameters, training tokens and FLOPs per token. Metrics: multi-query associative recall, recall after interference, held-out language-model loss and long-context retrieval. Every candidate is also run with its test-time writes disabled: a candidate whose score does not drop is not using its memory and fails. Saturated benchmarks are not used. The winner is compared with the backbone without L2.
 - **Validation Gate.** Write-size bounds and forgetting are tested; memory-state rank is monitored, with a test that a collapsed memory is detected; the memory writes have their own CPU/GPU parity and gradient checks.
 

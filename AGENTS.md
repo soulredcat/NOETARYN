@@ -315,6 +315,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
+| `docs/research/` | Stage 4 frontier research, one document per Brain component: publications, limitations, alternatives, original candidates, Innovation Gate protocol |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
 | `docs/policy/` | Safety policy |
