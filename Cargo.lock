@@ -682,6 +682,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "noetaryn-verify"
+version = "0.2.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

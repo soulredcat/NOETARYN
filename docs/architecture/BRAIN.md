@@ -218,6 +218,12 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Contradictions and revision.** A new claim is compared with existing knowledge for logical, factual, mathematical, temporal, contextual and causal conflict. Scope, conditions and validity times separate a contradiction from a different context or a later state. A contradiction is resolved only when evidence or formal verification justifies it; otherwise the dispute and its uncertainty are kept. A resolution becomes a traceable revision proposal, and admitted revisions keep the superseded knowledge (semantic memory's revision history).
 - **Sources.** Logic-LM (Pan et al., arXiv:2305.12295) and related translation of language into solver programs.
 - **Stage 4 research.** [VERIFICATION](../research/VERIFICATION.md): the publications, their limitations, three original candidates and the gate protocol on a generated claim world.
+- **Exact engines (stage 7, `crates/noetaryn-verify`).** Each verdict carries a certificate that an independent checker replays from the claim alone; a case outside an engine's domain or budget is unknown, never a guess.
+  - Arithmetic: rationals in lowest terms with checked 128-bit operations; a claim's trace records every operation.
+  - Time: half-open validity intervals and Allen's thirteen relations, which separate a contradiction (two values at one time in one scope) from a succession and from a different context.
+  - Argumentation: the grounded labelling of the attack graph (Dung, 1995), whose undecided claims are the disputed ones.
+  - Propositional logic: a deterministic Tseitin encoding and a DPLL search that answers with a countermodel or a tree-resolution refutation.
+  - Each engine is checked against an independent brute-force reference: unreduced fractions, endpoint definitions of the relations, every complete labelling of small graphs, and truth tables.
 - **Alternatives weighed.** A learned verifier alone, which cannot be trusted to check itself; exact matching against sources, which fails on paraphrase.
 - **Innovation Gate.** Verdict accuracy on claims with known truth, including adversarial and paraphrased false claims, against a learned-only verifier. Contradiction detection is scored separately, on conflicts versus legitimately different contexts and successive states, as is resistance to support inflated by derivative sources.
 - **Validation Gate.** Symbolic engines are tested exhaustively on their domains; every verdict reproduces from its stored evidence.

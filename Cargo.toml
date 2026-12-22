@@ -11,6 +11,7 @@ members = [
     "crates/noetaryn-eval",
     "crates/noetaryn-cognition",
     "crates/noetaryn-admission",
+    "crates/noetaryn-verify",
     "crates/noetaryn",
 ]
 
