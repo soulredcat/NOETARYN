@@ -272,7 +272,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar, reasoning task, bioS-form biography and plasticity stream generators |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, isolated trace steps (the rule and its positions and attention holes), n-gram baseline |
 | `crates/noetaryn-learn/src/backbone/` | The hybrid Gated DeltaNet-2 backbone (ADR-034): shape, parameter layout and initialization, the f64 CPU reference with the exact adjoint of hierarchical recursion and halting, the multi-objective loss, gradient and step-invariance qualification checks |
-| `crates/noetaryn-learn/src/backbone/sublayer/` | Backbone sublayers and their adjoints: Gated DeltaNet-2 mixer and its chained recurrence, gated grouped-query attention with QK-Norm and RoPE, adaptive SwiGLU, Attention Residuals |
+| `crates/noetaryn-learn/src/backbone/sublayer/` | Backbone sublayers and their adjoints: Gated DeltaNet-2 mixer and its chained recurrence with the chunkwise derivation checked in tests, gated grouped-query attention with QK-Norm and RoPE, adaptive SwiGLU, Attention Residuals |
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |
 | `crates/noetaryn-learn/src/compute/cpu/` | CPU kernels, thread-parallel helpers and the reference stepper (the oracle) |
 | `crates/noetaryn-learn/src/compute/cuda/` | CUDA backend root: device buffers, kernel compilation and launches, library checks |
