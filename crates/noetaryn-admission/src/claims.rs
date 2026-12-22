@@ -10,7 +10,7 @@ use crate::policy::ClaimRules;
 use crate::reference::Reference;
 use crate::text::{mix, sentences, words};
 
-const MASK: u64 = 0x6d61_736b_5f5f_5f31;
+pub(crate) const MASK: u64 = 0x6d61_736b_5f5f_5f31;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Claim {
@@ -28,7 +28,7 @@ impl Claim {
     }
 }
 
-fn fold(hashes: impl IntoIterator<Item = u64>) -> u64 {
+pub(crate) fn fold(hashes: impl IntoIterator<Item = u64>) -> u64 {
     hashes.into_iter().fold(0x636c_6169_6d5f_5f31, |h, w| mix(h ^ w))
 }
 

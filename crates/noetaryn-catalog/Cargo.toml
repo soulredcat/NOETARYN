@@ -1,6 +1,6 @@
 [package]
 name = "noetaryn-catalog"
-description = "Transactional PostgreSQL catalog for NOETARYN manifests, objects, provenance and backups"
+description = "Transactional PostgreSQL catalog for NOETARYN manifests, objects, provenance, memory admission and backups"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ test-cluster = ["dep:tempfile"]
 [dependencies]
 noetaryn-store.workspace = true
 noetaryn-cognition.workspace = true
+noetaryn-admission.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -15,7 +15,7 @@ use crate::error::CatalogError;
 use crate::catalog::reviewed::{active_sources, source_refs, to_millis};
 use super::types::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticRelated, SemanticScanEntry, semantic_error};
 
-const SELECT_INFO: &str = "SELECT c.manifest_sha256,c.record_sha256,c.subject_sha256,c.relation_sha256,c.object_sha256,c.scope_sha256,
+pub(super) const SELECT_INFO: &str = "SELECT c.manifest_sha256,c.record_sha256,c.subject_sha256,c.relation_sha256,c.object_sha256,c.scope_sha256,
     c.observed_at,c.valid_from_unix_ms,c.valid_until_unix_ms,c.retain_until,c.supersedes,c.superseded_by,c.review_status,c.reviewer,
     c.revoked_at IS NOT NULL,c.retained,c.source_count,
     ARRAY(SELECT s.source_manifest_sha256 FROM noetaryn.semantic_source s WHERE s.claim_sha256=c.manifest_sha256
@@ -37,7 +37,7 @@ fn info(row: Row) -> Result<SemanticInfo, CatalogError> {
         revoked: row.get(14), retained, sources_active: false, readable: retained, active: retained && superseded_by.is_none() })
 }
 
-async fn infos(client: &impl GenericClient, rows: Vec<Row>) -> Result<Vec<SemanticInfo>, CatalogError> {
+pub(super) async fn infos(client: &impl GenericClient, rows: Vec<Row>) -> Result<Vec<SemanticInfo>, CatalogError> {
     let mut entries = rows.into_iter().map(info).collect::<Result<Vec<_>, _>>()?;
     let sources: Vec<_> = entries.iter().flat_map(|e| e.sources.iter().copied()).collect();
     let active = active_sources(client, &sources).await?;

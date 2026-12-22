@@ -163,7 +163,7 @@ async fn upgrade_from_v5_keeps_rights_and_adds_tombstones() {
     c.register_object(env.store(), doc.sha256).await.unwrap();
     let id = c.record_provenance(&provenance(doc.sha256, RightsStatus::Approved)).await.unwrap();
     let r = c.migrate().await.unwrap();
-    assert_eq!((r.before, r.after, r.applied), (5, 6, vec![6]));
+    assert_eq!((r.before, r.after, r.applied), (5, 7, vec![6, 7]));
     assert!(c.object_admitted(&doc.sha256).await.unwrap());
     let e = c.tombstone(env.store(), &[doc.sha256], "takedown", "fixture owner", JOBS).await.unwrap_err();
     assert!(matches!(e, CatalogError::TombstoneRefused(_)), "{e}");

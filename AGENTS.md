@@ -233,7 +233,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-catalog/src/catalog/` | The catalog API: types, session, publication, representations, rights and provenance, memory registration, episodic approval and retention, shared reviewed-memory source verification, integrity, tombstones for legal deletion |
 | `crates/noetaryn-catalog/src/catalog/episodes/` | Explicit episodic admission, access and bounded lexical retrieval |
 | `crates/noetaryn-catalog/src/catalog/procedure/` | Reviewed procedure admission, revision history, current source access and bounded task lookup |
-| `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission, current source access, revision history and bounded relationship retrieval |
+| `crates/noetaryn-catalog/src/catalog/semantic/` | Reviewed semantic record admission with the knowledge admission engine's decision on each new claim, current source access, revision history and bounded relationship retrieval |
 | `crates/noetaryn-catalog/src/database/` | PostgreSQL connections and transport security, embedded migrations, test clusters |
 | `crates/noetaryn-catalog/tests/` | Integration test suites of the catalog |
 | `crates/noetaryn-catalog/tests/catalog/` | Catalog tests against ephemeral native PostgreSQL clusters |

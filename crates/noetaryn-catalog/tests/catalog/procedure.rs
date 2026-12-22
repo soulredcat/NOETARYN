@@ -138,14 +138,26 @@ async fn upgrade_from_v4_preserves_semantic_records_and_procedure_revisions_cann
         observed_unix_ms: now_ms()-10, valid_from_unix_ms: None, valid_until_unix_ms: None, sources: vec![source], supersedes: None };
     let path = env.dir.path().join("existing-claim.json");
     fs::write(&path, statement.canonical_bytes().unwrap()).unwrap();
-    let claim = c.register_semantic(env.store(), path, approval(ReviewStatus::Supported, 60), JOBS).await.unwrap().claim;
+    // A claim registered before schema 7 has no admission decision. The
+    // decision table exists only while this claim is written and is dropped
+    // before the upgrade, which leaves the rows a schema-4 catalog held.
+    c.client().batch_execute("CREATE TABLE noetaryn.semantic_admission (claim_sha256 text, policy_sha256 text, verdict text, conflicts text[],
+        object_masked text, object_values text)").await.unwrap();
+    let review = approval(ReviewStatus::Supported, 60);
+    let claim = c.register_semantic(env.store(), path.clone(), review.clone(), JOBS).await.unwrap().claim;
+    c.client().batch_execute("DROP TABLE noetaryn.semantic_admission").await.unwrap();
     let before = c.status().await.unwrap();
     let migration = c.migrate().await.unwrap();
-    assert_eq!((migration.before, migration.after, migration.applied), (4, 6, vec![5, 6]));
+    assert_eq!((migration.before, migration.after, migration.applied), (4, 7, vec![5, 6, 7]));
     let after = c.status().await.unwrap();
     assert_eq!((before.objects, before.object_bytes, before.manifests, before.publications), (after.objects, after.object_bytes, after.manifests, after.publications));
     assert_eq!(c.semantic_info(&claim.manifest).await.unwrap(), claim);
     assert_eq!(c.read_semantic(env.store(), &claim.manifest).await.unwrap(), statement.canonical_bytes().unwrap());
+    let repeated = c.register_semantic(env.store(), path, review, JOBS).await.unwrap();
+    assert!(!repeated.newly_published && repeated.admission.is_none(), "an earlier claim keeps its recorded review");
+    let forged = c.client().execute("INSERT INTO noetaryn.semantic_admission (claim_sha256,policy_sha256,verdict,conflicts)
+        VALUES ($1,$2,'quarantined',ARRAY[$1])", &[&claim.manifest.to_hex(), &"0".repeat(64)]).await.unwrap_err();
+    assert_eq!(forged.code().map(|state| state.code()), Some("NTA01"), "a quarantined claim must be disputed");
 
     let initial = record(source, "fixture algorithm");
     let review = approval(ReviewStatus::Supported, 60);

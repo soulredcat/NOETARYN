@@ -554,6 +554,7 @@ dependencies = [
 name = "noetaryn-catalog"
 version = "0.2.0"
 dependencies = [
+ "noetaryn-admission",
  "noetaryn-catalog",
  "noetaryn-cognition",
  "noetaryn-store",

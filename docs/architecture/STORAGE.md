@@ -43,6 +43,7 @@ Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and E
 | Append-only records, acyclic lineage, rights admission | database triggers and `object_admitted` (migration 0002) | catalog tests |
 | Conservative reconciliation | `Catalog::reconcile` reports orphans, never deletes them; grace period; finishes interrupted legal erasures | reconcile and tombstone tests |
 | Consistent backup and restore | `pg_dump --snapshot` + verified physical representation copy, tombstoned objects excluded; empty-target restore with forward migration | backup/restore round-trip test, real-catalog drill |
+| Memory admission decisions | migration 0007, `Catalog::register_semantic` under the knowledge admission engine | `crates/noetaryn-catalog/tests/catalog/semantic.rs` |
 | Tombstones for legal deletion | migration 0006, `Catalog::tombstone`, `ObjectStore::erase`, `backup::propagate_erasures` | `crates/noetaryn-catalog/tests/catalog/tombstones.rs`, `crates/noetaryn-store/tests/erase.rs` |
 | Bounded RAM | streaming I/O, bounded worker queues, server-side cursors | E001 per-phase peak RSS |
 

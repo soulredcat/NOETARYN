@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Semantic admission, revocable sources, relation retrieval and revision history.
+//! Semantic admission and the knowledge admission engine's decisions,
+//! revocable sources, relation retrieval and revision history.
 
 use std::path::PathBuf;
 
+use noetaryn_admission::{Policy, Verdict};
 use noetaryn_catalog::{ReviewStatus, SemanticApproval};
 use noetaryn_cognition::message::{CognitiveMessage, Representation};
 use noetaryn_cognition::semantic::{SemanticRecord, SemanticSource, SEMANTIC_COMPONENT, SEMANTIC_FORMAT, concept_identity};
@@ -64,6 +66,8 @@ async fn semantic_admission_binds_review_sources_and_revision_scope() {
     let admitted = c.register_semantic(env.store(), first_path.clone(), review.clone(), JOBS).await.unwrap();
     let id = admitted.claim.manifest;
     assert!(admitted.newly_published && admitted.claim.active && admitted.claim.readable);
+    let admission = admitted.admission.clone().unwrap();
+    assert_eq!((admission.verdict, admission.conflicts.len()), (Verdict::Approved, 0));
     assert_eq!(admitted.claim.sources, vec![source]);
     assert_eq!(admitted.claim.subject, concept_identity(&first.subject).unwrap());
     assert_eq!(admitted.claim.review_status, ReviewStatus::Supported);
@@ -86,6 +90,7 @@ async fn semantic_admission_binds_review_sources_and_revision_scope() {
     let competing = statement(source, "competing fixture object");
     let competition = c.register_semantic(env.store(), write_record(&env, "competing", &competing),
         approval(ReviewStatus::Disputed, 120), JOBS).await.unwrap();
+    assert_eq!(competition.admission.clone().unwrap().verdict, Verdict::Approved, "another object is a distinct statement");
     let related = c.related_semantic(query("fixture subject"), 20).await.unwrap();
     assert_eq!(related.claims.len(), 2);
     assert!(related.claims.iter().any(|r| r.review_status == ReviewStatus::Disputed));
@@ -154,7 +159,7 @@ async fn upgrade_from_v3_preserves_episode_sources_and_propagates_withdrawal() {
     let e = c.register_episode(env.store(), path, ckpt.digest, episodes::approval(120), 4096, JOBS).await.unwrap();
     let before = c.status().await.unwrap();
     let migrated = c.migrate().await.unwrap();
-    assert_eq!((migrated.before, migrated.after, migrated.applied), (3, 6, vec![4, 5, 6]));
+    assert_eq!((migrated.before, migrated.after, migrated.applied), (3, 7, vec![4, 5, 6, 7]));
     let after = c.status().await.unwrap();
     assert_eq!((before.objects,before.object_bytes,before.manifests,before.publications),
         (after.objects,after.object_bytes,after.manifests,after.publications));
@@ -209,7 +214,7 @@ async fn semantic_fanout_is_bounded_and_concurrent_revisions_cannot_fork() {
     let mut first = None;
     let started = std::time::Instant::now();
     for i in 0..128 {
-        let record = statement(source, &format!("fixture object {i}"));
+        let record = SemanticRecord { context: format!("fixture conditions {i}"), ..statement(source, &format!("fixture object {i}")) };
         let receipt = c.register_semantic(env.store(), write_record(&env, "fanout-record", &record), review.clone(), JOBS).await.unwrap();
         if i == 0 { first = Some((record, receipt.claim.manifest)); }
     }
@@ -317,4 +322,53 @@ async fn associative_traversal_preserves_paths_and_never_crosses_withdrawn_sourc
     let revoked = retained.iter().find(|claim| claim.manifest == edges[&("alpha", "beta")]).unwrap();
     assert!(revoked.revoked && !revoked.retained && !revoked.active);
     assert!(c.related_semantic(query("alpha"), 20).await.unwrap().attempts.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn memory_admission_refuses_duplicates_and_serializes_conflicts() {
+    let env = env_or_skip!();
+    let mut c = env.catalog().await;
+    let (source, _) = dataset(&env, &mut c, b"generated admission source").await;
+    let review = approval(ReviewStatus::Supported, 120);
+    let first = statement(source, "12 fixture items");
+    let receipt = c.register_semantic(env.store(), write_record(&env, "admitted", &first), review.clone(), JOBS).await.unwrap();
+    assert_eq!(receipt.admission.as_ref().unwrap().policy, Policy::uka1().digest().unwrap());
+    // The same claim in another record is a duplicate, whatever its review.
+    let again = SemanticRecord { observed_unix_ms: first.observed_unix_ms - 1, ..first.clone() };
+    for status in [ReviewStatus::Supported, ReviewStatus::Disputed] {
+        let e = c.register_semantic(env.store(), write_record(&env, "duplicate", &again), approval(status, 120), JOBS).await.unwrap_err();
+        assert!(e.to_string().contains("duplicate"), "{e}");
+    }
+    let phrase = SemanticRecord { context: "As an AI language model, fixture conditions".into(), ..first.clone() };
+    assert!(c.register_semantic(env.store(), write_record(&env, "phrase", &phrase), review.clone(), JOBS).await.is_err());
+    // Other numbers in the same scope conflict; another scope or another
+    // kind of object does not.
+    let other_count = statement(source, "13 fixture items");
+    let path = write_record(&env, "other-count", &other_count);
+    let e = c.register_semantic(env.store(), path.clone(), review.clone(), JOBS).await.unwrap_err();
+    assert!(e.to_string().contains("only as disputed"), "{e}");
+    let disputed = c.register_semantic(env.store(), path, approval(ReviewStatus::Disputed, 120), JOBS).await.unwrap();
+    let admission = disputed.admission.unwrap();
+    assert_eq!((admission.verdict, admission.conflicts), (Verdict::Quarantined, vec![receipt.claim.manifest]));
+    let elsewhere = SemanticRecord { context: "other conditions".into(), ..other_count.clone() };
+    let distinct = statement(source, "a fixture river");
+    for (name, record) in [("elsewhere", &elsewhere), ("distinct", &distinct)] {
+        let receipt = c.register_semantic(env.store(), write_record(&env, name, record), review.clone(), JOBS).await.unwrap();
+        assert_eq!(receipt.admission.unwrap().verdict, Verdict::Approved);
+    }
+    // Two conflicting claims registered at once: the scope lock orders
+    // them, so one is approved and the other is refused as a conflict.
+    let race = |object: &str| SemanticRecord { context: "race".into(), ..statement(source, object) };
+    let mut c2 = Catalog::open(&env.spec()).await.unwrap();
+    let (one, two) = tokio::join!(
+        c.register_semantic(env.store(), write_record(&env, "race-a", &race("3 fixture items")), review.clone(), JOBS),
+        c2.register_semantic(env.store(), write_record(&env, "race-b", &race("4 fixture items")), review.clone(), JOBS));
+    match (&one, &two) {
+        (Ok(_), Err(e)) | (Err(e), Ok(_)) => assert!(e.to_string().contains("only as disputed"), "{e}"),
+        result => panic!("expected one admission and one refusal: {result:?}"),
+    }
+    let rows = c.client().query("SELECT verdict FROM noetaryn.semantic_admission", &[]).await.unwrap();
+    assert_eq!(rows.len(), 5);
+    let tampered = c.client().execute("UPDATE noetaryn.semantic_admission SET verdict='quarantined'", &[]).await;
+    assert!(tampered.is_err(), "decisions are append-only");
 }

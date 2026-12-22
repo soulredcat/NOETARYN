@@ -22,7 +22,7 @@ mod signals;
 mod text;
 
 pub use engine::{ClaimReport, Decision, Engine, Kind, Unit, Verdict};
-pub use memory::{assess_memory, KnownClaim, MemoryClaim, MemoryDecision};
+pub use memory::{assess_memory, KnownClaim, MemoryClaim, MemoryDecision, ObjectForm};
 pub use policy::{ClaimRules, Policy, ReferenceParams, Rule};
 pub use reference::{Calibration, Reference, Sample};
 pub use signals::Signals;

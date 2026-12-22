@@ -156,16 +156,20 @@ fn memory_claims_reject_duplicates_and_quarantine_conflicts() {
     let d = |s: &str| Digest::of(s.as_bytes());
     let claim = |object: &str, from: Option<u64>, until: Option<u64>| MemoryClaim {
         subject: d("s"), relation: d("r"), object: d(object), scope: d("scope"),
-        valid_from_unix_ms: from, valid_until_unix_ms: until, supersedes: None,
+        valid_from_unix_ms: from, valid_until_unix_ms: until, supersedes: None, form: ObjectForm::of(object),
     };
-    let active = [KnownClaim { manifest: d("m1"), claim: claim("a", Some(0), Some(100)) }];
+    let active = [KnownClaim { manifest: d("m1"), claim: claim("12 people", Some(0), Some(100)) }];
     let decide = |c: &MemoryClaim, text: &str| assess_memory(&policy, d("p"), text, c, &active);
-    assert_eq!(decide(&claim("a", Some(50), None), "ok").duplicate_of, Some(d("m1")));
-    assert_eq!(decide(&claim("a", Some(50), None), "ok").verdict, Verdict::Rejected);
-    let conflict = decide(&claim("b", None, Some(10)), "ok");
+    assert_eq!(decide(&claim("12 people", Some(50), None), "ok").duplicate_of, Some(d("m1")));
+    assert_eq!(decide(&claim("12 people", Some(50), None), "ok").verdict, Verdict::Rejected);
+    let conflict = decide(&claim("13 people", None, Some(10)), "ok");
     assert_eq!((conflict.verdict, conflict.conflicts_with), (Verdict::Quarantined, vec![d("m1")]));
-    assert_eq!(decide(&claim("b", Some(100), None), "ok").verdict, Verdict::Approved);
-    let mut revision = claim("b", Some(0), None);
+    assert_eq!(decide(&claim("13 people", Some(100), None), "ok").verdict, Verdict::Approved);
+    // Another object without the same numeric form is a distinct statement.
+    assert_eq!(decide(&claim("13 houses", None, None), "ok").verdict, Verdict::Approved);
+    assert_eq!(decide(&claim("a river", None, None), "ok").verdict, Verdict::Approved);
+    assert_eq!(ObjectForm::of("a river"), None);
+    let mut revision = claim("13 people", Some(0), None);
     revision.supersedes = Some(d("m1"));
     assert_eq!(decide(&revision, "ok").verdict, Verdict::Approved);
     assert_eq!(decide(&claim("c", Some(200), None), "As an AI language model").reasons, ["phrase"]);

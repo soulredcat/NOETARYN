@@ -61,16 +61,16 @@ A1 ran on 2026-12-22 (EXPERIMENTS.md E012), and the engine passed every criterio
 
 Fragment lists (45.2%) and abridged reordering (35.2%) are its weakest classes, and the next policy starts from them.
 
-### Validation Gate status
-- **Done.**
-  - The policy's identity is pinned by a golden digest test.
-  - The reference model refits byte-identically and round-trips through its stored form.
-  - Every signal is finite on degenerate input.
-  - A1's decisions reproduce from the same inputs on any thread count.
-  - Memory decisions are covered by generated tests.
-  - Ingestion through the engine is deterministic across restarts and thread counts. On generated fixtures against a native PostgreSQL cluster, a re-run with the original input file gone, at another thread count, republishes nothing and returns the same pool. The reference refits to the same manifest.
-- **Open.**
-  - The memory path's tests against a test catalog.
+### Validation Gate result
+The Validation Gate passed on 2026-12-22. Every check recorded at entry holds:
+- **Policy identity.** It is pinned by a golden digest test.
+- **Reference refit.** The reference model refits byte-identically and round-trips through its stored form. Once published, it refits to the same manifest whatever the thread count.
+- **Reproducible decisions.** A1's decisions reproduce on any thread count. Ingestion's decisions, ledger included, reproduce in the same pool.
+- **Restarts.** Ingestion through the engine is deterministic across restarts and thread counts. On generated fixtures against a native PostgreSQL cluster, a re-run at another thread count, with the original input file gone, republishes nothing and returns the same pool.
+- **Numerics.** Every signal is finite on degenerate input.
+- **Memory path.** Against native PostgreSQL test catalogs it refuses duplicates and quarantines numeric conflicts, including two conflicting registrations at once. The database enforces both rules.
+
+The Exit Gate's last criterion is the independent evaluator's re-run of A1 from its own seed. Using the engine on the live catalog needs its owner-authorized migration to schema 7.
 
 ### Replacement in ingestion
 The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.
@@ -180,11 +180,19 @@ A semantic record is a unit with one structured claim. Before registration, the 
 - its claim, against the active claims of the same subject, relation and scope.
 
 The outcomes are:
-- an identical active claim rejects the record as a duplicate;
-- a different object with overlapping validity quarantines it, and it can be registered only as `disputed`;
-- a supersession is not a conflict.
+- an active claim with the same object rejects the record as a duplicate;
+- an object that differs only in its numbers quarantines the record, and it can be registered only as `disputed`. This is the claim index's numeric conflict applied to the object label: the same masked form with other values;
+- any other object is a distinct statement, because a relation can hold several values;
+- a supersession is neither a duplicate nor a conflict.
 
 The assessment is stored with the registration.
+
+**Implemented** on 2026-12-22.
+- Catalog migration 0007 adds the append-only `semantic_admission` table.
+- `register_semantic` locks the claim's scope, so registrations of one scope run one after another and each sees the others. It compares the claim with the active claims of that scope. In the registering transaction it writes the decision, the policy's identity, the conflicting claims and the object's numeric form.
+- The database refuses a quarantined claim that is not disputed (SQLSTATE NTA01) and a new claim without a decision (NTA02).
+- Claims registered before schema 7 keep their recorded review. They are compared as duplicates only, because their numeric forms were never recorded.
+- The record's text is checked for control characters and provenance phrases. A language check needs a reference model calibrated on memory records, which is open.
 
 ### Alternatives weighed
 - **Learned quality classifiers.** Excluded: their positive sets are labeled by other LLMs, and they measure style (arXiv:2510.00866, arXiv:2605.23721).

@@ -52,7 +52,7 @@ fn operator_workflow_publishes_and_detects_corruption() {
     assert_eq!(doc["attributes"]["step"], "10");
 
     let migrated = json_ok(cli(cwd, &pg, &["catalog", "migrate"]));
-    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4, 5, 6]));
+    assert_eq!(migrated["applied"], serde_json::json!([1, 2, 3, 4, 5, 6, 7]));
     let published = json_ok(cli(cwd, &pg, &["catalog", "publish", "--cas", root_s, &digest]));
     assert_eq!(published["newly_published"], true);
     let status = json_ok(cli(cwd, &pg, &["catalog", "status"]));

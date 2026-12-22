@@ -18,7 +18,7 @@ pub mod error;
 
 pub use catalog::{
     Catalog, CatalogManifest, CatalogStatus, EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntry, EpisodeSearch, EpisodeSearchLimits, IntegrityReport, ProvenanceRecord, PublishReceipt,
-    ProcedureInfo, ProcedureLookup, ProcedureReceipt, ProcedureScanEntry, ReconcileReport, MemoryApproval, ReviewStatus, RightsStatus, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo,
+    ProcedureInfo, ProcedureLookup, ProcedureReceipt, ProcedureScanEntry, ReconcileReport, MemoryApproval, ReviewStatus, RightsStatus, SemanticAdmission, SemanticApproval, SemanticAssociation, SemanticAssociations, SemanticInfo,
     SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry, TombstoneReport, Verification,
 };
 pub use database::connection::ConnectionSpec;

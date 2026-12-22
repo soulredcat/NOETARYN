@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Review metadata and bounded semantic access results.
 
+use noetaryn_admission::Verdict;
 use noetaryn_cognition::semantic::SemanticSource;
 use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
@@ -35,9 +36,21 @@ pub struct SemanticInfo {
     pub active: bool,
 }
 
+/// The knowledge admission engine's decision on a claim: the policy's
+/// identity, the verdict and the active claims it conflicts with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticAdmission {
+    pub policy: Digest,
+    pub verdict: Verdict,
+    pub conflicts: Vec<Digest>,
+}
+
+/// A registration's result; `admission` is absent only for claims
+/// registered before memory admission (schema 7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SemanticReceipt {
     pub claim: SemanticInfo,
+    pub admission: Option<SemanticAdmission>,
     pub newly_published: bool,
 }
 

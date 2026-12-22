@@ -17,6 +17,7 @@ use crate::error::CatalogError;
 
 use crate::catalog::reviewed::{require_sources, review_times, store_reviewed_record};
 use crate::catalog::SemanticApproval;
+use super::admission::{admission, admit};
 use super::types::{SemanticReceipt, semantic_error};
 
 pub(in crate::catalog) struct SemanticRegistration {
@@ -79,6 +80,7 @@ impl SemanticRegistration {
             let objects: Vec<_> = self.record.sources.iter().map(|s| s.object.to_hex()).collect();
             tx.execute("INSERT INTO noetaryn.semantic_source (claim_sha256,source_manifest_sha256,source_object_sha256)
                 SELECT $1,* FROM unnest($2::text[],$3::text[])", &[&sha,&manifests,&objects]).await?;
+            admit(tx, manifest, &self.record, &self.identity, self.approval.status).await?;
         }
         Ok(())
     }
@@ -87,7 +89,8 @@ impl SemanticRegistration {
 impl Catalog {
     /// Publish a bounded structured record and append its designated review.
     /// Sources are verified before publication and their eligibility is checked
-    /// again inside the catalog transaction.
+    /// again inside the catalog transaction, where the knowledge admission
+    /// engine also decides the new claim.
     pub async fn register_semantic(&mut self, cas: Arc<dyn ObjectStore>, path: PathBuf, approval: SemanticApproval,
                                     jobs: usize) -> Result<SemanticReceipt, CatalogError> {
         let record = tokio::task::spawn_blocking(move || -> Result<_, CatalogError> {
@@ -103,6 +106,7 @@ impl Catalog {
         let encoded = Manifest::new(ManifestKind::Semantic, parents, vec![object],
             BTreeMap::from([("format".into(), "noetaryn.semantic/1".into())]))?.encode()?;
         let receipt = self.publish_registered(cas, &encoded, Verification::Full, jobs, Some(MemoryRegistration::Semantic(&registration))).await?;
-        Ok(SemanticReceipt { claim: self.semantic_info(&receipt.manifest).await?, newly_published: receipt.newly_published })
+        let admission = admission(&self.client, &receipt.manifest).await?;
+        Ok(SemanticReceipt { claim: self.semantic_info(&receipt.manifest).await?, admission, newly_published: receipt.newly_published })
     }
 }

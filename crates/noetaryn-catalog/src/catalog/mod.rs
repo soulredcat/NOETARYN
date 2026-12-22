@@ -30,7 +30,7 @@ pub use episodes::{EpisodeApproval, EpisodeInfo, EpisodeReceipt, EpisodeScanEntr
 pub use procedure::{ProcedureInfo, ProcedureLookup, ProcedureReceipt, ProcedureScanEntry};
 pub use reviewed::{MemoryApproval, ReviewStatus};
 pub use reviewed::MemoryApproval as SemanticApproval;
-pub use semantic::{SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry};
+pub use semantic::{SemanticAdmission, SemanticAssociation, SemanticAssociations, SemanticInfo, SemanticPathNode, SemanticReceipt, SemanticRelated, SemanticScanEntry};
 
 /// Rows fetched per cursor round trip when streaming the object table.
 const FETCH_ROWS: usize = 10_000;

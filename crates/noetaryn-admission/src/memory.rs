@@ -1,15 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Decisions on structured memory claims (ADMISSION.md, "Memory admission").
 //! A claim is compared with the active claims of the same subject, relation
-//! and scope whose validity overlaps its own: the same object is a
-//! duplicate, another object a conflict. The claim a record supersedes is
-//! neither.
+//! and scope whose validity overlaps its own. The same object is a
+//! duplicate. An object that differs only in its numbers (the same masked
+//! form with other values) is a conflict, as in the corpus claim index; any
+//! other object is a distinct statement of a relation that can hold several
+//! values. The claim a record supersedes is neither.
 
 use noetaryn_store::Digest;
 use serde::Serialize;
 
+use crate::claims::{fold, MASK};
 use crate::engine::Verdict;
 use crate::policy::Policy;
+use crate::text::words;
+
+/// The numeric form of an object label: its words in order with every
+/// number masked, and its numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectForm {
+    pub masked: u64,
+    pub values: u64,
+}
+
+impl ObjectForm {
+    /// The form of `label`; a label without a number has none.
+    pub fn of(label: &str) -> Option<Self> {
+        let words = words(label);
+        words.iter().any(|w| w.number).then(|| Self {
+            masked: fold(words.iter().map(|w| if w.number { MASK } else { w.hash })),
+            values: fold(words.iter().filter(|w| w.number).map(|w| w.hash)),
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryClaim {
@@ -21,6 +44,8 @@ pub struct MemoryClaim {
     pub valid_from_unix_ms: Option<u64>,
     pub valid_until_unix_ms: Option<u64>,
     pub supersedes: Option<Digest>,
+    /// The object label's numeric form, if it has one.
+    pub form: Option<ObjectForm>,
 }
 
 /// An active claim and the manifest that registered it.
@@ -66,8 +91,10 @@ pub fn assess_memory(policy: &Policy, policy_digest: Digest, text: &str, claim: 
         }
         if k.object == claim.object {
             duplicate_of = duplicate_of.or(Some(known.manifest));
-        } else {
-            conflicts_with.push(known.manifest);
+        } else if let (Some(a), Some(b)) = (k.form, claim.form) {
+            if a.masked == b.masked && a.values != b.values {
+                conflicts_with.push(known.manifest);
+            }
         }
     }
     conflicts_with.sort_unstable();

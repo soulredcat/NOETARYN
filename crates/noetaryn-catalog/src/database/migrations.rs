@@ -52,9 +52,15 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../../../../db/migrations/0006_tombstones.sql"),
         pinned_sha256: "c8b83d340f8d2e45ac6fbc784248e4fc28a0266f3f161e22d907f640247815ca",
     },
+    Migration {
+        version: 7,
+        name: "0007_admission.sql",
+        sql: include_str!("../../../../db/migrations/0007_admission.sql"),
+        pinned_sha256: "5d95d88a1e625b5c1830ac95223ae4fe4415a700e0154427e1daaf6065c870ea",
+    },
 ];
 
-pub const LATEST_VERSION: u32 = 6;
+pub const LATEST_VERSION: u32 = 7;
 
 /// Session advisory lock that serializes concurrent migrators ("NOETARYN").
 const MIGRATION_LOCK: i64 = 0x4E4F_4554_4152_594E;
