@@ -32,6 +32,9 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 - The backbone's gradient is ill-conditioned: under FP32 roundoff of the parameters the reference gradient moves by up to about 1e-2 of a tensor's scale, mostly through the Gated DeltaNet-2 output normalization of small readouts (BACKBONE.md, "Engine qualification"). This bounds reduced precision and must be examined before the BF16 engine.
 - The installed evaluator (revision bf9bc4e) predates backbone scoring and catalog schema 7. The next installation is built from edc0438 (binary SHA-256 `d1b714e4…bf6ba`, `target/evaluator/build.json`), with backbone scoring, catalog schema 7 and the A1 re-run, and waits for the owner's one command, the single step that stays with the owner (ADR-039): `sudo tools/evaluator/install.sh target/evaluator/release/noetaryn-evaluator`.
 
+Brain systems (stage 7, docs/architecture/BRAIN.md):
+- The neural-memory tournament (docs/research/NEURAL-MEMORY.md) needs a host family qualified at R5, engine contexts of several thousand tokens, one memory interface for the published write rules, and evaluator exam generators for MQAR, recall after interference and the needle tasks. Its thresholds are fixed after its screening round measures seed noise.
+
 Knowledge admission (stage 6, docs/architecture/ADMISSION.md):
 - **Exit Gate.** The independent evaluator must still re-run A1 from a seed only it holds. It now holds the harness (`admission-exam`, docs/evaluation/EVALUATOR.md), so the run waits only for the evaluator installation (ADR-039); then `python3 tools/evaluator/a1_rerun.py PRIVATE_ROOT --tree … --tree …` runs it with the two staged OpenAssistant tree files of E012.
 - **Live catalog.** Migrated from schema 3 to 7 on 2026-12-22 by `tools/catalog/upgrade.sh` (ADR-039): the rehearsal and the live migration kept every table's row count, and a second run applied nothing. The private snapshot of schema 3 is the rollback point.
