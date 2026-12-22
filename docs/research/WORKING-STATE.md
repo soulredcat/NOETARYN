@@ -108,6 +108,8 @@ The gate conventions of BRAIN.md apply. The host is the qualified backbone.
 
 The envelope qualifies only if a module replaced with the others frozen stays within a margin of joint retraining, and its certificate predicts the loss. The thresholds are fixed in the pre-registration after a disclosed pilot, and never changed afterwards (M8).
 
+**Built (stage 7).** The turn tasks (`corpus::gates::turns` in `noetaryn-learn`): bAbI's first five task forms (one, two and three supporting facts, relations of two and three arguments) over a simulated world with this generator's own people, rooms and objects. Facts fall in story turns and the question is a turn of its own, or story and question share one turn inside the window. Every item records the turns of its supporting facts, for the ledger's ablation. Directions are drawn so that no room has two rooms in one direction, counting inverses, so every question has one answer. Events and questions have two training and two held-out wordings. A test re-simulates every story from its sentences alone, by keywords and apart from the generator's state, and finds the recorded answer and no other. A single supporting fact answers its question on its own. Generator mutants are caught: a dropped inverse, a wrong support set, a wrong answer.
+
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
 - The rank and norm bounds hold on adversarial turn sequences.

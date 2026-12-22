@@ -102,7 +102,7 @@ The thresholds are fixed in the pre-registration after a disclosed pilot, and ne
 
 **Built (stage 7).** The derived lexical index (`LexicalIndex` in `noetaryn-cognition`, built by `Catalog::episode_index`): postings of active episodes held in memory and never stored, each record verified as a scan verifies it. Its BM25 ranking equals the scan's bit for bit, because both add each episode's term contributions through one scoring rule in one order; its identity is independent of insertion order; removing an episode equals a rebuild without it; and a search skips an episode whose access has ended even before pruning removes its postings. RA2 changes only the term weights over the same postings.
 
-The biography generator (`corpus::synth::biography` in `noetaryn-learn`): bioS's six attributes and vocabulary sizes (200 cities, 300 universities, 100 majors, 263 employers, each employer in one city), invented names and places, unique full names across blocks, shuffled order and full-name wordings, and training and held-out templates for biographies and questions.
+The biography generator (`corpus::gates::biography` in `noetaryn-learn`): bioS's six attributes and vocabulary sizes (200 cities, 300 universities, 100 majors, 263 employers, each employer in one city), invented names and places, unique full names across blocks, shuffled order and full-name wordings, and training and held-out templates for biographies and questions.
 
 ## Validation Gate (stage 7)
 - Indexes rebuild from the catalog bit for bit, and a tombstoned record disappears from every index.
