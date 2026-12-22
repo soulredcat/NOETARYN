@@ -193,3 +193,63 @@ fn turn_wordings_split_into_train_and_held_out() {
     let config = TurnConfig { turns: 5, events: 2, held_out: false, in_window: false };
     assert_eq!(turn_item(&mut Rng::stream(7, "t"), TurnTask::ThreeFacts, config), turn_item(&mut Rng::stream(7, "t"), TurnTask::ThreeFacts, config));
 }
+
+#[test]
+fn mqar_queries_recall_their_pairs() {
+    let mut rng = Rng::stream(8, "mqar");
+    let task = Mqar { vocab: 8192, length: 256, pairs: 16, power: 0.01 };
+    let (mut near, mut all) = (0, 0);
+    for _ in 0..200 {
+        let item = mqar(&mut rng, &task);
+        assert_eq!((item.tokens.len(), item.targets.len()), (256, 256));
+        let context = &item.tokens[..32];
+        let keys: BTreeSet<u32> = context.iter().step_by(2).copied().collect();
+        assert!(keys.len() == 16 && keys.iter().all(|&k| (1..4096).contains(&k)) && context.iter().skip(1).step_by(2).all(|&v| v >= 4096));
+        let scored: Vec<usize> = (0..256).filter(|&i| item.targets[i].is_some()).collect();
+        assert_eq!(scored.iter().map(|&i| item.tokens[i]).collect::<BTreeSet<_>>(), keys);
+        for &i in &scored {
+            assert!(i >= 32 && (i - 32) % 2 == 0);
+            let at = context.iter().step_by(2).position(|&k| k == item.tokens[i]).expect("a query is a key");
+            assert_eq!(item.targets[i], Some(context[2 * at + 1]));
+            near += usize::from((i - 32) / 2 < 28);
+            all += 1;
+        }
+    }
+    // Uniform gaps would put a quarter of the queries in the first quarter.
+    assert!(near as f64 / all as f64 > 0.5, "{near} of {all}");
+    assert_eq!(mqar(&mut Rng::stream(9, "m"), &task), mqar(&mut Rng::stream(9, "m"), &task));
+}
+
+#[test]
+fn interference_queries_recall_the_target_pairs() {
+    for (rho, lo, hi) in [(0.0, 0.0, 0.01), (0.85, 0.6, 0.85)] {
+        let task = Interference { vocab: 8192, pairs: 64, key_tokens: 8, stream: 6400, correlation: rho };
+        let item = interference(&mut Rng::stream(10, "interference"), &task);
+        assert_eq!((item.tokens.len(), item.targets.len()), (6400 + 64 * 8, 6400 + 64 * 8));
+        assert!(item.targets[..6400].iter().all(Option::is_none));
+        let pairs: Vec<(&[u32], u32)> = (0..64).map(|i| (&item.tokens[9 * i..9 * i + 8], item.tokens[9 * i + 8])).collect();
+        let mut queried = BTreeSet::new();
+        for q in 0..64 {
+            let (start, end) = (6400 + 8 * q, 6400 + 8 * q + 8);
+            assert!(item.targets[start..end - 1].iter().all(Option::is_none));
+            let key = &item.tokens[start..end];
+            let &(_, value) = pairs.iter().find(|(k, _)| *k == key).expect("a query is a target key");
+            assert_eq!(item.targets[end - 1], Some(value));
+            queried.insert(key.to_vec());
+        }
+        assert_eq!(queried.len(), 64);
+        let mut p = 9 * 64;
+        while p + 8 < 6400 {
+            assert!(!queried.contains(&item.tokens[p..p + 8]), "a distractor repeats a target key");
+            p += 9;
+        }
+        let mut agree = Vec::new();
+        for i in 0..64 {
+            for j in i + 1..64 {
+                agree.push((0..8).filter(|&t| pairs[i].0[t] == pairs[j].0[t]).count() as f64 / 8.0);
+            }
+        }
+        let mean = agree.iter().sum::<f64>() / agree.len() as f64;
+        assert!((lo..hi).contains(&mean), "rho {rho}: {mean}");
+    }
+}

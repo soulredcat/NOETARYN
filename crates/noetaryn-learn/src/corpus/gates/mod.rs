@@ -9,13 +9,17 @@
 //!   mapping, for the continual-learning gate.
 //! * Turn tasks: bAbI's first five task forms with their facts spread over
 //!   turns, for the working-state gate.
+//! * Synthetic recall in token ids: multi-query associative recall and
+//!   recall after interference, for Track A of the neural-memory gate.
 
 mod biography;
 mod plasticity;
+mod recall;
 #[cfg(test)]
 mod tests;
 mod turns;
 
 pub use biography::*;
 pub use plasticity::*;
+pub use recall::*;
 pub use turns::*;

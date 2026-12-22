@@ -113,6 +113,12 @@ The gate conventions of BRAIN.md apply: matched parameters, training tokens and 
 
 Among qualifying arms, the highest mean recall wins; within 0.01, the lower FLOPs per token and memory bytes. The thresholds and the margin are fixed in the pre-registration after the pilot measures seed noise, before any round-2 run, and never changed afterwards (M8). If no arm qualifies, L2 is not added and the finding is recorded.
 
+**Built (stage 7).** Track A's recall tasks (`corpus::gates::recall` in `noetaryn-learn`), as token ids over a vocabulary of the task's own, keys in the lower half and values in the upper half, with a target only at the positions to score:
+- MQAR in Zoology's form: D pairs, each key once, then the keys again at even offsets of the query region with gaps drawn without replacement with probability ∝ (g + 1)^(a − 1), and random tokens elsewhere. A test reads every query's value back from the pairs, and finds most queries in the first quarter of the region, against a quarter for uniform gaps.
+- Recall after interference: target pairs of multi-token keys, distractor pairs up to the stream length, then every target key in random order. Correlated keys share a base token at each position with probability ρ; at ρ = 0.85 the keys agree at more than 0.6 of positions (the cosine of their positional one-hot codes), and at ρ = 0 at almost none.
+
+Binding in Double-Take's setting is not built yet: its definition is checked against the paper first.
+
 ## Validation Gate (stage 7)
 - A float64 CPU reference of every write rule in the tournament, with CPU/GPU parity and gradient checks by finite differences, including through the inner loop and, where meta-learned, second order.
 - Stability: writes inside the stable step region of Léger et al.; N1's bound tested on adversarial streams.
