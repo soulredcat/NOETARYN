@@ -117,6 +117,10 @@ The envelope qualifies only if a module replaced with the others frozen stays wi
   - Mazes are perfect mazes carved by a randomized depth-first search, with walls opened at random for loops. Start and goal are drawn until the shortest path is at least the bound (110 moves at 30 × 30) and the only one of its length, and the answer marks it.
   - Sudoku puzzles have clues removed while the solution stays unique, and are kept only if a complete search with naked and hidden singles needs a given number of guesses.
   - Tests walk the marked path and count shortest paths exactly by their own breadth-first search. They validate each solution, count its uniqueness by plain backtracking, and show that singles alone do not finish the puzzle. A maze without the uniqueness condition and a Sudoku without the uniqueness check are caught.
+- `corpus::gates::turns::dialogue`: goal-oriented dialogue in the form of the bAbI dialog tasks, with this generator's own domain words and wording.
+  - The five tasks are: asking for missing slots then calling the API, updating slots then calling again, offering the returned restaurants from the highest rating until one is accepted, answering for the booked restaurant's phone or address, and all of these in one dialogue.
+  - A test replays every dialogue through a policy that reads only the dialogue so far and reproduces every system response. Training and held-out user wordings are disjoint.
+  - Offers in the wrong order and ignored held-out wordings are caught.
 
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
