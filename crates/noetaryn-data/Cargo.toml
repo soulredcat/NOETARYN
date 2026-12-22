@@ -12,6 +12,7 @@ noetaryn-store.workspace = true
 noetaryn-catalog.workspace = true
 noetaryn-tokenizer.workspace = true
 noetaryn-text.workspace = true
+noetaryn-admission.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true

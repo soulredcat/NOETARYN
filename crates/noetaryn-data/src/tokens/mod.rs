@@ -6,7 +6,7 @@
 
 mod catalog;
 mod fit;
-mod pool;
+pub(crate) mod pool;
 mod shards;
 mod split;
 

@@ -541,6 +541,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "noetaryn-admission"
+version = "0.2.0"
+dependencies = [
+ "noetaryn-store",
+ "serde",
+ "serde_json",
+ "zstd",
+]
+
+[[package]]
 name = "noetaryn-catalog"
 version = "0.2.0"
 dependencies = [
@@ -584,6 +594,7 @@ version = "0.2.0"
 dependencies = [
  "clap",
  "flate2",
+ "noetaryn-admission",
  "noetaryn-catalog",
  "noetaryn-store",
  "noetaryn-text",

@@ -10,6 +10,7 @@ members = [
     "crates/noetaryn-learn",
     "crates/noetaryn-eval",
     "crates/noetaryn-cognition",
+    "crates/noetaryn-admission",
     "crates/noetaryn",
 ]
 
@@ -30,6 +31,7 @@ noetaryn-learn = { path = "crates/noetaryn-learn" }
 noetaryn-tokenizer = { path = "crates/noetaryn-tokenizer" }
 noetaryn-text = { path = "crates/noetaryn-text" }
 noetaryn-cognition = { path = "crates/noetaryn-cognition" }
+noetaryn-admission = { path = "crates/noetaryn-admission" }
 sha2 = "0.11"
 libc = "0.2.191"
 # Read-only mappings of verified CAS objects (token shards read by training).

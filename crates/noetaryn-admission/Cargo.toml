@@ -1,0 +1,17 @@
+[package]
+name = "noetaryn-admission"
+description = "The Unified Knowledge Admission Engine: versioned policies, NOETARYN's own reference model, unit signals and a claim index shared by corpus and memory admission"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+noetaryn-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zstd.workspace = true
+
+[lints]
+workspace = true

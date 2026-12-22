@@ -15,7 +15,7 @@ pub(super) fn manifest(cas: &LocalCas, digest: &Digest) -> Result<Manifest> {
 }
 
 /// The document shards (articles and dialogues) of a pool of `split`, in order.
-pub(super) fn shards(cas: &LocalCas, pool: &Digest, split: &str) -> Result<Vec<ObjectRef>> {
+pub(crate) fn shards(cas: &LocalCas, pool: &Digest, split: &str) -> Result<Vec<ObjectRef>> {
     let root = manifest(cas, pool)?;
     let attr = |k: &str| root.attributes.get(k).map(String::as_str);
     if root.kind != ManifestKind::Dataset || attr("encoding") != Some("utf8-jsonl") || attr("split") != Some(split) {
@@ -35,6 +35,6 @@ pub(super) fn shards(cas: &LocalCas, pool: &Digest, split: &str) -> Result<Vec<O
 }
 
 /// The documents of one document shard.
-pub(super) fn records(cas: &LocalCas, shard: &ObjectRef) -> Result<Vec<Document>> {
+pub(crate) fn records(cas: &LocalCas, shard: &ObjectRef) -> Result<Vec<Document>> {
     Document::parse_shard(&cas.read_small(&shard.sha256, SHARD as u64)?)
 }

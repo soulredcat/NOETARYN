@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_data::{fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan};
+use noetaryn_data::{admission_exam, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan};
 use noetaryn_store::platform::{parallel::available_jobs, sys::resource_usage};
 use noetaryn_store::{Digest, LocalCas};
 use noetaryn_tokenizer::bpe::VOCAB_SIZE;
@@ -24,6 +24,22 @@ enum Action {
         cas: PathBuf,
         #[arg(long)]
         pool: Digest,
+    },
+    /// Run the A1 admission exam (docs/experiments/A1.md) on a training pool
+    /// and the staged OpenAssistant trees. Needs no catalog.
+    AdmissionExam {
+        #[arg(long)]
+        cas: PathBuf,
+        #[arg(long)]
+        pool: Digest,
+        #[arg(long, num_args = 1..)]
+        trees: Vec<Digest>,
+        /// A file holding the private seed as a decimal integer.
+        #[arg(long)]
+        seed_file: PathBuf,
+        /// Where the per-item ledger is written; the file must not exist.
+        #[arg(long)]
+        ledger: PathBuf,
     },
     #[command(flatten)]
     Catalog(CatalogAction),
@@ -143,6 +159,10 @@ async fn main() -> Res<()> {
     let start = Instant::now();
     let result = match Cli::parse().action {
         Action::ExportPool { cas, pool } => return export_pool(&cas, &pool, start),
+        Action::AdmissionExam { cas, pool, trees, seed_file, ledger } => {
+            let seed = String::from_utf8(read_limited(seed_file, 64)?)?.trim().parse()?;
+            admission_exam(&LocalCas::open(&cas, Default::default())?, pool, &trees, seed, &ledger)?
+        }
         Action::Catalog(action) => run(action).await?,
     };
     let report = json!({"result": result, "seconds": start.elapsed().as_secs_f64(), "process": resource_usage()?});
