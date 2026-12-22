@@ -13,8 +13,10 @@
 #      control for R4's 8,000 steps of 128 sequences, then seeds 1-3 for the
 #      steps whose training FLOPs match R4's;
 #   4. runs the candidate-side cross-check on R4's exam and the chain probes.
-# Micro-batches hold 16 sequences up to two outer steps and 8 beyond, as in
-# the pilot; the batch and its gradient are the same.
+# Micro-batches hold 32 sequences at one outer step, which the profile of
+# R5's shape found faster than the pilot's 16 and within memory, 16 at two
+# and 8 beyond; the batch and its gradient are the same, summed in another
+# order.
 # Candidate-side results are a development cross-check only; the decision
 # is the independent evaluator's (tools/experiments/r5/evaluate.sh).
 # Restartable: finished stages are skipped.
@@ -81,7 +83,7 @@ print(json.dumps({
                  "recursion": {"inner": 1, "outer": outer, "halt_threshold": 0.5}, "steps": "isolated"},
     "optimizer": {"momentum": 0.95, "newton_schulz_steps": 5, "beta1": 0.9, "beta2": 0.95, "eps": 1e-8, "weight_decay": 0.1, "grad_clip": 1.0},
     "objective": {"entropy": 0.01, "deep_supervision": 0.3},
-    "seed": seed, "steps": steps, "batch_sequences": 128, "micro_batch": 16 if outer <= 2 else 8,
+    "seed": seed, "steps": steps, "batch_sequences": 128, "micro_batch": 32 if outer == 1 else 16 if outer == 2 else 8,
     "lr": lr, "min_lr": lr / 10, "warmup_steps": round(500 * steps / 8000),
     "log_every": 50, "eval_every": 1000, "checkpoint_every": 500}, indent=1))
 PY

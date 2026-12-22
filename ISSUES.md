@@ -28,7 +28,7 @@ Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
   - P5, probe and chat commands (training, its checkpoints, `backbone-train` and evaluator scoring are done);
   - P6, registered qualification against the Transformer;
   - P7, removal of the superseded family.
-- The backbone's disclosed pilot (BACKBONE.md, "Pilot") runs `tools/experiments/backbone/pilot.sh`. R5 (docs/experiments/backbone/R5.md) is registered and its contract committed before any R5 training; its training waits for the pilot's choice; the installed evaluator then scores it (`tools/experiments/r5/evaluate.sh`).
+- The backbone's disclosed pilot finished on 2026-12-23 and chose 2.4e-3 and one outer step (BACKBONE.md, "Pilot result"). R5 (docs/experiments/backbone/R5.md), registered with its contract before any R5 training, trains next; the installed evaluator then scores it (`tools/experiments/r5/evaluate.sh`).
 - The backbone's gradient is ill-conditioned: under FP32 roundoff of the parameters the reference gradient moves by up to about 1e-2 of a tensor's scale, mostly through the Gated DeltaNet-2 output normalization of small readouts (BACKBONE.md, "Engine qualification"). This bounds reduced precision and must be examined before the BF16 engine.
 - The evaluator built from edc0438 (binary SHA-256 `d1b714e4…bf6ba`) is installed since 2026-12-22 (contracts/evaluator/installs.md), with backbone scoring, catalog schema 7 and the A1 harness; the owner ran the installer, the signing key was kept.
 
