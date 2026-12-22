@@ -204,3 +204,30 @@ fn dialogue_wordings_split_into_train_and_held_out() {
     assert!(train.len() > 50 && held.len() > 50);
     assert!(train.is_disjoint(&held));
 }
+
+/// A document's turns are the item's turns, the last carrying the answer,
+/// and no generated text holds the separator or a line break.
+#[test]
+fn documents_close_every_turn() {
+    let mut rng = Rng::stream(9, "documents");
+    for task in TURN_TASKS {
+        let item = turn_item(&mut rng, task, TurnConfig { turns: 5, events: 2, held_out: false, in_window: false });
+        let doc = document(&turn_segments(&item));
+        let pieces: Vec<&str> = doc.split(TURN_END).collect();
+        assert_eq!(pieces.len(), item.turns.len() + 1, "{doc:?}");
+        assert_eq!(pieces[..item.turns.len() - 1], item.turns[..item.turns.len() - 1]);
+        assert_eq!(pieces[item.turns.len() - 1], format!("{} Answer: {}", item.turns.last().unwrap(), item.answer));
+        assert!(pieces.last().unwrap().is_empty() && !doc.contains('\n'));
+    }
+    for task in DIALOGUE_TASKS {
+        let d = dialogue(&mut rng, task, false);
+        let doc = document(&dialogue_segments(&d));
+        let pieces: Vec<&str> = doc.split(TURN_END).collect();
+        assert_eq!(pieces.len(), d.exchanges.len() + 1);
+        for (piece, e) in pieces.iter().zip(&d.exchanges) {
+            assert!(piece.ends_with(&format!("System: {}", e.response)), "{piece:?}");
+            assert_eq!(e.user.as_ref().is_some_and(|u| piece.contains(&format!("User: {u} "))), e.user.is_some());
+        }
+        assert!(!doc.contains('\n'));
+    }
+}

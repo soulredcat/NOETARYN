@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_learn::corpus::{dataset, tokenizer, tokens};
+use noetaryn_learn::corpus::{dataset, gate_data, tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
 use noetaryn_learn::training::TokenStream;
 use noetaryn_store::{Digest, LocalCas};
@@ -27,8 +27,16 @@ pub(super) fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg)
 }
 
+/// A synthetic dataset: G1's (`dataset.json`) or a stage 7 gate's
+/// (`gate.json`), whose directories hold the same training files.
 pub(super) fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data> {
-    let record = dataset::open(dir, "dataset.json")?;
+    let (files, generator) = if dir.join("gate.json").exists() {
+        let record = gate_data::open(dir)?;
+        (record.files, record.generator_version)
+    } else {
+        let record = dataset::open(dir, "dataset.json")?;
+        (record.files, record.generator_version)
+    };
     let shard_name = if control { "control-train.ntks" } else { "train.ntks" };
     let docs = dataset::read_shard_documents(&dir.join(shard_name))?;
     Ok(Data {
@@ -39,8 +47,8 @@ pub(super) fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data
         tokenizer: None,
         record: json!({
             "training_shard": shard_name,
-            "training_shard_sha256": record.files.get(shard_name).map(|f| f.sha256.clone()),
-            "dataset_generator": record.generator_version,
+            "training_shard_sha256": files.get(shard_name).map(|f| f.sha256.clone()),
+            "dataset_generator": generator,
         }),
     })
 }

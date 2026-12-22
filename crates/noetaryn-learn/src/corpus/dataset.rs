@@ -10,6 +10,7 @@
 //!
 //! The training process opens only the training directory.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
@@ -46,13 +47,13 @@ pub struct DatasetRecord {
     pub files: BTreeMap<String, FileDigest>,
 }
 
-fn put(dir: &Path, name: &str, bytes: &[u8], files: &mut BTreeMap<String, FileDigest>) -> io::Result<()> {
+pub(crate) fn put(dir: &Path, name: &str, bytes: &[u8], files: &mut BTreeMap<String, FileDigest>) -> io::Result<()> {
     write_atomic(&dir.join(name), bytes)?;
     files.insert(name.to_owned(), FileDigest { sha256: Digest::of(bytes).to_hex(), bytes: bytes.len() as u64 });
     Ok(())
 }
 
-fn lines(docs: &[String]) -> Vec<u8> {
+pub(crate) fn lines(docs: &[String]) -> Vec<u8> {
     let mut out = Vec::new();
     for d in docs {
         debug_assert!(!d.contains('\n'));
@@ -71,15 +72,17 @@ fn jsonl<T: Serialize>(items: &[T]) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
-fn shard(english: &[String], reasoning: &[Example]) -> io::Result<Vec<u8>> {
+/// A token shard of `docs`, each encoded with tokenizer v1.
+pub(crate) fn shard_of<S: AsRef<str>>(docs: impl IntoIterator<Item = S>) -> io::Result<Vec<u8>> {
     let mut w = TokenShardWriter::new(Vec::new(), tokenizer::digest(), VOCAB_SIZE as u32).map_err(io::Error::other)?;
-    for d in english {
-        w.push_document(&encode_document(d)).map_err(io::Error::other)?;
-    }
-    for e in reasoning {
-        w.push_document(&encode_document(&e.text())).map_err(io::Error::other)?;
+    for d in docs {
+        w.push_document(&encode_document(d.as_ref())).map_err(io::Error::other)?;
     }
     w.finish().map_err(io::Error::other)
+}
+
+fn shard(english: &[String], reasoning: &[Example]) -> io::Result<Vec<u8>> {
+    shard_of(english.iter().map(|d| Cow::Borrowed(d.as_str())).chain(reasoning.iter().map(|e| Cow::Owned(e.text()))))
 }
 
 fn record(part: &str, config: &SynthConfig, audit: &SplitAudit, files: BTreeMap<String, FileDigest>) -> DatasetRecord {

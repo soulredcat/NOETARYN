@@ -269,11 +269,11 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-learn/src/cli/train/` | The training commands, `train` (Transformer family) and `backbone-train`, over one data loader for synthetic datasets and token manifests |
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
 | `crates/noetaryn-learn/src/cli/gpu_check/` | Generated numerical diagnostics and throughput measurements of the CUDA engine |
-| `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1 |
+| `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1, and the gate datasets a stage 7 gate trains on |
 | `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, assistant-answer windows |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
 | `crates/noetaryn-learn/src/corpus/gates/` | Task generators of the stage 7 gates: bioS-form biographies, plasticity streams, synthetic recall in token ids, variable tracking, group state tracking, needles with near-duplicate distractors; multi-turn tasks and puzzles in subfolders |
-| `crates/noetaryn-learn/src/corpus/gates/turns/` | Multi-turn tasks of the working-state gate: bAbI's task forms spread over turns, goal-oriented dialogue in the bAbI dialog form |
+| `crates/noetaryn-learn/src/corpus/gates/turns/` | Multi-turn tasks of the working-state gate: bAbI's task forms spread over turns, goal-oriented dialogue in the bAbI dialog form, and both as documents whose turns a separator closes |
 | `crates/noetaryn-learn/src/corpus/gates/puzzles/` | Puzzles of the working-state gate that need search: mazes with a long, unique shortest path, Sudoku beyond singles |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, isolated trace steps (the rule and its positions and attention holes), n-gram baseline |
 | `crates/noetaryn-learn/src/backbone/` | The hybrid Gated DeltaNet-2 backbone (ADR-034): shape, parameter layout and initialization, the f64 CPU reference with the exact adjoint of hierarchical recursion and halting, the multi-objective loss, gradient and step-invariance qualification checks |

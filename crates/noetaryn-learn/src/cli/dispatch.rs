@@ -13,6 +13,7 @@ use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::model::Steps;
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::corpus::dataset::{self, Exam};
+use noetaryn_learn::corpus::gate_data::{self, GateSeeds};
 use noetaryn_learn::evaluation::candidate::{Candidate, BACKBONE_DEVICE_SEQUENCES};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::{Layout, ModelConfig};
@@ -28,6 +29,11 @@ use super::*;
 
 pub(crate) fn run(cli: Cli) -> io::Result<()> {
     match cli.cmd {
+        Cmd::GateData { seeds, config, out } => {
+            let seeds: GateSeeds = read_json(&seeds)?;
+            let record = gate_data::write_working_state(&read_json(&config)?, seeds.train, seeds.control, &out)?;
+            println!("{}", serde_json::to_string_pretty(&record.files).map_err(io::Error::other)?);
+        }
         Cmd::Generate { seeds, config, train_out, exam_out } => {
             let seeds: SeedFile = read_json(&seeds)?;
             let config = match config {

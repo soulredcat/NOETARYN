@@ -122,6 +122,11 @@ The envelope qualifies only if a module replaced with the others frozen stays wi
   - A test replays every dialogue through a policy that reads only the dialogue so far and reproduces every system response. Training and held-out user wordings are disjoint.
   - Offers in the wrong order and ignored held-out wordings are caught.
 
+**Built (stage 7), training data.** `noetaryn-learn gate-data` writes the gate's training directory from private seeds, in the layout backbone training reads (`corpus::gate_data`).
+- Documents: every turn ends with ASCII's record separator, which English text never holds. A question and its answer share the last turn, and each dialogue exchange is one turn ending with the system's response. A backbone with turns attends only within the current turn, so the earlier turns reach an answer through the state alone.
+- The mixture draws the five turn tasks, with one to `max_turns` story turns, a share of items whose story and question share one turn, and a share of dialogues, all in the training wordings.
+- The control permutes the answers among the items of each task and keeps every context.
+
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
 - The rank and norm bounds hold on adversarial turn sequences.
