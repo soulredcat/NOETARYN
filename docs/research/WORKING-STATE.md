@@ -40,6 +40,13 @@ Results that bear on the design:
 4. **No latent interface survives replacement.** A replaced module needs a retrained adapter per pair; BRAIN.md's envelope today refuses unknown checkpoints.
 5. **Latent reasoning is not separated from compute.**
 
+## Alternatives weighed
+- **Re-reading the context** at the FLOPs a carried state would spend.
+- **The backbone's own recurrent state alone** (L1 without slots).
+- **Soft compression into summary tokens**, which loses verbatim detail.
+- **Text messages between modules**, which survive a module's replacement but carry less than a latent payload.
+- **Adapters trained per module pair**, which must be retrained whenever either side changes.
+
 ## Design decisions
 - **Re-reading is a baseline arm,** at the FLOPs the carried state spends, since it wins whenever it fits.
 - **The state is bounded in rank and norm,** not only in size, because the size bound alone does not stop drift.

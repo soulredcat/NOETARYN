@@ -242,6 +242,15 @@ Phase 2 (stage 12), on the same interfaces:
 8. Adaptive cognitive routing, which needs metacognition and systems to route between. Explicit routing stays the safety envelope.
 9. Autonomous planning by subgoals, on the world model's hierarchy and the router.
 
+## Stage 7 Entry Gate (2026-12-23)
+- **Dependencies.** Stage 3 passed on 2026-12-22. Stage 4 passed for every Phase 1 component on 2026-12-23: docs/research holds, for each, the publications checked at their sources, limitations, alternatives, original candidates with predictions and refutation conditions, and the Innovation Gate protocol. Stage 4 continues for the Phase 2 components before stage 12.
+- **Question.** Which mechanisms give the Phase 1 capabilities — a working state across turns, neural memory, test-time adaptation, learned retrieval, verification with calibrated confidence, and continual learning — better than the components they would replace and the strongest alternatives, at matched budgets?
+- **Success criteria.** For each component, the decision rule of its Innovation Gate protocol in docs/research, with thresholds and margins fixed in its pre-registration after a disclosed pilot and never changed afterwards (M8). A component whose arms all fail is not added, and the finding is recorded.
+- **Budgets.** Parameters matched within ±2%, equal training tokens and FLOPs per token within each gate; three seeds per arm; the host at R5's shape for the first gates; one device.
+- **Evaluation.** The independent evaluator holds every exam seed and scores every gate. The exam generators the gates need are added to it in one batch, so its replacement stays a single owner step (ADR-039).
+- **Order.** Foundations that do not depend on the host come first: the exact engines and the claim world of verification, the derived indexes and the deletion audit of retrieval, and the streams of continual learning. The host-dependent systems follow the build order above once R5 decides the host.
+- **Exit Gate.** Every Phase 1 component qualified or recorded as not added, its Validation Gate passed, the evaluator's scores recorded, and every superseded implementation removed (M5).
+
 ## Self-improvement (stages 13 and 14)
 A change the system proposes for itself follows the cycle of ADR-040: weakness, research, a pre-registered proposal, isolated implementation, tests, independent comparison with the current version, approval of a significant change, then integration with removal of what it replaces. The system never approves its own significant change and never controls its evaluation (M9).
 

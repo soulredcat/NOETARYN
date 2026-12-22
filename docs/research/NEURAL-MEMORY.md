@@ -57,13 +57,15 @@ Each is falsifiable. None has been run.
 - Bound the write as U = θ · ψ_c(‖G̃‖_F) · G̃ / ‖G̃‖_F, with ψ_c(r) = (2/π) arctan(πr / 2c), so ‖U‖_F ≤ θ.
 - Fix the forgetting floor in the structure, α = α_min + (1 − α_min) σ(·), with α_min a hyperparameter and not learned. Then ‖W‖_F ≤ max(‖W_0‖_F, θ/α_min) holds for every input.
 - A stable-rank sentinel ‖W‖_F² / ‖W‖_2², estimated with two power-iteration products per chunk, lengthens γ's effective window when it falls below a floor.
-- **Prediction.** At matched parameters (±2%) and FLOPs, on recall of 64 pairs after a 6,400-token stream and on MQAR with D/d = 1, the participation ratio stays at least 20, and recall is at least 1.5 times that of the unscaled Newton–Schulz write. If the participation ratio rises but recall does not, the hypothesis that rank is capacity is false.
+- **Prediction.** At matched parameters (±2%) and FLOPs, on recall of 64 pairs after a 6,400-token stream and on MQAR with D/d = 1, the participation ratio stays at least 20, and recall is at least 1.5 times that of the unscaled Newton–Schulz write.
+- **Refuted if** recall stays below 1.5 times the unscaled write. If the participation ratio rises but recall does not, the hypothesis that rank is capacity is false.
 
 **N2. Counterfactual write credit.**
 - Training learns to shrink the writes, so the memory's contribution becomes a training target.
 - On probe tokens placed after interference, Δ = L(reads from W_0) − L(reads from W_T).
 - The loss becomes L_LM + λ · max(0, m − Δ), back-propagated through the inner loop. Δ is also logged as a "memory used" signal, which metacognition can read.
-- **Prediction.** With m = 0.1 nats, the gap in recall after interference between writes on and writes off rises from about zero to at least 20 accuracy points, and language-model loss moves by at most 1%. If Δ can be raised only at a larger cost in loss, the writes compete with the backbone instead of complementing it.
+- **Prediction.** With m = 0.1 nats, the gap in recall after interference between writes on and writes off rises from about zero to at least 20 accuracy points, and language-model loss moves by at most 1%.
+- **Refuted if** the gap stays under 20 points, or Δ can be raised only at a larger cost in loss, which would mean the writes compete with the backbone instead of complementing it.
 
 **N3. Factored write log.**
 - A chunk's gradient for a linear memory layer, Σ_i δ_i k_iᵀ, has rank at most b.
@@ -73,7 +75,8 @@ Each is falsifiable. None has been run.
   - attribution of a read q to each write, (Π_{j>m} α_j) A_m (B_mᵀ q);
   - retraction of a write by subtracting its term.
 - Deeper nonlinear layers replay from the logged factors, not from recomputed gradients.
-- **Prediction.** On MQAR with r = 8, accuracy is within 3 points of full-rank writes. The rebuilt state equals the live state bit for bit. Retracting the writes that hold one key set drops recall on those keys to chance, while recall on the other keys falls by less than 5 points. Failing the last condition measures how entangled the writes are.
+- **Prediction.** On MQAR with r = 8, accuracy is within 3 points of full-rank writes. The rebuilt state equals the live state bit for bit. Retracting the writes that hold one key set drops recall on those keys to chance, while recall on the other keys falls by less than 5 points.
+- **Refuted if** accuracy at r = 8 falls more than 3 points below full-rank writes, or the rebuild is not bit-exact. If only the retraction condition fails, the writes are entangled across keys, and the size of that loss measures the interference.
 
 N3 serves the later phases directly (ADR-040): attribution and retraction make a memory state auditable, which Phase 2's long-term memory of experiments and the tombstones of legal deletion need.
 

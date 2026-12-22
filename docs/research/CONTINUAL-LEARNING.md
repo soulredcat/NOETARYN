@@ -49,6 +49,13 @@ Results that bear on the design:
 4. **Selection ignores retention.** No score prices an item's predicted forgetting, and the matched-compute control erases batch-selection gains.
 5. **Consolidation needs a strong teacher.** The successful methods use pretrained models of billions of parameters or a large model's synthetic text; nothing is shown from scratch at 10M–100M parameters.
 
+## Alternatives weighed
+- **Retraining on the union of old and new data**, the exact but expensive upper bound.
+- **Leaving new knowledge in retrieval only** (RETRIEVAL.md): exact and deletable, but it does not teach skills.
+- **Regularization towards old weights**, which fails class-incrementally.
+- **Parameter isolation per task**, which needs task identity and grows without bound.
+- **Knowledge editing**, whose edits do not reach their consequences and collapse in sequence.
+
 ## Design decisions
 - **Facts stay in L5 unless consolidation proves better.** Retrieval is exact, attributable and deletable (RETRIEVAL.md); consolidated weights are none of these by default. A fact moves into L4 only through a qualified consolidation that keeps deletion exact (CL1, CL3).
 - **Skills are the case for weights.** Procedures and reasoning steps that retrieval cannot carry are what consolidation must serve.
