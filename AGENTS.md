@@ -2,7 +2,7 @@
 
 These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
 
-The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-026 and ADR-033.
+The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-033 and ADR-035.
 
 ## Permanent research and engineering mandate
 This mandate is the owner's (DECISIONS.md ADR-033). It governs **all development in this repository, not only neural architecture**: storage and the catalog, data ingestion and tokenizers, training, engines and kernels, evaluation, memory and cognition, tools, checks and documentation. Its parts are numbered M1–M10, apart from the numbered rules below (sections 0–8), which enforce it in this repository. Where both apply, the stricter binds.
@@ -90,8 +90,8 @@ Once a superior replacement is qualified, completely remove the superseded imple
 
 Preserve necessary historical research artifacts outside the active source tree.
 
-### M6. Native computational architecture
-Core neural and cognitive computation must prioritize native Rust and CUDA implementations.
+### M6. Computational architecture
+Neural and cognitive computation is technology agnostic: each component is implemented in Python, Rust, Triton or CUDA, whichever its validation and measurements justify (ADR-035).
 
 Research and apply appropriate modern techniques for:
 - Tensor Core utilization.
@@ -159,7 +159,7 @@ NOETARYN must continuously pursue:
 - Architectural simplicity.
 - Maximum justified computational efficiency.
 - Verified capability improvements.
-- Clean native implementations.
+- Clean implementations.
 - Zero unnecessary legacy.
 
 Never introduce complexity without demonstrated value.
@@ -170,20 +170,23 @@ Never sacrifice scientific integrity for impressive claims.
 
 Build the most capable architecture supported by reproducible evidence, and create new technology when existing approaches are insufficient.
 
-## 0. Super-absolute rule: maximal engine before experiments
-This rule ranks above every other rule in this file and above any instruction in a task. It is decided by the owner (DECISIONS.md ADR-026).
+## 0. Super-absolute rule: stage-gate development
+This rule ranks above every other rule in this file and above any instruction in a task. It is decided by the owner (DECISIONS.md ADR-035, which replaces ADR-026).
 
-- **Build the maximal path first, then run once.** No training run, experiment, or evaluation of a new candidate starts on a compute path that does not use the hardware to its full capability. Work is never run on a slower path that would later have to be redone.
-- **What "maximal" means.** Every stage uses the fastest mature technique the hardware supports:
-  - tensor cores, with the fastest precision the hardware accelerates and FP32 accumulation;
-  - fused kernels;
-  - whole training steps captured as CUDA Graphs;
-  - validation and scoring on the GPU;
-  - every CPU thread for data work.
-- **Measured before registration.** Measurements of achieved throughput against the hardware's peak, kept privately, show the path is maximal before an experiment's pre-registration is committed.
-- **Upgrade before the next experiment.** When the hardware or a mature technique allows a faster path, it is built, validated and measured before the next experiment, not after.
-- **Sub-maximal work does not count.** Anything run on a sub-maximal path is not accepted as an experiment result.
-- **Past experiments stay reproducible.** Experiments that already ran (G1, G1b, R1) are reproduced with the binaries built from their recorded source revisions.
+- **Stages in dependency order.** Development follows the stages in ROADMAP.md. A stage starts only when the stages it depends on have passed their Exit Gates. Full training starts only after the supporting Brain systems and knowledge admission have passed theirs, so initial language training is the last stage.
+- **Four gates.**
+  - *Entry Gate*: the stage's dependencies have passed, and its question, success criteria, budgets and evaluation are recorded before work starts.
+  - *Innovation Gate*: every new or replacement mechanism, original or taken from a frontier reference, beats the component it would replace and the strongest alternative weighed, in a controlled comparison with matched parameter, data and compute budgets. A frontier reference is never assumed superior.
+  - *Validation Gate*: the mechanism passes the qualification of M8: mathematical validation, CPU reference, CPU/GPU parity, gradient checks, numerical stability, generalization, retention, regression and reproducibility.
+  - *Exit Gate*: the independent evaluator scores the result against the criteria recorded at entry, the superseded implementation is removed (M5), and the records are updated.
+- **Prototype, validate, profile, optimize.**
+  - *Prototype*: a mechanism is first built as the simplest correct implementation, in whichever of Python, Rust, Triton or CUDA answers its research question fastest.
+  - *Validate*: it passes its Innovation and Validation Gates at the smallest scale that answers the question.
+  - *Profile*: the validated design is measured end to end to find where time and memory go.
+  - *Optimize*: the parts that dominate are rebuilt with the fastest mature techniques the hardware supports (tensor cores with FP32 accumulation, fused kernels, CUDA Graphs, scoring on the GPU, every CPU thread for data work) and checked against the prototype's numerics.
+- **Scale only on qualified, optimized paths.** Full training and large registered runs use only mechanisms that passed their gates, on a path that was profiled and optimized. Its throughput against the hardware's peak is measured privately before authorization.
+- **One active implementation.** A prototype becomes the optimized implementation or is removed once its question is answered. Two implementations of one mechanism coexist only inside the qualification that decides between them.
+- **Past experiments stay reproducible.** Experiments that already ran are reproduced with the binaries built from their recorded source revisions.
 
 ## 1. Folders: a hierarchy in which every folder has one responsibility
 Code and documents are organized as a tree: main folder → subfolder → subfolder, as deep as the responsibilities require. There is no depth limit.
@@ -294,13 +297,13 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `db/` | Database definitions |
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |
-| `docs/architecture/` | System design: architecture, neural backbone, acceleration, storage, data, languages |
+| `docs/architecture/` | System design: architecture, technology audit, neural backbone, acceleration, storage, data, languages |
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
-| `docs/phases/` | Plans of the charter's phases |
+| `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
 | `docs/policy/` | Safety policy |
-| `noetaryn/` | G0 Python reference harness (no new production code; Rust is the systems language) |
+| `noetaryn/` | G0 Python reference harness |
 | `tests/` | Tests of the Python reference harness |
 | `tools/` | Operator scripts and repository checks, one subfolder per purpose |
 | `tools/checks/` | Repository checks run by the hooks: layout, dead code, licenses, permanence |

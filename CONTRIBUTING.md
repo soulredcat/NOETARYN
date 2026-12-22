@@ -20,10 +20,10 @@ NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NO
 These stay outside the public repository (PUBLICATION.md); the Apache-2.0 license does not extend to them.
 
 ## Engineering rules
-- **Super-absolute: maximal engine before experiments** (AGENTS.md section 0, ADR-026). No experiment or training run starts on a compute path that does not use the hardware fully. Build that path first, then run the experiment once.
+- **Super-absolute: stage-gate development** (AGENTS.md section 0, ADR-035). Stages follow ROADMAP.md in dependency order, each behind Entry and Exit Gates, and every new mechanism passes an Innovation Gate and a Validation Gate. A mechanism is prototyped, validated, profiled and then optimized; full training runs only on qualified, optimized paths.
 - The repository rules in AGENTS.md are absolute, for people and AI agents alike. They cover the folder map and hierarchy, the file length limits, no dead code, and rebuilding instead of patching around. Run every check listed there before submitting; GitHub runs them on each push and pull request.
 - All repository text is English: code, comments, documentation and commit messages (ADR-021).
-- Code is permanent (ADR-022). No placeholders, stopgaps or prototype-only paths. A faster path replaces a slower one only after it is validated against the reference implementation and measured.
+- Code is permanent (ADR-022). No placeholders, stopgaps or simulated features. A research prototype is a real, tested implementation that answers one question; it becomes the optimized implementation or is removed once the question is answered (ADR-035). A faster path replaces a slower one only after it is validated against the reference implementation and measured.
 - Before submitting, run the tests and the lints:
   - `cargo test --offline --workspace`
   - `cargo clippy --offline --workspace --all-targets --all-features`

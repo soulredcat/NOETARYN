@@ -2,27 +2,46 @@
 
 The charter is GOAL.md (ADR-023). The long-term research objective is artificial general intelligence; nothing here is a timeline or a claim that it has been achieved.
 
-## Development sequence
+## Development stages
+Development is a dependency-based stage-gate (ADR-035). AGENTS.md section 0 defines the gates:
+- an Entry Gate before a stage starts;
+- an Innovation Gate and a Validation Gate for every new or replacement mechanism;
+- an Exit Gate, scored by the independent evaluator, before the stages that depend on it start.
 
-| Phase | Objective | Status (verified) |
-|---|---|---|
-| B0 | Current-state audit: repository, running experiments, model artifacts, evaluator installation, architectural compatibility | Done 2026-12-18 (PROGRESS.md, B0 audit) |
-| B1 | Conversational foundation: a genuinely learned English conversational baseline and `noetaryn chat` | In progress: plan in docs/phases/B1.md. The maximal engine is in place (ADR-026: BF16 tensor cores, fused attention, graph-captured steps, GPU evaluation). Built and tested on generated fixtures: the ingestion crate (`noetaryn-data`), tokenizer v2, training on published token shards, assistant-answer dialogue tuning, `noetaryn chat`, and independent conversation evaluation. All four authorized corpus sources and the Wikipedia index have been acquired, verified, staged and approved. Full ingestion and catalog admission succeeded for 6,366,773 retained documents. The signed independent hold-out and training-pool exclusion check passed. Tokenizer fitting and tokenization produced an admitted corpus of 5,599,914,214 tokens. The owner-authorized pipeline pilot (E009), 125.18M base (E010) and packed dialogue tuning (E011) completed their registered schedules. The base finished 2,503,671,808 positions in 27.48 hours with 0.970320 internal validation BPB. The dialogue run completed 63,270,912 physical positions in 40.86 minutes, with 1.003642 internal assistant BPB against the base's 1.030737, but general BPB regressed to 1.459035. Both verified checkpoints remain experimental candidates; general-language retention and the actual independent B1 examination and decision remain open |
-| B2 | Cognitive interface foundation: permanent interfaces for representation, memory, routing and cognitive communication, extensible to evidence and verification messages, bounded selective activation and reasoning budgets | In progress: versioned messages, bounded working context, explicit routing and typed local conversation records integrated with native chat and validated on CPU and CUDA (docs/phases/B2.md). The semantic-memory receiver accepts exact concept identities for reviewed relationship retrieval. Learned routing and additional representations remain |
-| B3 | Memory research: working, semantic, episodic, procedural and associative memory, with retention, retrieval and transfer tests and support for evidence provenance, uncertainty, knowledge revision and verified consolidation | In progress: approved episodic records, lexical retrieval, reviewed semantic statements, explicit claim revisions, source-dependent access, bounded associative relationship traversal and reviewed procedural storage and task lookup validated on generated records with native PostgreSQL and the operator CLI. The local frozen `noetaryn recall` command explicitly routes all four memory types through bounded context and the shared CUDA decoder (docs/phases/B3.md). The live catalog remains at owner-approved schema 3; schemas 4 and 5 are validated in isolated fixtures. Independent catalog ranking, reviewed semantic and associative traversal, matched fixed-weight working-context retention, persistent episodic interference across matched growth snapshots, episodic and reviewed semantic-context answer evaluation, and procedural transfer comparisons through the native catalog/CAS and frozen decoder are implemented and fixture-validated; registered private exams, actual longer-term retention and procedural transfer measurements, learned associative retrieval and other differentiated memory functions remain |
-| B4 | Cognitive architecture experiments: brain-inspired mechanisms, each against the Transformer baseline. Mandatory evidence-based architecture (ADR-029), evidence-based training data admission (ADR-030), and adaptive learning, data and cognitive efficiency (ADR-031), using shared validated mechanisms. See [B4](docs/phases/B4.md) for all thirteen functional research objectives | Not started |
-| B5 | Scientific knowledge research: mathematics, physics, programming, computer science, scientific reasoning; evaluate evidence-based mechanisms, adaptive data selection and learning efficiency in these domains | Synthetic reasoning experiments only (G1, G1b, R1, R2, R3). R4 independently accepted length generalization to 5–6 and 7–8 hops while retaining earlier skills |
-| B6 | Integrated evaluation of one candidate across independently authored tasks, including integrated evidence use, empirical confidence calibration, selective cognition and measured capability per unit of computation | Not started |
-| B7 | Research-assistant qualification under independent human review, including evidence quality, scientific reliability, metacognitive competence, retention and end-to-end efficiency | Not started |
+A stage advances on evidence, never on the number of modules built, and never automatically through an owner approval boundary.
 
-Each phase advances on evidence, not on the number of modules built. The evidence gates in docs/evaluation/GATES.md still apply: B1–B5 build toward G2 (integrated cognitive evaluation), B6 is the G2 evaluation itself, and B7 corresponds to G3–G4.
+| Stage | Depends on | Objective | Status (verified) |
+|---|---|---|---|
+| 1. Architecture and technology audit | — | Every component compared with the frontier references: what is kept, improved or replaced | Done 2026-12-22 ([MODERNIZATION](docs/architecture/MODERNIZATION.md)) |
+| 2. Scientific constitution | 1 | The permanent mandate (ADR-033) and the stage-gate engineering policy (ADR-035) | Done 2026-12-22 (AGENTS.md) |
+| 3. Complete Brain redesign | 2 | One design for every Brain system, its representation and its communication, covering the targets of stage 1 | Not started |
+| 4. Frontier research and innovation | 3 | For each component: publications, limitations, alternatives, original candidates and the Innovation Gate protocol | Backbone design done ([BACKBONE](docs/architecture/BACKBONE.md)); other components not started |
+| 5. Neural architecture replacement | 4 | The Default Frontier Reference Architecture prototyped, gated, optimized and qualified against the Transformer, which is then removed | Design recorded (ADR-034); implementation in progress |
+| 6. Ultra-strict knowledge admission | 3 | The Unified Knowledge Admission Engine replaces text-quality filtering for every source and for memory admission | Not started |
+| 7. Complete supporting Brain systems | 3, 4 | Neural memory, continual learning, plasticity, the memory hierarchy, world model, metacognition, verification, test-time adaptation and consolidation, built on the B2 and B3 groundwork | Groundwork in place (below) |
+| 8. Independent qualification | 5, 6, 7 | The integrated candidate scored by the independent evaluator on criteria fixed in advance: the G2 evidence of docs/evaluation/GATES.md | Not started |
+| 9. Removal of superseded implementations | 8 | Every replaced component deleted, one change per family; records kept outside the active tree | Not started |
+| 10. Full training authorization | 9 | Owner authorization for the qualified, profiled and optimized path with admitted data | Not started |
+| 11. Initial language training | 10 | The first full language training of the qualified Brain, then `noetaryn chat` on it | Not started |
 
-The B4 evidence-based objective extends the existing research sequence and region responsibilities in GOAL.md. Each mechanism needs a separately registered controlled comparison before the combined architecture is evaluated. B1 proceeds under its existing approved protocols; B2 and B3 prepare compatible interfaces within their own scope. B4 implementation, training, evaluation and promotion remain subject to the existing phase and owner approval boundaries.
+Research-assistant qualification under independent human review (G3–G4) follows stage 11.
 
-Evidence-based training data admission is also a mandatory B4 research objective for future training from scratch and continued training. Validate a frozen, independently evaluated verifier and reproducible corpus-admission pipeline before use. Compare evidence-filtered and baseline corpora under matched models and computational budgets in registered experiments. Approved data selection is a foundation for future privately authorized industrial-scale training; this objective grants no new training, data acquisition or resource authorization.
+## Work carried into the stages
+The phases B0–B7 are retired as a sequence. Their work and functional objectives continue:
+- **B0 audit** (2026-12-18, PROGRESS.md) is part of stage 1's evidence.
+- **B1 conversational baseline.** The B1 checkpoints are preserved for independent comparison. Retraining was deferred (ADR-032) and is now stage 11. The general-language retention regression remains open (ISSUES.md).
+- **B2 cognitive interfaces** (docs/phases/B2.md) **and B3 memory systems** (docs/phases/B3.md) are the groundwork that stages 3 and 7 improve:
+  - versioned messages, bounded working context and explicit routing;
+  - approved episodic records with lexical retrieval;
+  - reviewed semantic, associative and procedural memory;
+  - local frozen inference over reviewed memory.
+- **B4 objectives** (ADR-029 to ADR-031, docs/phases/B4.md):
+  - evidence-based cognition goes to stages 3 and 7;
+  - evidence-based training data admission goes to stage 6, before any training;
+  - adaptive learning, curriculum and cognitive efficiency go to stages 4 and 7.
 
-Adaptive curriculum and selective learning, verified memory consolidation and revision, selective cognitive activation and adaptive reasoning budgets are mandatory complementary research objectives. Evaluate useful learning, knowledge reliability and reasoning capability per unit of computation, including data preparation, verification, retrieval and reasoning overhead. Small controlled experiments establish evidence for later scaling decisions. Model size, data mixture and training budget remain evidence-based, without fixed arbitrary final targets.
+  Each mechanism still needs its own controlled comparison before the combined architecture is evaluated.
+- **B5 synthetic reasoning experiments** (G1, G1b, R1–R4, EXPERIMENTS.md) are evidence for stage 4.
+- **B6 integrated evaluation** is stage 8. **B7** is the research-assistant qualification after stage 11.
 
-The owner directed the replacement of the conventional Transformer components (ADR-034). The backbone design, its research basis and its phases are in [BACKBONE](docs/architecture/BACKBONE.md). The backbone is built as the maximal engine first (ADR-026) and qualified against the Transformer in a registered experiment with matched budgets and independent evaluation. The superseded family is then removed completely, with no compatibility layer. B4's mechanisms are evaluated on the qualified backbone.
-
-Following E011, the owner deferred further conversational-baseline retraining until B4's mechanisms are validated (ADR-032). The current B1 checkpoints are preserved for independent comparison, and the observed general-language retention regression remains open. B2–B3 interface and memory research proceeds through the existing approval boundaries before B4 experiments.
+Model size, data mixture and training budget remain evidence-based, without fixed arbitrary final targets. No stage grants training, data acquisition or resource authorization by itself.

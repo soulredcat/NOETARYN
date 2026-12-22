@@ -137,3 +137,14 @@
   - **Sources.** The mechanisms are implemented natively from their publications, in NOETARYN's own structure. No third-party code, weights or model recipe is copied (ADR-027).
   - **Technology.** Native Rust and CUDA stay the default because they are validated and need no new dependency (M6). Triton or Python is admitted for a component when a measurement shows it faster at the same numerics.
   - **Superseded work.** The separate G1b ablation is superseded: its attribution question is answered within the backbone qualification.
+- ADR-035: Owner directive (2026-12-22): **dependency-based stage-gate and technology-agnostic engineering**. It replaces ADR-026 and amends ADR-027, ADR-032, ADR-033 (M6, M10) and ADR-034.
+  - **Why.** Building every kernel at maximal performance before a neural design is shown to work spends time and compute on designs that may be discarded. Research proves the design first and then optimizes what the measurements show matters.
+  - **Policy changes.**
+    - Native Rust/CUDA priority → technology agnostic: Python, Rust, Triton or CUDA for each component, chosen by validation and measurement. Python may be used for production AI, not only for the reference harness.
+    - "Build the maximal path first, then run once" → prototype, validate, profile, optimize. Full training and large registered runs still use only qualified mechanisms on a profiled, optimized path (AGENTS.md section 0).
+    - Roadmap B0–B7 → a dependency-based stage-gate (ROADMAP.md). Entry, Innovation, Validation and Exit Gates replace phase-based evaluation.
+    - Language training in B1 → initial language training is the last stage, after every supporting system is ready. This extends ADR-032.
+    - Evidence-based data filtering in B4 → knowledge admission before any training.
+    - Transformer as the main baseline → the Default Frontier Reference Architecture, the agreed target design (docs/architecture/MODERNIZATION.md, BACKBONE.md). Its components are frontier references, not proven winners, and each passes the Innovation Gate. The Transformer remains only as the comparison in the backbone's qualification until it is removed. This amends ADR-027's baseline clause and ADR-034's order.
+  - **Targets.** The audit and the targets for neural components, Brain systems, knowledge admission and each crate are in docs/architecture/MODERNIZATION.md. The Brain concept is kept: existing implementations are improved, and missing Brain functions are completed before the next full training.
+  - **Kept.** PostgreSQL, the content-addressed store, provenance, signed evaluation and audit are not rebuilt while they meet the new requirements. The stages carry the functional objectives of B2, B3 and B4 (M4). Experiments that already ran keep their records and their reproducibility.

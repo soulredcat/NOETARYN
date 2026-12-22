@@ -12,7 +12,7 @@ The initial baseline is a reference harness, not the final architecture. Separat
 | Experiment runner | Human-launched jobs, finite resource/time limits, no implicit network |
 | Evaluation | Separate trusted process, immutable candidate, hidden tasks, negative controls |
 | Artifact registry | Human-controlled immutable checksummed records, no automatic promotion |
-| Systems core | Rust primary systems language; versioned formats and bounded resources |
+| Systems core | Rust storage, catalog and evaluation core; versioned formats and bounded resources. Other components use Python, Rust, Triton or CUDA as validation and measurement justify (ADR-035) |
 
 Do not build every component before experimental justification. Baselines first, then compare alternatives under matched compute. Python reference implementations are intentionally portable. Hardware allocation is owner-approved; measured optimization does not grant resource authority.
 

@@ -40,9 +40,9 @@ NOETARYN must remain fully standalone.
 
 ## 3. Mandatory engineering architecture
 Preserve and extend:
-- Native Rust systems architecture.
-- Native CUDA neural computation.
-- cuBLAS and validated CUDA kernels.
+- Technology-agnostic implementation: Python, Rust, Triton or CUDA for each component, chosen by validation and measurement (ADR-035).
+- The Rust storage, catalog and evaluation core.
+- Validated GPU computation: CUDA, cuBLAS and Triton kernels checked against reference implementations.
 - PostgreSQL as the permanent metadata authority.
 - Immutable content-addressed storage.
 - SHA-256 integrity verification.
@@ -287,7 +287,7 @@ Compare capability at equivalent resource budgets where possible.
 Reject architectures that add complexity without demonstrated value.
 
 ## 9. Conversation-first milestone
-Prioritize functional natural-language interaction before attempting comprehensive scientific qualification.
+Natural-language interaction is the first capability trained once full training is authorized. Language training starts only after the supporting Brain systems and knowledge admission have passed their gates (ROADMAP.md, ADR-035).
 
 Implement an independently trained conversational model.
 
@@ -378,7 +378,7 @@ Do not claim qualification based only on synthetic tasks or familiar problem fam
 ## 12. Hardware and numerical computing
 Maximize measured utilization of the hardware allocated to each authorized job.
 
-Preserve native GPU computation.
+Preserve validated GPU computation. Optimize a design after it is validated and profiled (ADR-035).
 
 Investigate:
 - BF16 computation with FP32 accumulation.
@@ -454,29 +454,21 @@ Training and architectural changes require bounded experiments and explicit auth
 Maintain externally controlled stop, recovery, and rollback mechanisms.
 
 ## 15. Development sequence
-### Phase B0 — Current-state audit
-Verify repository state, active experiments, model artifacts, evaluator installation, and architectural compatibility.
+Development is a dependency-based stage-gate (ADR-035); ROADMAP.md keeps each stage's status. A stage passes an Entry Gate before it starts and an Exit Gate before the stages that depend on it start. Every new or replacement mechanism passes an Innovation Gate and a Validation Gate (AGENTS.md section 0).
 
-### Phase B1 — Conversational foundation
-Establish a genuinely learned English conversational baseline and native interactive CLI.
+1. Architecture and technology audit.
+2. Scientific constitution.
+3. Complete Brain redesign.
+4. Frontier research and innovation.
+5. Neural architecture replacement.
+6. Ultra-strict knowledge admission.
+7. Complete supporting Brain systems.
+8. Independent qualification.
+9. Removal of all superseded implementations.
+10. Full training authorization.
+11. Initial language training.
 
-### Phase B2 — Cognitive interface foundation
-Define and validate permanent interfaces for representation, memory, routing, and cognitive communication.
-
-### Phase B3 — Memory research
-Evaluate working, semantic, episodic, and associative memory mechanisms with retention and retrieval tests.
-
-### Phase B4 — Cognitive architecture experiments
-Investigate justified brain-inspired mechanisms individually against the existing baseline.
-
-### Phase B5 — Scientific knowledge research
-Expand approved mathematical, physical, computational, and scientific learning experiments.
-
-### Phase B6 — Integrated evaluation
-Evaluate one integrated candidate across diverse, independently authored tasks.
-
-### Phase B7 — Research-assistant qualification
-Evaluate scientific explanation, evidence quality, hypothesis assessment, and research-report reliability under independent human review.
+Research-assistant qualification under independent human review follows initial language training.
 
 Progress is determined by evidence, not by completing a predetermined number of modules.
 

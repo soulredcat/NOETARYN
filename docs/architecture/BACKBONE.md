@@ -21,7 +21,7 @@ The owner directed that the conventional Transformer components be replaced. Thi
 | Implementation | Native Rust/CUDA | Technology chosen per component by measurement |
 
 ## Sequence and the no-legacy rule
-1. Build the backbone as one architecture, the maximal engine of ADR-026: a CPU reference with a hand-derived backward pass, CUDA kernels in parity with the reference, inference and evaluator scoring.
+1. Build the backbone as one architecture through the cycle of ADR-035: a CPU reference with a hand-derived backward pass first, validated at small scale through the Innovation and Validation Gates; then the validated design is profiled, and the parts that dominate are optimized on the GPU in parity with the reference, with inference and evaluator scoring.
    - The backbone has no compatibility layer and no execution mode for older checkpoints.
    - Its checkpoints declare their architecture family.
 2. Qualify it in a registered experiment against the conventional Transformer (GOAL.md sections 4 and 8, M8).
