@@ -254,7 +254,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-admission/src/` | Library root, versioned admission policies, words and sentences, unit signals, canonical claims, the admitted-claim index, corpus and memory decisions |
 | `crates/noetaryn-admission/src/reference/` | NOETARYN's own reference language model: exact hashed counts, calibrated policy thresholds, stored form |
 | `crates/noetaryn-verify/` | Crate: the exact engines of knowledge verification (stage 7) |
-| `crates/noetaryn-verify/src/` | Library root, rational arithmetic claims with replayable traces, validity intervals and Allen's relations, grounded argumentation |
+| `crates/noetaryn-verify/src/` | Library root, rational arithmetic claims with replayable traces, validity intervals and Allen's relations, grounded argumentation, claim statuses from strengths and V2's support discounted for source dependence |
 | `crates/noetaryn-verify/src/rules/` | First-order rule bases in the style of ProofWriter under the closed or the open world: strata, the least-depth closure, answers with proofs, proof replay |
 | `crates/noetaryn-verify/src/world/` | The claim world of the verification gate: seeded streams and invented names, arithmetic, rule-base and temporal items with truth from the exact engines, the catalog of sources with its gold statuses, ripple queries for continual learning, training and held-out wordings |
 | `crates/noetaryn-verify/src/logic/` | Propositional entailment: formulas and the Tseitin encoding, a DPLL search that returns models or tree-resolution refutations, the refutation checker |

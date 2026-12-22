@@ -132,7 +132,7 @@ fn catalogs_reproduce_and_record_true_origins() {
 #[test]
 fn gold_statuses_follow_their_definitions() {
     let world = catalog(&mut Seeded::stream(7, "gold"), &small());
-    let gold = Gold::new(&world, 2);
+    let gold = gold(&world, 2);
     let mut origins = vec![BTreeSet::new(); world.claims.len()];
     for (a, &o) in world.assertions.iter().zip(&world.origins) {
         origins[a.claim as usize].insert(o);
@@ -165,7 +165,7 @@ fn gold_statuses_follow_their_definitions() {
 #[test]
 fn status_items_cover_every_status() {
     let world = catalog(&mut Seeded::stream(8, "items"), &small());
-    let gold = Gold::new(&world, 2);
+    let gold = gold(&world, 2);
     let mut g = Seeded::stream(8, "draw");
     let mut seen = BTreeSet::new();
     for i in 0..700 {
@@ -237,7 +237,7 @@ fn temporal_pairs_change_their_standing() {
 #[test]
 fn edited_claims_are_labelled_anew() {
     let world = catalog(&mut Seeded::stream(14, "edits"), &small());
-    let gold = Gold::new(&world, 2);
+    let gold = gold(&world, 2);
     let mut g = Seeded::stream(14, "draw");
     let mut moved = 0;
     for _ in 0..300 {
@@ -275,4 +275,32 @@ fn ripple_answers_follow_from_the_facts() {
         }
         assert!(made > 50, "{kind:?}: {made}");
     }
+}
+
+/// V2 infers copying from the catalog alone: copiers and their parents
+/// come out dependent and independent sources independent, and its
+/// statuses agree with the gold more often than counting distinct sources.
+#[test]
+fn support_discounts_copiers_without_provenance() {
+    use crate::support::{support, CopyModel, Statuses};
+    let world = catalog(&mut Seeded::stream(8, "support"), &WorldConfig { entities: 2000, ..small() });
+    let v2 = support(&world, &CopyModel::gate(), &[]);
+    let (mut copied, mut independent) = (Vec::new(), Vec::new());
+    for (&(a, b), &p) in &v2.dependence {
+        match (world.sources[a as usize], world.sources[b as usize]) {
+            (Source::Independent { .. }, Source::Copier { parent, .. }) if parent == a => copied.push(p),
+            (Source::Independent { .. }, Source::Independent { .. }) => independent.push(p),
+            _ => {}
+        }
+    }
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    assert!(!copied.is_empty() && mean(&copied) > 0.9 && mean(&independent) < 0.1, "copied {copied:?}, independent {}", mean(&independent));
+    let mut sources = vec![BTreeSet::new(); world.claims.len()];
+    for a in &world.assertions {
+        sources[a.claim as usize].insert(a.source);
+    }
+    let counted: Vec<u8> = sources.iter().map(|s| if s.contains(&0) { 3 } else if s.len() >= 2 { 2 } else { 1 }).collect();
+    let (naive, truth) = (Statuses::decide(&world, &counted), gold(&world, 2));
+    let agree = |s: &Statuses| (0..world.claims.len()).filter(|&c| s.status[c] == truth.status[c]).count();
+    assert!(agree(&v2.statuses) > agree(&naive), "V2 {} vs counting {} of {} after {} rounds", agree(&v2.statuses), agree(&naive), world.claims.len(), v2.rounds);
 }

@@ -13,6 +13,9 @@
 //!   search that returns models or tree-resolution refutations;
 //! - `rules`: first-order rule bases under the closed or the open world, with
 //!   least-depth proofs;
+//! - `support`: claim statuses decided from strengths by preference-based
+//!   argumentation, and V2's strengths, support discounted for the
+//!   dependence between sources;
 //! - `world`: the claim world of the verification gate, generated from seeds
 //!   with truth decided by these engines.
 //!
@@ -24,6 +27,7 @@ pub mod argue;
 pub mod arith;
 pub mod logic;
 pub mod rules;
+pub mod support;
 pub mod time;
 pub mod world;
 
