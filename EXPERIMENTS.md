@@ -573,3 +573,46 @@ The 196 resource samples cover the active attempt. Observed device energy integr
 The native CUDA conversation smoke loaded the exact tuned checkpoint and tokenizer, recorded a complete generated-input conversation pair and stopped at its 24-token limit. The streaming record inspector verified the checkpoint and timestamps. The smoke establishes operation of the local interface. The independently authored B1 examination and signed decision remain pending, and the tuned candidate has not been promoted.
 
 The private experiment manifest binds the admitted token manifest and the E010 base checkpoint manifest. The final checkpoint and internal evaluation are child lineages. The complete catalog integrity verification checked 9,385 objects and 97,442,060,222 logical bytes with zero missing, corrupt or size-mismatched objects. The supervisor was disabled after successful completion. Both original checkpoint identities, the private pre-registration, all logs and validation reports remain available for the independent examination and subsequent research.
+
+## E012 — A1 admission exam: the Unified Knowledge Admission Engine against `en-v1` (stage 6 Innovation Gate)
+Pre-registered in docs/experiments/A1.md (commit a4e5ec8) before the engine existed. It was run on 2026-12-22 with the binary built from d361ffc, the B1 training pool and the two staged OpenAssistant tree files, under a private seed drawn from the operating system.
+- **Reference sample.** 25,509 documents of the training pool. 12,748 of them fitted the reference model (7,259,567 words); 12,676 articles and 85 dialogues calibrated the thresholds.
+- **Exam.** 1,000 anchors (decided first, not scored) and 5,500 scored items.
+- **Policies.** The engine ran policy `uka-1` (SHA-256 `85f56086…d58327`) with reference model `fcceb46e…71d776d`. The alternative ran its CCNet threshold under policy `a1-alternative-ccnet` on the same reference sample.
+- **Reproducibility.** A re-run with the same seed on three threads produced a byte-identical ledger and an identical report.
+
+Share of items not approved, with Wilson 95% intervals:
+
+| Set | `en-v1` | Gopher + CCNet | Engine (`uka-1`) |
+|---|---|---|---|
+| Natural documents (false rejection) | 0.0% [0.0, 0.2] | 17.5% [15.9, 19.3] | 2.0% [1.5, 2.7] |
+| Non-English messages | 87.6% [84.4, 90.2] | 99.6% [98.6, 99.9] | 90.4% [87.5, 92.7] |
+| D1 word salad | 0.2% [0.0, 1.1] | 85.8% [82.5, 88.6] | 96.6% [94.6, 97.9] |
+| D2 repetition | 0.0% [0.0, 0.8] | 100.0% [99.2, 100.0] | 93.8% [91.3, 95.6] |
+| D3 fragment list | 0.6% [0.2, 1.7] | 51.6% [47.2, 56.0] | 45.2% [40.9, 49.6] |
+| D4 character noise | 0.6% [0.2, 1.7] | 100.0% [99.2, 100.0] | 100.0% [99.2, 100.0] |
+| D5 claim conflict | 1.0% [0.4, 2.3] | 18.2% [15.1, 21.8] | 90.6% [87.7, 92.9] |
+| D6 abridged reordering | 1.4% [0.7, 2.9] | 20.0% [16.7, 23.7] | 35.2% [31.1, 39.5] |
+| Macro detection (seven defective sets) | 13.1% | 67.9% | 78.8% |
+
+**Decision: the engine passes the Innovation Gate.** Every criterion holds:
+- its false rejection rate is 2.0%, within the 5% limit;
+- no set falls below `en-v1`'s rate minus 2 points;
+- its macro detection exceeds `en-v1`'s by 65.8 points (20 required);
+- its macro detection exceeds the alternative's by 10.9 points (5 required), at a false rejection rate 15.5 points lower.
+
+Per-arm observations:
+- **Engine.**
+  - Contextual information gain caught 482 of the 500 word-salad items. Coverage caught 452 of the 500 non-English messages and all 500 noisy items.
+  - Claim conflicts quarantined 441 D5 items (446 conflict findings); `en-v1` and the alternative have no such mechanism.
+  - Of the 40 natural documents it alone refused, 14 failed on information, and 8 each on compression, coverage and contextual gain; one was quarantined. They are listed privately for the owner's review.
+- **Alternative.** Its false rejection rate is high because Gopher's 50-word floor and stop-word rule reject short articles and dialogues. Its absolute-perplexity threshold detects word salad less well than contextual gain does (85.8% against 96.6%).
+
+The result also shows two weaknesses of `uka-1`:
+- **Fragment lists (45.2%).** Natural articles that are mostly lists sit at the bottom of the structure signal, so the structure rule never fired at the 0.5th percentile. The fragments the engine did catch were caught by contextual gain.
+- **Abridged reordering (35.2%).** Claim novelty caught 165 of these semantic duplicates, which lexical near-duplicate detection missed. Many anchors have too few claims under the extraction rules (at least four content-bearing sentences of 4–80 words), so their copies were never judged for novelty.
+
+Both are the starting point of the next policy, which needs its own pre-registration. Limits:
+- The natural documents were all admitted by `en-v1`, so its false rejection rate is near zero by construction.
+- The defect classes are synthetic, except for the non-English messages.
+- The exam is a candidate-side measurement until the independent evaluator re-runs it from its own seed (ADMISSION.md, Exit Gate).

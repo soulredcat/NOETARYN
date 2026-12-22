@@ -53,6 +53,25 @@ Can one engine admit knowledge better than policy `en-v1` (`crates/noetaryn-data
 - The independent evaluator keeps its own hold-out: A1 never reads the documents it held out of B1.
 - The Exit Gate's re-run uses a seed only the evaluator holds.
 
+### Innovation Gate result
+A1 ran on 2026-12-22 (EXPERIMENTS.md E012), and the engine passed every criterion:
+- **False rejection.** 2.0% on natural documents.
+- **Macro detection.** 78.8%, against 13.1% for `en-v1` and 67.9% for Gopher with CCNet; the alternative's false rejection rate was 17.5%.
+- **Reproducibility.** The run reproduced byte for byte on a different thread count.
+
+Fragment lists (45.2%) and abridged reordering (35.2%) are its weakest classes, and the next policy starts from them.
+
+### Validation Gate status
+- **Done.**
+  - The policy's identity is pinned by a golden digest test.
+  - The reference model refits byte-identically and round-trips through its stored form.
+  - Every signal is finite on degenerate input.
+  - A1's decisions reproduce from the same inputs on any thread count.
+  - Memory decisions are covered by generated tests.
+- **Open.**
+  - The memory path's tests against a test catalog.
+  - Restart determinism of the replacement ingestion path, which is built next.
+
 ## Frontier research (M2)
 The survey of data selection for language models by Albalak et al. (arXiv:2402.16827) organizes the field. The sources below are the primary publications behind each target of the audit table.
 
