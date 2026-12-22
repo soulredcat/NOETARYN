@@ -29,7 +29,7 @@ Research-assistant qualification under independent human review (G3–G4) follow
 ## Work carried into the stages
 The phases B0–B7 are retired as a sequence. Their work and functional objectives continue:
 - **B0 audit** (2026-12-18, PROGRESS.md) is part of stage 1's evidence.
-- **B1 conversational baseline.** The B1 checkpoints are preserved for independent comparison. Retraining was deferred (ADR-032) and is now stage 11. The general-language retention regression remains open (ISSUES.md).
+- **B1 conversational baseline.** The B1 checkpoints are preserved for independent comparison. Frozen, they are the interim research foundation of the supporting Brain systems until stage 11, through interfaces the backbone also provides (ADR-037). Retraining was deferred (ADR-032) and is now stage 11. The general-language retention regression remains open (ISSUES.md).
 - **B2 cognitive interfaces** (docs/phases/B2.md) **and B3 memory systems** (docs/phases/B3.md) are the groundwork that stages 3 and 7 improve:
   - versioned messages, bounded working context and explicit routing;
   - approved episodic records with lexical retrieval;

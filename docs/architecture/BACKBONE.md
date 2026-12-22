@@ -31,7 +31,7 @@ The owner directed that the conventional Transformer components be replaced. Thi
 3. Remove the superseded family completely, in one change (M5): its code, kernels, checkpoint loader, CLI paths and tests.
    - Its checkpoints, recorded results and source revision are preserved outside the active tree: private storage, the evaluator log and git history.
 
-Until step 3, the Transformer exists only as the qualification baseline. If the backbone fails qualification, the parts that failed are redesigned. They are not shipped beside the baseline.
+Until step 3, the Transformer exists only as the qualification baseline and, through the frozen B1 checkpoints, as the interim research foundation of ADR-037. If the backbone fails qualification, the parts that failed are redesigned. They are not shipped beside the baseline.
 
 ## Layer structure
 A model is an RMS-normalized embedding lookup, a prelude, a recurrent core, a coda and the tied output head. Prelude, core and coda are sequences of blocks. A block is a token mixer followed by a feed-forward network, and each of the two is a sublayer with a pre-RMSNorm.

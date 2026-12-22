@@ -155,3 +155,14 @@
   - **Durable knowledge stays in the catalog.** Neural memory states are derived and rebuildable. Knowledge reaches the weights only through verified consolidation and authorized training, and every consolidation step records its sources so revocation and tombstones propagate.
   - **The safety envelope is not learned.** Permissions, budgets, rights, evaluation and deployment are enforced outside learned components; the learned router acts within them (M9).
   - **Stability.** Test-time writes are bounded, forget at a positive rate and have their memory rank monitored, because deep test-time memories can diverge or collapse without any change in their loss (arXiv:2612.29065).
+- ADR-037 (2026-12-22): Owner directive: the trained B1 checkpoints (base and dialogue, EXPERIMENTS.md E009–E011) are the interim research foundation until the new architecture is trained (ROADMAP.md stage 11). It amends ADR-034, under which the Transformer existed only as the qualification baseline.
+  - **Use.** Frozen B1 is the language model on which research into the supporting Brain systems runs before stage 11. This covers memory retrieval and retention, verification, calibration and metacognition, routing, and the interfaces of test-time adaptation, including their small-scale Innovation and Validation Gates. B1 is not retrained or fine-tuned on this basis; ADR-032 still governs retraining.
+  - **No coupling.** Research on B1 uses only interfaces the backbone also provides:
+    - token ids under tokenizer v2;
+    - document and answer scores;
+    - decoding;
+    - the versioned message envelopes of ADR-036.
+
+    Nothing reads B1's activations or layer structure, so a result carries over to the backbone without an adapter. Mechanisms that need the latent state itself, such as the neural-memory levels, are gated on the backbone.
+  - **Evidence.** Every result names B1 as its substrate. A mechanism that passes its gates on B1 is qualified again on the backbone before it counts toward stage 8.
+  - **Lifetime.** The B1 inference path belongs to the Transformer family and is removed with it (BACKBONE.md step 3, ROADMAP.md stage 9). Results obtained on B1 stay reproducible from their recorded revisions.
