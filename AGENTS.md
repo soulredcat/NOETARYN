@@ -293,7 +293,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `db/` | Database definitions |
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |
-| `docs/architecture/` | System design: architecture, acceleration, storage, data, languages |
+| `docs/architecture/` | System design: architecture, neural backbone, acceleration, storage, data, languages |
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/phases/` | Plans of the charter's phases |

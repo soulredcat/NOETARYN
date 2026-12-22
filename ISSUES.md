@@ -16,9 +16,13 @@ Open after G0-D:
 - Catalog roles: one owner role is used for migrations and publication; separate read-only and evaluator roles are still needed before G1 evaluation work.
 
 Open after G1 (EXPERIMENTS.md E002):
-- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/experiments/R1.md) tests lookup traces for chains. G1b changed three things at once; an ablation is needed to attribute the gain.
+- Multi-digit addition is not learned in G1 (H3 rejected). G1b learns it in distribution (E003) but not for longer operands. Length generalization (addition, reversal) and multi-hop lookup (chain at 53–56%) remain open; R1 (docs/experiments/R1.md) tests lookup traces for chains. G1b changed three things at once (answer digit order, scale, data). Its attribution is measured in the backbone qualification (docs/architecture/BACKBONE.md phase P6) rather than on the Transformer that the qualification may retire.
 - The agreement test is at ceiling for every trained model. Harder agreement conditions (nested attractors, long-distance dependencies across a relative clause, unseen nouns) are built into the evaluator's exam (docs/evaluation/EVALUATOR.md); a protocol declares them, and none has yet. They take effect with the next evaluator installation.
 - The independent evaluator is installed (contracts/evaluator/installs.md). Its signed statements are kept in its own append-only log; recording them in the PostgreSQL catalog needs an evaluator database role.
+
+Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
+- The owner directed replacing the conventional Transformer components with a hybrid Gated DeltaNet-2 backbone: hybrid RoPE/NoPE, RMSNorm with QK-Norm, gated grouped-query attention, adaptive SwiGLU, Attention Residuals, adaptive latent recurrence with hierarchical recursive reasoning and learned halting, the Muon/AdamW hybrid and a multi-objective developmental objective.
+- Phases P1–P7 are open: CPU reference, CUDA engine, optimizer, inference, checkpoints and CLI, registered qualification against the Transformer, then removal of the superseded family.
 
 Open after B0 (GOAL.md, ADR-023):
 - Generalization beyond the trained lengths is the open reasoning problem (E005):

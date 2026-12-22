@@ -1,0 +1,182 @@
+# Neural backbone replacement (ADR-034)
+
+The owner directed that the conventional Transformer components be replaced. This document is the design that the implementation follows. It covers each replacement, the research it rests on, the alternatives that were weighed, and the qualification that decides it. AGENTS.md M2, M5 and M8 and GOAL.md sections 4 and 8 apply.
+
+## Directive
+
+| Component | Current baseline | Replacement |
+|---|---|---|
+| Neural backbone | Transformer | Hybrid Gated DeltaNet-2 |
+| Position encoding | Learned positional embedding | Hybrid RoPE/NoPE |
+| Normalization | LayerNorm | RMSNorm + QK-Norm (DyT evaluated) |
+| Attention | Multi-head attention | Gated grouped-query attention (MLA evaluated) |
+| Feed-forward | GELU MLP | Adaptive SwiGLU |
+| Residual | Standard residual | Attention Residuals (mHC evaluated) |
+| Network depth | Fixed depth | Adaptive latent recurrence |
+| Internal state | Transformer activations | Adaptive recurrent neural state |
+| Reasoning | Autoregressive token generation | Hierarchical recursive reasoning |
+| Computation allocation | Fixed computation | Learned adaptive halting |
+| Optimizer | AdamW | Muon/AdamW hybrid |
+| Training objective | Next-token prediction | Multi-objective developmental learning |
+| Implementation | Native Rust/CUDA | Technology chosen per component by measurement |
+
+## Sequence and the no-legacy rule
+1. Build the backbone as one architecture, the maximal engine of ADR-026: a CPU reference with a hand-derived backward pass, CUDA kernels in parity with the reference, inference and evaluator scoring.
+   - The backbone has no compatibility layer and no execution mode for older checkpoints.
+   - Its checkpoints declare their architecture family.
+2. Qualify it in a registered experiment against the conventional Transformer (GOAL.md sections 4 and 8, M8).
+   - Model, data and compute budgets are matched.
+   - Three seeds are trained.
+   - The independent evaluator scores both families in the same protocol and on the same exam.
+3. Remove the superseded family completely, in one change (M5): its code, kernels, checkpoint loader, CLI paths and tests.
+   - Its checkpoints, recorded results and source revision are preserved outside the active tree: private storage, the evaluator log and git history.
+
+Until step 3, the Transformer exists only as the qualification baseline. If the backbone fails qualification, the parts that failed are redesigned. They are not shipped beside the baseline.
+
+## Layer structure
+A model is an embedding, a prelude, a recurrent core, a coda and the tied output head. Prelude, core and coda are sequences of blocks. A block is a token mixer followed by a feed-forward network, and each of the two is a sublayer with a pre-RMSNorm.
+
+- **Token mixers.** A per-model layer pattern assigns each block a mixer:
+  - `G`: a Gated DeltaNet-2 recurrent mixer;
+  - `A`: a gated grouped-query attention mixer.
+  - The default cell is `GGGA`. Three recurrent mixers carry order, local structure and compressed long-range memory in constant state. One attention mixer retrieves exact earlier tokens. The pattern is a hyperparameter of the architecture and the subject of an ablation, not a compatibility switch.
+- **Depth.** The prelude and the coda run once. The core runs a variable number of times (adaptive latent recurrence, below). Parameters stay fixed while depth varies.
+
+### Gated DeltaNet-2 mixer
+Gated DeltaNet-2 (Hatamizadeh et al., arXiv 2605.22791, 2026) generalizes Gated DeltaNet (arXiv 2412.06464) and Kimi Delta Attention. Its reported ablation finds that the channel-wise erase gate contributes most of the gain.
+
+For each head, with state S_t ∈ R^{d_k × d_v}:
+- q_t and k_t are L2-normalized after a short causal convolution and SiLU;
+- v_t goes through a short causal convolution and SiLU;
+- e_t = b_t ⊙ k_t, the erase direction, with the erase gate b_t = σ(W_b x_t) ∈ [0,1]^{d_k};
+- z_t = w_t ⊙ v_t, the written value, with the write gate w_t = σ(W_w x_t) ∈ [0,1]^{d_v};
+- α_t = exp(g_t), with g_t = −exp(a) ⊙ softplus(W_f x_t + δ) ∈ (−∞, 0]^{d_k}, computed in fp32;
+- S_t = (I − k_t e_tᵀ) Diag(α_t) S_{t−1} + k_t z_tᵀ;
+- o_t = S_tᵀ q_t, followed by a per-head RMSNorm, a SiLU output gate σ-weighted from x_t, and the output projection.
+
+Training uses the chunkwise form with a cumulative log decay G_r = Σ_{i≤r} g_i and γ_r = exp(G_r):
+- T = tril(Ē K̄ᵀ, −1), where K̄ = γ^{−1} ⊙ K and Ē = γ ⊙ (B ⊙ K);
+- A = (I + T)^{−1}, by forward substitution;
+- Y = A Ē and U = A Z;
+- the chunk state is S_C = Diag(γ_C) S_0 + K_tailᵀ (U − Y S_0);
+- the chunk output is O = Q_γ S_0 + A_qk (U − Y S_0).
+- The state and the accumulators are fp32. Within a chunk, decay ratios are formed as exp(G_r − G_s) and never as a product of γ_r^{−1} with γ_s. The reference computes the same quantities without the inverse, so precision limits do not move into the CUDA kernel.
+- The CPU reference uses the sequential recurrence and its exact reverse-time adjoint. The chunkwise kernel must match it.
+
+Alternatives weighed:
+- Gated DeltaNet and Kimi Delta Attention are special cases. The general form costs two small projections.
+- Mamba-2 and Mamba-3 have no delta-rule correction of stored associations.
+- Plain linear attention has no erase at all.
+
+### Gated grouped-query attention
+- **Groups.** Query heads share n_kv key/value heads.
+- **QK-Norm.** q and k are RMS-normalized per head with learned gains before scoring. This bounds logit growth.
+- **Output gate.** After the scaled dot-product attention output, a query-dependent sigmoid gate is applied, one value per head element: Y' = Y ⊙ σ(x W_gate) (Qiu et al., arXiv 2505.06708). The authors report that it removes attention sinks and massive activations and improves stability.
+- **Isolated trace steps** (R4, `Steps`) keep their attention holes.
+- **MLA** (latent key/value compression) was weighed and not adopted. Its benefit is KV-cache size at long context, but with one attention mixer per four blocks the cache is already a quarter of a Transformer's. It is reconsidered when the deployed context exceeds 32K tokens.
+
+### Hybrid RoPE/NoPE positions
+- **Recurrent mixers** have no positional encoding. The recurrence and the causal convolution are order-aware.
+- **Attention mixers** alternate between two kinds, through the model:
+  - RoPE with a sliding window, which gives local positional precision;
+  - NoPE over the full causal context, which retrieves content at any distance.
+  - With one attention mixer, it is NoPE and global, because local positional structure already comes from the recurrent mixers.
+  - This follows the RoPE/NoPE hybrid results (Yang et al., arXiv 2501.18795; SWAN-GPT, arXiv 2504.08719).
+- The learned position table is removed. Context length then no longer fixes a parameter shape.
+- **Isolated trace steps on the backbone:**
+  - The recurrent state of every G mixer is snapshotted when a trace opens. Each step restarts from that snapshot.
+  - RoPE positions restart at the first step's positions.
+  - Every step is therefore the same function of the prompt and its own tokens, as in R4. The bitwise invariance test carries over.
+
+### Normalization
+- **Placement.** RMSNorm is applied before every sublayer and before the head, with QK-Norm in attention.
+- **Gated DeltaNet-2** uses L2 normalization of q and k and a gated RMSNorm on its output.
+- **DyT** (Dynamic Tanh, Zhu et al., 2025) removes the reduction. It was weighed and not adopted:
+  - at the planned widths, RMSNorm is a small share of step time, and that share is measured on the engine;
+  - DyT's language-model evidence depends on width-dependent initialization of its scale.
+  - It is revisited if measured norm time becomes material.
+
+### Adaptive SwiGLU
+FFN(x) = (Swish_β(x W_g) ⊙ x W_u) W_d, where Swish_β(u) = u · σ(β ⊙ u).
+- β is a learned vector, one value per hidden channel, initialized to 1. It lets each channel move between a near-linear gate and a sharp one.
+- The hidden width is chosen so that the three matrices hold the parameters of the GELU MLP they replace.
+- Input-adaptive activation mixtures were weighed and not adopted: PolyGLU (arXiv 2603.13347), Mixture of Activations (arXiv 2605.26647) and κ-SwiGLU (arXiv 2606.00761, for mixtures of experts). They cost several activation evaluations per channel.
+- The value of a learned β over a fixed β = 1 is a registered ablation.
+
+### Attention Residuals
+The input to sublayer l is no longer the unit-weighted sum of all earlier outputs. Each sublayer receives a learned softmax mixture over depth (Kimi Team, arXiv 2603.15031):
+
+h_l = Σ_{i<l} softmax_i(w_l · RMSNorm(v_i)) v_i
+
+- v_0 is the block input and v_i are the outputs of the earlier sublayers.
+- w_l is a learned pseudo-query, initialized to zero, so training starts from a uniform mixture.
+- Depth stays below 64 sublayers per pass, so the full form is used and not the block form.
+- In the recurrent core, the depth mixture restarts at every iteration from that iteration's injected state. Memory stays bounded by the core's depth and not by the number of iterations.
+- mHC (manifold-constrained hyper-connections, arXiv 2512.24880) was weighed and not adopted. It widens the residual into several streams projected onto doubly stochastic matrices, which multiplies residual activations by the stream count. The AttnRes paper reports gains over standard residuals at matched cost.
+
+### Adaptive latent recurrence and recurrent state
+- The prelude maps tokens to an embedding state e.
+- The core is applied repeatedly, with input injection at every application (core input s + e), so the latent state cannot drift away from its input.
+- The internal state of the model is the per-token latent state together with the recurrent states of the G mixers at each application. Inference carries these states forward.
+
+### Hierarchical recursive reasoning
+Each token holds two latents, both updated by the same core, as in HRM (arXiv 2506.21734) and TRM (arXiv 2510.04871):
+- y: a slow answer latent;
+- z: a fast reasoning latent.
+
+One outer step:
+1. applies the core n times to z, with injection z + y + e;
+2. then applies it once to y, with injection y + z.
+
+After outer step j, the coda reads y_j and the tied head predicts the next token. Up to T outer steps run, for T · (n + 1) core applications.
+
+### Learned adaptive halting
+- An exit gate after each outer step: λ_j = σ(w_h · RMSNorm(y_j) + b_h), per token.
+- Exit probabilities: p_j = λ_j Π_{i<j}(1 − λ_i), and the final step takes the remainder.
+- **Training** weights the next-token loss of every outer step by p_j and adds an entropy bonus toward a uniform exit prior, as in Ouro (arXiv 2510.25741). This prevents both collapse to the shallowest exit and permanent use of the deepest.
+- **Inference** stops a token at the first outer step whose cumulative exit probability reaches τ. Later tokens read the halted token's final latent and recurrent states.
+- Halting saves computation only if inference actually skips the remaining steps. The engine measures this. Published analyses found implementations that ran every step and only selected a readout (arXiv 2611.02333, 2610.32246).
+
+### Muon/AdamW hybrid optimizer
+**Muon** (Jordan et al., 2024; Kimi Team, arXiv 2502.16982) updates every two-dimensional matrix inside the blocks.
+- Nesterov momentum 0.95.
+- Five Newton–Schulz iterations with coefficients (3.4445, −4.7750, 2.0315) orthogonalize the momentum. They run as BF16 tensor-core matrix products.
+- The update is scaled by 0.2 · sqrt(max(m, n)) so that its RMS matches AdamW's. One learning-rate schedule and one decoupled weight decay then serve both optimizers.
+
+**AdamW** updates everything else: the tied embedding and head, norm gains, β, pseudo-queries, gate biases, the decay parameters a and δ, the convolution kernels and the halting gate.
+
+### Multi-objective developmental learning
+The objective has three terms:
+- the exit-weighted next-token loss;
+- the exit-entropy term;
+- a deep-supervision term that keeps every outer step a usable predictor.
+
+A developmental schedule then grows the problem with training:
+- the maximum number of outer steps rises from 1 to T;
+- the sequence length rises to the full context.
+
+The schedule carries hooks for the adaptive curriculum and selective learning of ADR-031. Every term's weight and the schedule are fixed in each experiment's pre-registration.
+
+## Implementation technology
+The technology of each component is chosen by measurement: Rust, CUDA, Triton and Python are all admissible.
+- **Default.** Native Rust with CUDA kernels compiled by NVRTC (M6). The engine exists and is validated, needs no new dependency, and keeps one process for training, inference and the evaluator.
+- **Triton or Python.** A kernel may move to Triton or Python only when a measurement on the target GPU shows it faster at the same numerics. Its dependencies then go through docs/operations/DEPENDENCIES.md and the license check.
+- **References.** External implementations may be studied as numerical references. They are not copied, and they do not replace the native backend (MEKO directive).
+
+## Engineering phases
+Each phase lands with its tests, and every commit leaves the workspace passing.
+
+| Phase | Content | Status |
+|---|---|---|
+| P1 | CPU reference of the complete backbone: forward, hand-derived backward, finite-difference gradient checks per component and end to end, sequential Gated DeltaNet-2 recurrence with its adjoint, step invariance | — |
+| P2 | CUDA training engine: BF16 tensor-core matrix products, fused RMSNorm, SwiGLU and AttnRes kernels, gated grouped-query flash attention with QK-Norm, RoPE and windows, chunkwise Gated DeltaNet-2 forward and backward (fp32 state), recurrence under CUDA graphs; parity with P1 | — |
+| P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | — |
+| P4 | Inference: recurrent-state decoding, KV cache only for attention mixers, halting that skips work, evaluator scoring | — |
+| P5 | Checkpoint format with an architecture family, CLI (`train`, `evaluate`, `probe-chains`, `chat`), evaluator support, measured throughput and memory (kept private) | — |
+| P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | — |
+| P7 | Decision and removal of the superseded family (M5) | — |
+
+## Qualification criteria (fixed in P6's pre-registration)
+- **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.
+- **Retention and efficiency.** Retention of R4's accepted capabilities, capability per parameter and per training FLOP, and measured average depth with halting.
+- **Engine qualification.** Gradient checks, CPU/CUDA parity and numerical stability, run before the experiment.

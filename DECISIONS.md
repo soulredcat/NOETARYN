@@ -120,3 +120,20 @@
 - ADR-031: Owner directive: mandatory future B4 research objectives include knowledge novelty, information density, knowledge gaps, adaptive curriculum, selective learning, verified memory consolidation, evidence-based knowledge revision, selective cognitive activation and adaptive reasoning budgets, integrated into the regions and memory systems of GOAL.md alongside ADR-029 and ADR-030. Use small registered comparisons to measure capability, learning and reliability per token, parameter, FLOP, energy and total end-to-end compute, including preparation, verification, retrieval and reasoning costs. Preserve ADR-026's maximal measured engine for the computations actually required, existing approval boundaries, the frozen baseline and independent evaluation. Scale future privately authorized training through evidence of benefit rather than imposing final parameter or token targets. The [B4 plan](docs/phases/B4.md) records the research scope; implementation and experimental authorization are deferred to the applicable phase.
 - ADR-032: Owner directive following the mixed E011 result: retain the completed B1 base and dialogue checkpoints and defer retraining of the conversational baseline until the B4 mechanisms are validated. Keep general-language retention as a measured open problem and preserve the registered independent comparison, phase sequence and research lineage. Future retraining requires its own approved data, budget and pre-registration. This decision grants no automatic weight-update authority to B4 mechanisms or the candidate.
 - ADR-033 (2026-12-22): Owner directive: the permanent research and engineering mandate (AGENTS.md, parts M1–M10) governs all development in this repository, not only neural architecture: storage and the catalog, data and tokenizers, training, engines and kernels, evaluation, memory and cognition, tools, checks and documentation. It binds every agent and contributor alongside the numbered rules of AGENTS.md, which enforce it; where both apply, the stricter binds.
+- ADR-034 (2026-12-22): Owner directive: replace the conventional Transformer components with a hybrid Gated DeltaNet-2 backbone (docs/architecture/BACKBONE.md). The replacements are:
+  - hybrid RoPE/NoPE positions;
+  - RMSNorm with QK-Norm;
+  - gated grouped-query attention;
+  - adaptive SwiGLU;
+  - Attention Residuals;
+  - adaptive latent recurrence with an adaptive recurrent state;
+  - hierarchical recursive reasoning;
+  - learned adaptive halting;
+  - the Muon/AdamW hybrid;
+  - multi-objective developmental learning;
+  - implementation technology chosen per component by measurement.
+  - **No legacy.** The backbone carries no compatibility layer, no older execution mode and no historical checkpoint loader (AGENTS.md M5).
+  - **Order.** It is built as the maximal engine (ADR-026), then qualified against the Transformer in a registered experiment with matched parameters, data and compute, three seeds and the independent evaluator scoring both families on one exam (GOAL.md sections 4 and 8, AGENTS.md M8). The superseded family is then removed in one change. Until that decision, the Transformer exists only as the qualification baseline. This refines ADR-027's baseline clause: the Transformer is the reference the replacement must beat, not a permanent component.
+  - **Sources.** The mechanisms are implemented natively from their publications, in NOETARYN's own structure. No third-party code, weights or model recipe is copied (ADR-027).
+  - **Technology.** Native Rust and CUDA stay the default because they are validated and need no new dependency (M6). Triton or Python is admitted for a component when a measurement shows it faster at the same numerics.
+  - **Superseded work.** The separate G1b ablation is superseded: its attribution question is answered within the backbone qualification.
