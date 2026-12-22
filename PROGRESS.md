@@ -34,6 +34,11 @@
   - `noetaryn-learn backbone-check` qualifies a declared shape. Every tensor's hand-derived gradient agrees with Richardson-extrapolated central differences within relative tolerance 10⁻⁴ beyond the roundoff floor, and isolated trace steps are bitwise invariant.
   - The check replaced N(0, 0.02) initialization with unit-scale sources: with scaled-down Attention Residual sources, central differences did not converge near initialization.
   - All 234 Rust workspace tests, including native PostgreSQL and CUDA, and 27 Python tests passed, with clean clippy.
+- Muon/AdamW hybrid optimizer of the backbone (P3, docs/architecture/BACKBONE.md), the FP32 prototype:
+  - `backbone::update` is the CPU reference. Muon covers the projection matrices: Nesterov momentum and five Newton–Schulz iterations on the orientation with the smaller Gram matrix. AdamW covers every other tensor. Both share the clip, the learning rate and the decoupled decay.
+  - `compute/cuda/muon` runs the same update on the device, with deterministic FP64 norms and FP32 cuBLASLt products.
+  - Tests check the exact quintic action of Newton–Schulz on each singular value and its symmetry under transposition. `noetaryn-learn backbone-check --device N` checks the device update against the reference over consecutive steps.
+  - All 238 Rust workspace tests, including native PostgreSQL and CUDA, passed, with clean clippy.
 - G2–G6: not started. The independent evaluator G2 requires is installed (docs/evaluation/EVALUATOR.md, contracts/evaluator/installs.md).
 - Charter: GOAL.md, the brain-inspired cognitive architecture (ADR-023, 2026-12-18). B0 audit done (below); B1 (conversational foundation) is next.
 - Repository rules (ADR-025, 2026-12-18): AGENTS.md states absolute rules for every contributor and AI agent, enforced by the hooks and by GitHub on every push.

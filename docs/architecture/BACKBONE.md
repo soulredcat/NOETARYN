@@ -151,10 +151,12 @@ After outer step j, the coda reads y_j and the tied head predicts the next token
 ### Muon/AdamW hybrid optimizer
 **Muon** (Jordan et al., 2024; Kimi Team, arXiv 2502.16982) updates every two-dimensional matrix inside the blocks.
 - Nesterov momentum 0.95.
-- Five Newton–Schulz iterations with coefficients (3.4445, −4.7750, 2.0315) orthogonalize the momentum. They run as BF16 tensor-core matrix products.
+- Five Newton–Schulz iterations with coefficients (3.4445, −4.7750, 2.0315) orthogonalize the momentum, on the orientation whose Gram matrix is smaller. The prototype runs them as FP32 products. BF16 tensor cores come with the profiled optimization (ADR-035).
 - The update is scaled by 0.2 · sqrt(max(m, n)) so that its RMS matches AdamW's. One learning-rate schedule and one decoupled weight decay then serve both optimizers.
 
 **AdamW** updates everything else: the tied embedding and head, norm gains, β, pseudo-queries, gate biases, the decay parameters a and δ, the convolution kernels and the halting gate.
+
+Both share global-norm clipping, the learning rate and the decoupled weight decay. The decay applies to the projection matrices and the tied embedding. `backbone::update` is the CPU reference. `compute/cuda/muon` is the device update, and `noetaryn-learn backbone-check --device N` checks that it agrees with the reference.
 
 ### Multi-objective developmental learning
 The objective has three terms:
@@ -181,7 +183,7 @@ Each phase lands with its tests, and every commit leaves the workspace passing.
 |---|---|---|
 | P1 | CPU reference of the complete backbone: forward, hand-derived backward, finite-difference gradient checks per component and end to end, sequential Gated DeltaNet-2 recurrence with its adjoint, step invariance | Done: `crates/noetaryn-learn/src/backbone/`; `noetaryn-learn backbone-check` qualifies a declared shape |
 | P2 | CUDA training engine: BF16 tensor-core matrix products, fused RMSNorm, SwiGLU and AttnRes kernels, gated grouped-query flash attention with QK-Norm, RoPE and windows, chunkwise Gated DeltaNet-2 forward and backward (fp32 state), recurrence under CUDA graphs; parity with P1 | — |
-| P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | — |
+| P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | Done as the FP32 prototype: `backbone::update` and `compute/cuda/muon`, checked by `backbone-check --device` |
 | P4 | Inference: recurrent-state decoding, KV cache only for attention mixers, halting that skips work, evaluator scoring | — |
 | P5 | Checkpoint format with an architecture family, CLI (`train`, `evaluate`, `probe-chains`, `chat`), evaluator support, measured throughput and memory (kept private) | — |
 | P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | — |

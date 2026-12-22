@@ -7,7 +7,8 @@
 //! RMSNorm, adaptive SwiGLU, Attention Residuals, hierarchical recursion
 //! through a shared core with learned exit gates, and the multi-objective
 //! loss, each with a hand-derived adjoint. [`gradient_check`] verifies the
-//! adjoint against finite differences on any declared shape.
+//! adjoint against finite differences on any declared shape. [`update`] is
+//! the CPU reference of the Muon/AdamW hybrid optimizer.
 
 mod check;
 mod config;
@@ -15,6 +16,7 @@ mod layout;
 mod network;
 mod objective;
 mod ops;
+mod optimizer;
 mod stack;
 mod sublayer;
 #[cfg(test)]
@@ -25,3 +27,4 @@ pub use config::*;
 pub use layout::*;
 pub use network::*;
 pub use objective::{Loss, Objective};
+pub use optimizer::*;

@@ -22,7 +22,12 @@ Open after G1 (EXPERIMENTS.md E002):
 
 Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 - The owner directed replacing the conventional Transformer components with a hybrid Gated DeltaNet-2 backbone: hybrid RoPE/NoPE, RMSNorm with QK-Norm, gated grouped-query attention, adaptive SwiGLU, Attention Residuals, adaptive latent recurrence with hierarchical recursive reasoning and learned halting, the Muon/AdamW hybrid and a multi-objective developmental objective.
-- P1 (CPU reference) is done and qualified by `noetaryn-learn backbone-check`. P2–P7 are open: CUDA engine, optimizer, inference, checkpoints and CLI, registered qualification against the Transformer, then removal of the superseded family.
+- P1 (CPU reference) and P3 (the Muon/AdamW hybrid, FP32 prototype with GPU parity) are done and checked by `noetaryn-learn backbone-check`. Open:
+  - P2, the CUDA engine (the FP32 prototype is in progress);
+  - P4, inference;
+  - P5, checkpoints and CLI;
+  - P6, registered qualification against the Transformer;
+  - P7, removal of the superseded family.
 
 Open after B0 (GOAL.md, ADR-023):
 - Generalization beyond the trained lengths is the open reasoning problem (E005):

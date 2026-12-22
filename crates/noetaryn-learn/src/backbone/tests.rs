@@ -112,3 +112,91 @@ fn validation_rejects_inconsistent_shapes() {
     bad.recursion.halt_threshold = 0.0;
     assert!(bad.validate().is_err());
 }
+
+#[test]
+fn muon_takes_the_block_matrices_and_adamw_the_rest() {
+    let layout = BackboneLayout::new(config(11, 6, Steps::Shared));
+    let rules = layout.rules();
+    for (t, rule) in layout.tensors.iter().zip(&rules) {
+        let leaf = t.name.rsplit('.').next().unwrap();
+        let projection = leaf.starts_with("w_") && t.name != "tok_emb";
+        match *rule {
+            Rule::Muon { rows, cols } => assert!(projection && t.shape == [rows, cols], "{}", t.name),
+            Rule::AdamW { decay } => assert!(!projection && decay == (t.name == "tok_emb"), "{}", t.name),
+        }
+    }
+    // Prelude A: 5 projections, core G, G, A: 8 + 8 + 5, coda G: 8, and 3 per block's SwiGLU.
+    assert_eq!(rules.iter().filter(|r| matches!(r, Rule::Muon { .. })).count(), 5 + 8 + 8 + 5 + 8 + 3 * 5);
+}
+
+/// The quintic map that Newton–Schulz applies to every singular value.
+fn quintic(mut s: f64, steps: usize) -> f64 {
+    let [a, b, c] = NEWTON_SCHULZ;
+    for _ in 0..steps {
+        s = a * s + b * s.powi(3) + c * s.powi(5);
+    }
+    s
+}
+
+#[test]
+fn newton_schulz_maps_each_singular_value_by_the_quintic() {
+    let (rows, cols, scale) = (3, 5, 2.5);
+    let mut rng = Rng::new(9);
+    let mut q: Vec<f64> = (0..rows * cols).map(|_| rng.normal()).collect();
+    for i in 0..rows {
+        for j in 0..i {
+            let dot: f64 = (0..cols).map(|c| q[i * cols + c] * q[j * cols + c]).sum();
+            for c in 0..cols {
+                q[i * cols + c] -= dot * q[j * cols + c];
+            }
+        }
+        let norm = (0..cols).map(|c| q[i * cols + c].powi(2)).sum::<f64>().sqrt();
+        q[i * cols..(i + 1) * cols].iter_mut().for_each(|v| *v /= norm);
+    }
+    let m: Vec<f64> = q.iter().map(|v| v * scale).collect();
+    let sigma = quintic(scale / (scale * (rows as f64).sqrt() + 1e-7), 5);
+    let wide = newton_schulz(&m, rows, cols, 5);
+    for (o, qi) in wide.iter().zip(&q) {
+        assert!((o - sigma * qi).abs() < 1e-12);
+    }
+    let tall_input: Vec<f64> = (0..rows * cols).map(|i| m[(i % rows) * cols + i / rows]).collect();
+    let tall = newton_schulz(&tall_input, cols, rows, 5);
+    for (i, o) in tall.iter().enumerate() {
+        assert!((o - wide[(i % rows) * cols + i / rows]).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn hybrid_update_applies_muon_and_adamw_with_decay() {
+    let layout = BackboneLayout::new(config(11, 6, Steps::Shared));
+    let mut rng = Rng::new(4);
+    let grad: Vec<f32> = (0..layout.total).map(|_| rng.normal() as f32).collect();
+    let mut state = crate::training::TrainState::initialized(layout.init(2), 2);
+    let before = state.params.clone();
+    let cfg = Hybrid { grad_clip: 1e9, ..Hybrid::default() };
+    let norm = update(&cfg, &layout, &grad, &mut state, 0.01);
+    assert!((norm - grad.iter().map(|&g| f64::from(g).powi(2)).sum::<f64>().sqrt()).abs() < 1e-9);
+    for (t, rule) in layout.tensors.iter().zip(layout.rules()) {
+        let span = t.offset..t.offset + t.len();
+        let (p0, p1, g) = (&before[span.clone()], &state.params[span.clone()], &grad[span]);
+        match rule {
+            Rule::Muon { rows, cols } => {
+                let g64: Vec<f64> = g.iter().map(|&v| f64::from(v) * (1.0 + 0.95)).collect();
+                let o = newton_schulz(&g64, rows, cols, 5);
+                let scale = 0.2 * (rows.max(cols) as f64).sqrt();
+                for i in 0..p0.len() {
+                    let w = f64::from(p0[i]);
+                    let expected = w - 0.01 * (scale * o[i] + 0.1 * w);
+                    assert!((f64::from(p1[i]) - expected).abs() < 1e-6, "{}", t.name);
+                }
+            }
+            Rule::AdamW { decay } => {
+                for i in 0..p0.len() {
+                    let w = f64::from(p0[i]);
+                    let expected = w - 0.01 * (f64::from(g[i].signum()) + if decay { 0.1 * w } else { 0.0 });
+                    assert!((f64::from(p1[i]) - expected).abs() < 1e-5, "{}", t.name);
+                }
+            }
+        }
+    }
+}

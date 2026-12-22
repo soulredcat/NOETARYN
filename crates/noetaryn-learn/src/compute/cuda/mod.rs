@@ -10,6 +10,7 @@
 //! - [`mixed`]: the mixed-precision training step (BF16 products, FP32
 //!   master weights), replayed as one CUDA graph.
 //! - [`infer`]: FP32 evaluation with a key-value cache.
+//! - [`muon`]: the backbone's Muon/AdamW hybrid update.
 //!
 //! Everything else is a small kernel compiled for the device at start-up
 //! with NVRTC. Each engine issues its work on one stream and every reduction
@@ -24,6 +25,7 @@ pub mod attention;
 pub mod blas;
 pub mod infer;
 pub mod mixed;
+pub mod muon;
 
 use std::fmt;
 use std::io;

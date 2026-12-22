@@ -169,30 +169,7 @@ pub(super) enum Cmd {
     /// Qualify the backbone's CPU reference on a declared shape: gradient
     /// against finite differences on every CPU core, tensor by tensor, and
     /// with isolated steps and byte tokens step invariance (BACKBONE.md).
-    BackboneCheck {
-        /// JSON backbone configuration.
-        #[arg(long)]
-        config: PathBuf,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-        /// Coordinates probed per tensor.
-        #[arg(long, default_value_t = 4)]
-        probes: usize,
-        /// Relative finite-difference step.
-        #[arg(long, default_value_t = 1e-6)]
-        step: f64,
-        /// Noise added to the initialization so every path carries gradient.
-        #[arg(long, default_value_t = 0.1)]
-        noise: f64,
-        /// Exit-entropy weight of the objective.
-        #[arg(long, default_value_t = 0.1)]
-        entropy: f64,
-        /// Deep-supervision weight of the objective.
-        #[arg(long, default_value_t = 0.3)]
-        deep_supervision: f64,
-        #[arg(long)]
-        out: PathBuf,
-    },
+    BackboneCheck(BackboneCheckArgs),
     /// Mean, deviation and range of evaluation metrics across runs.
     Summarize {
         #[arg(long = "eval", required = true)]
@@ -227,74 +204,31 @@ impl ShapeArgs {
 }
 
 #[derive(Args, Debug)]
-pub(super) struct TrainArgs {
-    /// Synthetic dataset directory (tokenizer v1).
-    #[arg(long, conflicts_with = "tokens")]
-    pub(super) data: Option<PathBuf>,
-    /// Token manifest published by `noetaryn-data tokenize` (tokenizer v2),
-    /// read from the CAS at `--cas`; current rights are checked using NOETARYN_PG.
-    #[arg(long, requires = "cas")]
-    pub(super) tokens: Option<Digest>,
+pub(super) struct BackboneCheckArgs {
+    /// JSON backbone configuration.
     #[arg(long)]
-    pub(super) cas: Option<PathBuf>,
-    /// Documents of the token manifest held out for validation, per million.
-    #[arg(long, default_value_t = 1000)]
-    pub(super) valid_per_million: u32,
-    #[arg(long)]
-    pub(super) out: PathBuf,
+    pub(super) config: PathBuf,
     #[arg(long, default_value_t = 1)]
     pub(super) seed: u64,
-    /// Train on the label-shuffled control shard instead of the real one.
-    #[arg(long)]
-    pub(super) control: bool,
-    /// Fine-tune on assistant answers only, using the dialogue shards of --tokens.
-    #[arg(long, requires = "tokens")]
-    pub(super) assistant_only: bool,
-    /// Pack independent assistant windows into shared physical rows.
-    #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
-    pub(super) pack_dialogue: bool,
-    /// Start a new optimizer from a trained local base checkpoint.
-    #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
-    pub(super) init_from: Option<PathBuf>,
-    /// Continue from `<out>/checkpoint.safetensors`.
-    #[arg(long)]
-    pub(super) resume: bool,
-    /// CPU threads for validation scoring.
-    #[arg(long)]
-    pub(super) threads: Option<usize>,
-    /// Stop early at this step (the schedule still spans --steps).
-    #[arg(long)]
-    pub(super) stop_at: Option<u64>,
-    #[arg(long, default_value_t = 4000)]
-    pub(super) steps: u64,
-    #[arg(long, default_value_t = 32)]
-    pub(super) batch: usize,
-    /// Sequences per micro-batch, recorded in the run (default: planned
-    /// from the device's total memory).
-    #[arg(long)]
-    pub(super) micro_batch: Option<usize>,
-    /// Pin the simultaneous validation sequences (default: fixed device plan).
-    #[arg(long)]
-    pub(super) validation_sequences: Option<usize>,
-    #[arg(long, default_value_t = 1e-3)]
-    pub(super) lr: f32,
-    #[arg(long, default_value_t = 1e-4)]
-    pub(super) min_lr: f32,
-    #[arg(long, default_value_t = 200)]
-    pub(super) warmup: u64,
+    /// Coordinates probed per tensor.
+    #[arg(long, default_value_t = 4)]
+    pub(super) probes: usize,
+    /// Relative finite-difference step.
+    #[arg(long, default_value_t = 1e-6)]
+    pub(super) step: f64,
+    /// Noise added to the initialization so every path carries gradient.
     #[arg(long, default_value_t = 0.1)]
-    pub(super) weight_decay: f32,
-    #[arg(long, default_value_t = 1.0)]
-    pub(super) grad_clip: f32,
-    #[command(flatten)]
-    pub(super) shape: ShapeArgs,
-    #[arg(long, default_value_t = 50)]
-    pub(super) log_every: u64,
-    #[arg(long, default_value_t = 500)]
-    pub(super) eval_every: u64,
-    #[arg(long, default_value_t = 500)]
-    pub(super) checkpoint_every: u64,
-    /// CUDA device ordinal.
-    #[arg(long, default_value_t = 0)]
-    pub(super) cuda_device: usize,
+    pub(super) noise: f64,
+    /// Exit-entropy weight of the objective.
+    #[arg(long, default_value_t = 0.1)]
+    pub(super) entropy: f64,
+    /// Deep-supervision weight of the objective.
+    #[arg(long, default_value_t = 0.3)]
+    pub(super) deep_supervision: f64,
+    /// CUDA device on which the GPU paths are compared with the reference
+    /// (the Muon/AdamW update); without it the check runs on the CPU only.
+    #[arg(long)]
+    pub(super) device: Option<usize>,
+    #[arg(long)]
+    pub(super) out: PathBuf,
 }
