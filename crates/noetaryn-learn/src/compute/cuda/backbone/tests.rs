@@ -10,15 +10,19 @@ use crate::model::Steps;
 use crate::support::rng::Rng;
 
 fn layout(steps: Steps) -> BackboneLayout {
+    shaped(steps, 16, DeltaShape { heads: 2, key_dim: 4, value_dim: 6, conv: 3 })
+}
+
+fn shaped(steps: Steps, ctx: usize, delta: DeltaShape) -> BackboneLayout {
     BackboneLayout::new(BackboneConfig {
         vocab: 300,
-        ctx: 16,
+        ctx,
         d_model: 16,
         prelude: "GA".parse().unwrap(),
         core: "AG".parse().unwrap(),
         coda: "G".parse().unwrap(),
         attention: AttentionShape { heads: 4, kv_heads: 2, head_dim: 4, window: 5, rope_base: 10_000.0 },
-        delta: DeltaShape { heads: 2, key_dim: 4, value_dim: 6, conv: 3 },
+        delta,
         d_ff: 24,
         recursion: Recursion { inner: 2, outer: 2, halt_threshold: 0.5 },
         steps,
@@ -37,6 +41,26 @@ fn engine_gradient_matches_the_reference() {
         let mut params = layout.init(5);
         layout.perturb(&mut params, &mut Rng::stream(5, "engine-test"), 0.1);
         let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 3, 9).unwrap();
+        assert!(report.passed, "{steps:?}: {report:?}");
+    }
+}
+
+/// The recurrence's scan over several segments: its adjoint recomputes
+/// each from the stored states, traces continue from branch tokens in
+/// earlier segments, the last segment is partial, and the head's key
+/// channels fill two partial lane groups with padding lanes.
+#[test]
+fn the_scan_spans_segments() {
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    for steps in [Steps::Shared, Steps::Isolated] {
+        let layout = shaped(steps, 40, DeltaShape { heads: 2, key_dim: 12, value_dim: 5, conv: 3 });
+        let mut params = layout.init(6);
+        layout.perturb(&mut params, &mut Rng::stream(6, "scan-test"), 0.1);
+        let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 3, 11).unwrap();
         assert!(report.passed, "{steps:?}: {report:?}");
     }
 }

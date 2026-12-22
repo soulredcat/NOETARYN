@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Gated DeltaNet-2 mixer kernels of the backbone engine (FP32): the
 // depthwise causal convolution along each token's visible chain, the gate
-// and decay activations, and the state recurrence in its sequential form
-// with its reverse-time adjoint. States are stored per token as
-// `[row][head][K][V]`. One thread owns one value column of one head of one
-// sequence through the whole recurrence, so the adjoint's accumulation into
-// predecessor states needs no atomics; the sums over value columns are a
-// separate pass, one thread per key channel.
+// and decay activations, and the state recurrence as a scan with its
+// reverse-time adjoint.
+//
+// The scan runs one block per (sequence, head). Thread `tid` keeps CPT key
+// channels (`g·CPT..`, `g = tid % G`, `G = K / CPT`) of value column
+// `j = tid / G` of the state in registers, so the sums over key channels
+// are shuffles within a group of G lanes. A token continues from the token
+// before it, or, as the first token of a later isolated trace step, from
+// the latest branch token (the token before the trace), whose state the
+// thread also keeps. Only the state and the branch state at the end of
+// every segment of L tokens are stored; the adjoint recomputes a
+// segment's states from them, each thread its own entries, and runs the
+// segment in reverse. Its sums over value columns go through shared
+// memory in a fixed order, so results are deterministic.
 
 #define MAX_TAPS 16
 
@@ -110,85 +118,172 @@ extern "C" __global__ void group_sum(const float* src, int groups, int size, flo
     }
 }
 
-// The recurrence, one thread per (sequence, head, value column):
-// `S̄ = α ⊙ S_prev`, `r = S̄ᵀ(b ⊙ k)`, `S = S̄ + k (w v − r)ᵀ`, `o = Sᵀ q`.
-extern "C" __global__ void recur_forward(const float* q, const float* k, const float* v, const float* erase, const float* write, const float* alpha, const int* pred, int seqs, int T, int H, int K, int V, float* states, float* out, float* r) {
-    GRID_LOOP((long)seqs * H * V) {
-        int j = idx % V, h = (idx / V) % H;
-        long s = idx / ((long)V * H);
-        for (int t = 0; t < T; t++) {
-            long row = s * T + t, p = pred[row];
-            long ko = (row * H + h) * K, vo = (row * H + h) * V + j;
-            long base = ko * V + j, prev = p >= 0 ? (p * H + h) * K * V + j : -1;
-            float rr = 0.0f;
-            if (prev >= 0)
-                for (int c = 0; c < K; c++) rr += alpha[ko + c] * states[prev + (long)c * V] * erase[ko + c] * k[ko + c];
-            float wv = write[vo] * v[vo], o = 0.0f;
-            for (int c = 0; c < K; c++) {
-                float sb = prev >= 0 ? alpha[ko + c] * states[prev + (long)c * V] : 0.0f;
-                float sn = sb + k[ko + c] * (wv - rr);
-                states[base + (long)c * V] = sn;
-                o += sn * q[ko + c];
-            }
+#define CPT 8
+
+// Lanes per value column: the smallest power of two holding K / CPT.
+__device__ int channel_groups(int K) {
+    int G = 1;
+    while (G * CPT < K) G *= 2;
+    return G;
+}
+
+// Sum over the G lanes of a group (the key channels of one value column).
+__device__ float sum_channels(float x, int G) {
+    for (int o = G / 2; o > 0; o /= 2) x += __shfl_xor_sync(0xffffffffu, x, o);
+    return x;
+}
+
+// Sum over the lanes of a warp that hold the same key channels.
+__device__ float sum_columns(float x, int G) {
+    for (int o = G; o < 32; o *= 2) x += __shfl_xor_sync(0xffffffffu, x, o);
+    return x;
+}
+
+// Element `i` of a thread's key channels of one token and head (`at` is
+// the token-head offset plus the thread's first channel), zero beyond K.
+__device__ float key(const float* x, long at, int i, bool in) {
+    return in ? x[at + i] : 0.0f;
+}
+
+// Threads per block of the scan kernels, at most: 128 registers a thread.
+#define SCAN_THREADS 512
+
+// The recurrence: `S̄ = α ⊙ S_prev`, `r = S̄ᵀ(b ⊙ k)`,
+// `S = S̄ + k (w v − r)ᵀ`, `o = Sᵀ q`. Writes `out` and `r` per value, and
+// per segment but the last the state and the branch state
+// (`keep[block][segment][2][CPT][threads]`). Lanes beyond V pad the block
+// to whole warps.
+extern "C" __global__ void __launch_bounds__(SCAN_THREADS) recur_scan(const float* q, const float* k, const float* v, const float* erase, const float* write, const float* alpha, const int* pred, const int* branch, int T, int H, int K, int V, int L, float* out, float* r, float* keep) {
+    int G = channel_groups(K), tid = threadIdx.x, g = tid % G, j = tid / G, n = blockDim.x, h = blockIdx.x % H;
+    bool col = j < V;
+    long blk = blockIdx.x, s = blk / H;
+    int segs = (T + L - 1) / L;
+    float S[CPT], B[CPT];
+    for (int i = 0; i < CPT; i++) S[i] = B[i] = 0.0f;
+    for (int t = 0; t < T; t++) {
+        long row = s * T + t, ko = (row * H + h) * K + g * CPT, vo = (row * H + h) * V + j;
+        int p = pred[row];
+        float rr = 0.0f;
+        for (int i = 0; i < CPT; i++) {
+            bool in = g * CPT + i < K;
+            S[i] = p < 0 ? 0.0f : (p == row - 1 ? S[i] : B[i]);
+            rr += key(alpha, ko, i, in) * S[i] * (key(erase, ko, i, in) * key(k, ko, i, in));
+        }
+        rr = sum_channels(rr, G);
+        float z = (col ? write[vo] * v[vo] : 0.0f) - rr, o = 0.0f;
+        for (int i = 0; i < CPT; i++) {
+            bool in = g * CPT + i < K;
+            S[i] = key(alpha, ko, i, in) * S[i] + key(k, ko, i, in) * z;
+            o += S[i] * key(q, ko, i, in);
+        }
+        o = sum_channels(o, G);
+        if (g == 0 && col) {
             out[vo] = o;
             r[vo] = rr;
         }
+        if (branch[row])
+            for (int i = 0; i < CPT; i++) B[i] = S[i];
+        if ((t + 1) % L == 0 && t + 1 < T) {
+            long at = (blk * segs + t / L) * 2 * CPT * n;
+            for (int i = 0; i < CPT; i++) {
+                keep[at + i * n + tid] = S[i];
+                keep[at + (CPT + i) * n + tid] = B[i];
+            }
+        }
     }
 }
 
-// Reverse-time adjoint of recur_forward per (sequence, head, value column).
-// `acc` starts at zero and ends holding each state's gradient; writes the
-// gradient of `w v − r` per value (`dzr`) and the value and write-gate
-// gradients.
-extern "C" __global__ void recur_backward(const float* dout, const float* q, const float* k, const float* v, const float* erase, const float* write, const float* alpha, const int* pred, int seqs, int T, int H, int K, int V, float* acc, float* dzr, float* dwrite, float* dv) {
-    GRID_LOOP((long)seqs * H * V) {
-        int j = idx % V, h = (idx / V) % H;
-        long s = idx / ((long)V * H);
-        for (int t = T - 1; t >= 0; t--) {
-            long row = s * T + t, p = pred[row];
-            long ko = (row * H + h) * K, vo = (row * H + h) * V + j;
-            long base = ko * V + j;
-            float go = dout[vo], dz = 0.0f;
-            for (int c = 0; c < K; c++) {
-                float ds = acc[base + (long)c * V] + q[ko + c] * go;
-                acc[base + (long)c * V] = ds;
-                dz += ds * k[ko + c];
+// The adjoint of recur_scan. `seg` holds each block's recomputed states
+// (`[block][L][CPT][threads]`); shared memory holds 4 × warps × K sums.
+// Writes the gradients of q, k, the erase gate and α per key channel, and
+// of the write gate and v per value.
+extern "C" __global__ void __launch_bounds__(SCAN_THREADS) recur_adjoint(const float* dout, const float* q, const float* k, const float* v, const float* erase, const float* write, const float* alpha, const int* pred, const int* branch, const float* r, const float* keep, int T, int H, int K, int V, int L, float* seg, float* dq, float* dk, float* derase, float* dalpha, float* dwrite, float* dv) {
+    extern __shared__ float red[];
+    int G = channel_groups(K), tid = threadIdx.x, g = tid % G, j = tid / G, n = blockDim.x, h = blockIdx.x % H;
+    int lane = tid % 32, warp = tid / 32, warps = n / 32;
+    bool col = j < V;
+    long blk = blockIdx.x, s = blk / H;
+    int segs = (T + L - 1) / L;
+    float* mine = seg + blk * (long)L * CPT * n;
+    // State gradient of this thread's entries, and the gradient sent to the latest branch token.
+    float D[CPT], A[CPT];
+    for (int i = 0; i < CPT; i++) D[i] = A[i] = 0.0f;
+    for (int sg = segs - 1; sg >= 0; sg--) {
+        int t0 = sg * L, t1 = min(T, t0 + L);
+        long entry = sg > 0 ? (blk * segs + sg - 1) * 2 * CPT * n : -1, first = s * T + t0;
+        float S[CPT], B[CPT];
+        for (int i = 0; i < CPT; i++) {
+            S[i] = entry < 0 ? 0.0f : keep[entry + i * n + tid];
+            B[i] = entry < 0 ? 0.0f : keep[entry + (CPT + i) * n + tid];
+        }
+        for (int t = t0; t < t1; t++) {
+            long row = s * T + t, ko = (row * H + h) * K + g * CPT, vo = (row * H + h) * V + j;
+            int p = pred[row];
+            float z = col ? write[vo] * v[vo] - r[vo] : 0.0f;
+            for (int i = 0; i < CPT; i++) {
+                bool in = g * CPT + i < K;
+                float P = p < 0 ? 0.0f : (p == row - 1 ? S[i] : B[i]);
+                S[i] = key(alpha, ko, i, in) * P + key(k, ko, i, in) * z;
+                mine[((t - t0) * CPT + i) * n + tid] = S[i];
             }
-            dzr[vo] = dz;
-            dwrite[vo] = dz * v[vo];
-            dv[vo] = dz * write[vo];
-            if (p >= 0) {
-                long prev = (p * H + h) * K * V + j;
-                for (int c = 0; c < K; c++) {
-                    float ds = acc[base + (long)c * V] - erase[ko + c] * k[ko + c] * dz;
-                    acc[prev + (long)c * V] += alpha[ko + c] * ds;
+            if (branch[row])
+                for (int i = 0; i < CPT; i++) B[i] = S[i];
+        }
+        for (int t = t1 - 1; t >= t0; t--) {
+            long row = s * T + t, ko = (row * H + h) * K + g * CPT, vo = (row * H + h) * V + j;
+            int p = pred[row];
+            bool jump = p >= 0 && p != row - 1;
+            float go = col ? dout[vo] : 0.0f, z = col ? write[vo] * v[vo] - r[vo] : 0.0f, dz = 0.0f;
+            for (int i = 0; i < CPT; i++) {
+                if (branch[row]) {
+                    D[i] += A[i];
+                    A[i] = 0.0f;
+                }
+                bool in = g * CPT + i < K;
+                D[i] += key(q, ko, i, in) * go;
+                dz += D[i] * key(k, ko, i, in);
+            }
+            dz = sum_channels(dz, G);
+            if (g == 0 && col) {
+                dwrite[vo] = dz * v[vo];
+                dv[vo] = dz * write[vo];
+            }
+            for (int i = 0; i < CPT; i++) {
+                bool in = g * CPT + i < K;
+                float st = mine[((t - t0) * CPT + i) * n + tid], sp, a = key(alpha, ko, i, in);
+                if (p < 0) sp = 0.0f;
+                else if (!jump) sp = t > t0 ? mine[((t - 1 - t0) * CPT + i) * n + tid] : keep[entry + i * n + tid];
+                else sp = p >= first ? mine[((p - first) * CPT + i) * n + tid] : keep[entry + (CPT + i) * n + tid];
+                float ds = D[i] - key(erase, ko, i, in) * key(k, ko, i, in) * dz;
+                float sums[4] = {st * go, D[i] * z, -a * sp * dz, ds * sp};
+                for (int m = 0; m < 4; m++) {
+                    float y = sum_columns(sums[m], G);
+                    if (lane < G && in) red[(m * warps + warp) * K + g * CPT + i] = y;
+                }
+                D[i] = a * ds;
+                if (jump) {
+                    A[i] += D[i];
+                    D[i] = 0.0f;
+                } else if (p < 0) {
+                    D[i] = 0.0f;
                 }
             }
-        }
-    }
-}
-
-// Gradients per (row, head, key channel), summed over value columns:
-// q, k, the erase gate and the decay α.
-extern "C" __global__ void recur_reduce(const float* dout, const float* k, const float* v, const float* erase, const float* write, const float* alpha, const int* pred, const float* states, const float* ds, const float* dzr, const float* r, int rows, int H, int K, int V, float* dq, float* dk, float* derase, float* dalpha) {
-    GRID_LOOP((long)rows * H * K) {
-        long rh = idx / K, row = rh / H, p = pred[row];
-        int h = rh % H;
-        long base = idx * V, vo = rh * V, prev = p >= 0 ? ((p * H + h) * K + idx % K) * V : -1;
-        float a = alpha[idx], e = erase[idx] * k[idx];
-        float gq = 0.0f, gk = 0.0f, de = 0.0f, da = 0.0f;
-        for (int j = 0; j < V; j++) {
-            gq += states[base + j] * dout[vo + j];
-            gk += ds[base + j] * (write[vo + j] * v[vo + j] - r[vo + j]);
-            if (prev >= 0) {
-                float sp = states[prev + j];
-                de -= a * sp * dzr[vo + j];
-                da += (ds[base + j] - e * dzr[vo + j]) * sp;
+            __syncthreads();
+            for (int ch = tid; ch < K; ch += n) {
+                float gq = 0.0f, gk = 0.0f, de = 0.0f, da = 0.0f;
+                for (int w = 0; w < warps; w++) {
+                    gq += red[(0 * warps + w) * K + ch];
+                    gk += red[(1 * warps + w) * K + ch];
+                    de += red[(2 * warps + w) * K + ch];
+                    da += red[(3 * warps + w) * K + ch];
+                }
+                long c = (row * H + h) * K + ch;
+                dq[c] = gq;
+                dk[c] = gk + de * erase[c];
+                derase[c] = de * k[c];
+                dalpha[c] = da;
             }
+            __syncthreads();
         }
-        dq[idx] = gq;
-        dk[idx] = gk + de * erase[idx];
-        derase[idx] = de * k[idx];
-        dalpha[idx] = da;
     }
 }

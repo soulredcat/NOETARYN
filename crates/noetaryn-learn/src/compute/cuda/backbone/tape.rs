@@ -8,8 +8,13 @@
 use crate::backbone::{BackboneLayout, Mixer, Stage};
 
 use super::super::{Buf, GpuError};
+use super::delta::state_floats;
 use super::device::Dev;
 use super::stack::uses;
+
+/// Tokens per segment of the recurrence's scan: its adjoint recomputes one
+/// segment of states at a time (kernels/delta.cu).
+pub(super) const SEGMENT: usize = 16;
 
 /// The batch shape and every width the kernels use.
 #[derive(Debug, Clone, Copy)]
@@ -65,9 +70,15 @@ impl Dims {
         self.seqs * self.heads * self.t * self.t
     }
 
-    /// Recurrent states of the batch (rows × heads × K × V).
-    pub fn states(&self) -> usize {
-        self.rows * self.gh * self.gk * self.gv
+    /// The scan's stored states: per sequence and head, the state and the
+    /// branch state at the end of every segment.
+    pub fn keep(&self) -> Result<usize, GpuError> {
+        Ok(self.seqs * self.gh * self.t.div_ceil(SEGMENT) * 2 * state_floats(self)?)
+    }
+
+    /// The adjoint's recomputed states: one segment per sequence and head.
+    pub fn segment(&self) -> Result<usize, GpuError> {
+        Ok(self.seqs * self.gh * SEGMENT * state_floats(self)?)
     }
 }
 
@@ -123,7 +134,8 @@ pub(super) struct DeltaTape {
     pub u: Buf<f32>,
     pub decay: Buf<f32>,
     pub alpha: Buf<f32>,
-    pub states: Buf<f32>,
+    /// The scan's stored states (`Dims::keep`).
+    pub keep: Buf<f32>,
     pub o: Buf<f32>,
     pub r: Buf<f32>,
     pub on: Normed,
@@ -213,7 +225,7 @@ impl DeltaTape {
             u: dev.buf(rows * hk)?,
             decay: dev.buf(rows * hk)?,
             alpha: dev.buf(rows * hk)?,
-            states: dev.buf(x.states())?,
+            keep: dev.buf(x.keep()?)?,
             o: dev.buf(rows * hv)?,
             r: dev.buf(rows * hv)?,
             on: Normed::new(dev, rows * x.gh, x.gv)?,
@@ -237,7 +249,8 @@ pub(super) struct Scratch {
     pub w: Vec<Buf<f32>>,
     pub contrib: Buf<f32>,
     pub dprobs: Buf<f32>,
-    pub acc: Buf<f32>,
+    /// The recurrence adjoint's recomputed segment states.
+    pub seg: Buf<f32>,
 }
 
 /// General scratch buffers per sublayer backward (delta.rs needs the most).
@@ -258,7 +271,7 @@ impl Scratch {
         let dkeys = dev.upload(&dkey.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let contrib = dev.buf((x.rows * x.wide()).max(x.seqs * x.wide() * x.taps))?;
         let dprobs = dev.buf(if uses(layout, Mixer::Attention) { x.probs() } else { 1 })?;
-        let acc = dev.buf(if uses(layout, Mixer::Delta) { x.states() } else { 1 })?;
-        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs, acc })
+        let seg = dev.buf(if uses(layout, Mixer::Delta) { x.segment()? } else { 1 })?;
+        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs, seg })
     }
 }

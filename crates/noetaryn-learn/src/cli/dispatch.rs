@@ -17,6 +17,7 @@ use noetaryn_learn::model::{Layout, ModelConfig};
 use noetaryn_learn::model::ngram::NGram;
 use noetaryn_learn::evaluation::stats::Spread;
 use noetaryn_learn::corpus::synth::{Corpus, SplitSeeds};
+use noetaryn_learn::training::backbone::BackboneTrainConfig;
 use noetaryn_learn::training::load_frozen_checkpoint;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
@@ -137,6 +138,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
         Cmd::BackboneCheck(a) => backbone_check(a)?,
         Cmd::BackboneTrain(a) => run_backbone_train(a)?,
+        Cmd::BackboneProfile(a) => backbone_profile(a)?,
         Cmd::Summarize { evals, out } => {
             let mut series: BTreeMap<String, Vec<f64>> = BTreeMap::new();
             let mut candidates = Vec::new();
@@ -168,6 +170,19 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
 /// The backbone's qualification on a declared shape: the reference's
 /// gradient and step invariance, and with a device the agreement of the
 /// GPU paths with the reference.
+fn backbone_profile(a: BackboneProfileArgs) -> io::Result<()> {
+    let cfg: BackboneTrainConfig = read_json(&a.config)?;
+    cfg.validate().map_err(invalid)?;
+    let layout = BackboneLayout::new(cfg.backbone.clone());
+    let p = cuda_backbone::profile(&layout, cfg.optimizer, cfg.objective, a.cuda_device, cfg.batch_sequences, cfg.micro_batch, a.steps, cfg.seed)?;
+    write_json(&a.out, &json!({"config": cfg, "parameters": layout.parameters(), "profile": p}))?;
+    println!("{:.0} tokens/s, update {:.1}% of a step", p.tokens_per_second, 100.0 * p.update_seconds / p.step_seconds);
+    for k in p.kernels.iter().take(12) {
+        println!("{:6.1}% {:>7} {}", 100.0 * k.share, k.launches, k.name);
+    }
+    Ok(())
+}
+
 fn backbone_check(a: BackboneCheckArgs) -> io::Result<()> {
     let config: BackboneConfig = read_json(&a.config)?;
     config.validate().map_err(invalid)?;

@@ -173,6 +173,10 @@ pub(super) enum Cmd {
     /// Train the backbone on the CUDA engine from a run configuration, with
     /// validation and resumable checkpoints.
     BackboneTrain(BackboneTrainArgs),
+    /// Profile training steps of a run configuration on the CUDA engine:
+    /// step throughput, the update's time, and each kernel's time
+    /// (ADR-035). The report holds hardware measurements: keep it private.
+    BackboneProfile(BackboneProfileArgs),
     /// Mean, deviation and range of evaluation metrics across runs.
     Summarize {
         #[arg(long = "eval", required = true)]
@@ -204,6 +208,20 @@ impl ShapeArgs {
     pub(super) fn model(&self) -> ModelConfig {
         ModelConfig { ctx: self.ctx, d_model: self.d_model, n_layer: self.layers, n_head: self.heads, d_ff: self.d_ff, steps: self.trace_steps, ..DEFAULT_MODEL }
     }
+}
+
+#[derive(Args, Debug)]
+pub(super) struct BackboneProfileArgs {
+    /// JSON run configuration, as for `backbone-train`.
+    #[arg(long)]
+    pub(super) config: PathBuf,
+    #[arg(long, default_value_t = 0)]
+    pub(super) cuda_device: usize,
+    /// Timed steps after one warm-up step.
+    #[arg(long, default_value_t = 3)]
+    pub(super) steps: usize,
+    #[arg(long)]
+    pub(super) out: PathBuf,
 }
 
 #[derive(Args, Debug)]

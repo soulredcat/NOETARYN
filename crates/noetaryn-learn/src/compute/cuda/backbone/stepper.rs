@@ -18,16 +18,16 @@ use super::super::{err, GpuError};
 use super::BackboneEngine;
 
 pub struct BackboneStepper {
-    stream: Arc<CudaStream>,
-    engine: BackboneEngine,
-    update: HybridUpdate,
+    pub(super) stream: Arc<CudaStream>,
+    pub(super) engine: BackboneEngine,
+    pub(super) update: HybridUpdate,
     weights: Objective,
     ctx: usize,
     micro: usize,
-    params: CudaSlice<f32>,
-    grads: CudaSlice<f32>,
-    m: CudaSlice<f32>,
-    v: CudaSlice<f32>,
+    pub(super) params: CudaSlice<f32>,
+    pub(super) grads: CudaSlice<f32>,
+    pub(super) m: CudaSlice<f32>,
+    pub(super) v: CudaSlice<f32>,
 }
 
 impl std::fmt::Debug for BackboneStepper {
@@ -49,7 +49,7 @@ impl BackboneStepper {
         Ok(Self { engine, update, weights, ctx: layout.config.ctx, micro, params, grads, m, v, stream })
     }
 
-    fn ptr(&self, s: &CudaSlice<f32>) -> u64 {
+    pub(super) fn ptr(&self, s: &CudaSlice<f32>) -> u64 {
         s.device_ptr(&self.stream).0
     }
 }

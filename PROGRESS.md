@@ -56,6 +56,10 @@
   - Resumed runs write the same checkpoint as uninterrupted runs, byte for byte, on the CPU reference and on the device. Each device update matches the reference update from the same state.
   - A short run on R4's training data lowered the loss and resumed from its checkpoint.
   - The Rust workspace tests, including native PostgreSQL and CUDA, passed with clean clippy.
+- Backbone engine optimization (P2b, by profile, docs/architecture/BACKBONE.md, "Engine profile and optimization"):
+  - `noetaryn-learn backbone-profile` profiles training steps of a run configuration: step throughput, the update's time and each kernel's time. Its reports stay private.
+  - The first profile at the pilot's shape found the sequential Gated DeltaNet-2 recurrence above half of a step, with per-token states bounding the micro-batch. The recurrence now runs as a register scan with segment checkpoints and a recomputing adjoint; it is a minor share of the step, and twice the micro-batch fits.
+  - Parity with the reference holds, including a new multi-segment test that fails when the stored branch state is withheld.
 - Backbone inference (P4 prototype, docs/architecture/BACKBONE.md, "Inference"):
   - `backbone::infer` defines the exit rule: a token exits at the first outer step whose cumulative exit probability reaches τ, and in every later step each sublayer repeats the token's input from its exit step. Tests show that τ = 1 is full depth, that early exits leave earlier tokens bitwise unchanged, and that inference is causal.
   - `compute/cuda/backbone/infer` applies the rule on the device. `backbone-check --device` compares it with the reference: exits and arg max match, and NLL agrees within the reference's own FP32 sensitivity. Rows within 1e-4 of the threshold are counted, not compared.

@@ -17,7 +17,7 @@ use std::io;
 use serde::Serialize;
 
 use crate::backbone::{infer, BackboneLayout, Inference};
-use crate::compute::cuda::backbone::parity::{windows, FLOOR, MARGIN, PERTURBATIONS, ROUNDOFF};
+use crate::compute::cuda::backbone::check::{windows, FLOOR, MARGIN, PERTURBATIONS, ROUNDOFF};
 use crate::support::rng::Rng;
 
 use super::BackboneInference;

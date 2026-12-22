@@ -23,7 +23,7 @@ Open after G1 (EXPERIMENTS.md E002):
 Neural backbone replacement (ADR-034, docs/architecture/BACKBONE.md):
 - The owner directed replacing the conventional Transformer components with a hybrid Gated DeltaNet-2 backbone: hybrid RoPE/NoPE, RMSNorm with QK-Norm, gated grouped-query attention, adaptive SwiGLU, Attention Residuals, adaptive latent recurrence with hierarchical recursive reasoning and learned halting, the Muon/AdamW hybrid and a multi-objective developmental objective.
 - P1 (CPU reference) and P3 (the Muon/AdamW hybrid, FP32 prototype with GPU parity) are done and checked by `noetaryn-learn backbone-check`. Open:
-  - P2b, the optimized CUDA engine (the FP32 prototype, P2a, is done);
+  - P2b, the optimized CUDA engine, by profile (the FP32 prototype, P2a, the profiler and the recurrence's scan are done; the FP32 products, row normalizations and parameter-gradient column sums are next);
   - P4 optimizations: skipping halted rows and incremental decoding (the exit rule, its device prototype and evaluator scoring are done);
   - P5, probe and chat commands (training, its checkpoints, `backbone-train` and evaluator scoring are done);
   - P6, registered qualification against the Transformer;

@@ -104,7 +104,7 @@ impl BackboneEngine {
             })
             .collect();
         let ints = |dev: &mut Dev, n: usize| dev.upload(&vec![0i32; n]);
-        let meta = Meta { pos: ints(&mut dev, x.rows)?, hole0: ints(&mut dev, x.rows)?, hole1: ints(&mut dev, x.rows)?, pred: ints(&mut dev, x.rows)?, rope: dev.upload(&table)? };
+        let meta = Meta { pos: ints(&mut dev, x.rows)?, hole0: ints(&mut dev, x.rows)?, hole1: ints(&mut dev, x.rows)?, pred: ints(&mut dev, x.rows)?, branch: ints(&mut dev, x.rows)?, rope: dev.upload(&table)? };
         let prelude = StackTape::new(&mut dev, layout, Stage::Prelude, &x)?;
         let (r, steps) = (c.recursion, c.recursion.outer);
         let mut core = Vec::new();
@@ -155,6 +155,7 @@ impl BackboneEngine {
             }
             pred.extend(predecessors(&slots).iter().map(|p| p.map_or(-1, |p| (s * t + p) as i32)));
         }
+        let branch = super::delta::branches(&pred, t)?;
         let mut order: Vec<i32> = (0..rows as i32).collect();
         order.sort_by_key(|&r| (tok[r as usize], r));
         let (mut start, mut ids) = (vec![0i32], vec![]);
@@ -168,7 +169,7 @@ impl BackboneEngine {
         }
         start.push(rows as i32);
         let (m, b) = (&self.meta, &self.batch);
-        for (dst, host) in [(&b.tok, &tok), (&b.target, &target), (&m.pos, &pos), (&m.hole0, &hole0), (&m.hole1, &hole1), (&m.pred, &pred), (&b.order, &order), (&b.start, &start), (&b.ids, &ids)] {
+        for (dst, host) in [(&b.tok, &tok), (&b.target, &target), (&m.pos, &pos), (&m.hole0, &hole0), (&m.hole1, &hole1), (&m.pred, &pred), (&m.branch, &branch), (&b.order, &order), (&b.start, &start), (&b.ids, &ids)] {
             self.dev.write(dst.ptr, host)?;
         }
         Ok((ids.len(), target.iter().filter(|&&t| t >= 0).count()))

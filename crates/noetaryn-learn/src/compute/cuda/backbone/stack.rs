@@ -20,6 +20,8 @@ pub(super) struct Meta {
     pub hole0: Buf<i32>,
     pub hole1: Buf<i32>,
     pub pred: Buf<i32>,
+    /// 1 for a token that a later token continues from across a trace.
+    pub branch: Buf<i32>,
     pub rope: Buf<f32>,
 }
 

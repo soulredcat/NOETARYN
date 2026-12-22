@@ -21,14 +21,14 @@ use crate::backbone::{gradient, BackboneLayout, Objective};
 use crate::model::{Steps, OPEN, QUERY, STEP_ENDS};
 use crate::support::rng::Rng;
 
-use super::super::{err, GpuError};
-use super::BackboneEngine;
+use crate::compute::cuda::backbone::BackboneEngine;
+use crate::compute::cuda::{err, GpuError};
 
-pub(super) const ROUNDOFF: f64 = 6e-8;
-pub(super) const MARGIN: f64 = 10.0;
-pub(super) const FLOOR: f64 = 1e-4;
+pub(in crate::compute::cuda::backbone) const ROUNDOFF: f64 = 6e-8;
+pub(in crate::compute::cuda::backbone) const MARGIN: f64 = 10.0;
+pub(in crate::compute::cuda::backbone) const FLOOR: f64 = 1e-4;
 const LOSS_FLOOR: f64 = 1e-6;
-pub(super) const PERTURBATIONS: usize = 2;
+pub(in crate::compute::cuda::backbone) const PERTURBATIONS: usize = 2;
 
 /// Agreement of the engine with the reference.
 #[derive(Debug, Clone, Serialize)]
@@ -68,7 +68,7 @@ fn reference(layout: &BackboneLayout, p64: &[f64], windows: &[Vec<u32>], scale: 
 /// Seeded random windows. With isolated steps each holds a trace (a query,
 /// its opening and a step end every third token), so the isolation paths
 /// run.
-pub(super) fn windows(layout: &BackboneLayout, seqs: usize, rng: &mut Rng) -> Vec<Vec<u32>> {
+pub(in crate::compute::cuda::backbone) fn windows(layout: &BackboneLayout, seqs: usize, rng: &mut Rng) -> Vec<Vec<u32>> {
     let c = &layout.config;
     (0..seqs)
         .map(|_| {
