@@ -21,6 +21,7 @@ fn spec() -> ExamSpec {
         }],
         agreement_conditions: AgreementCondition::BASE.to_vec(),
         scoring: Scoring::Cpu,
+        working_state: None,
     }
 }
 
@@ -81,6 +82,7 @@ fn metrics(add: u64, bpb: f64) -> ExamMetrics {
         english_test: LanguageMetrics { documents: 1, bytes: 1, bits_per_byte: bpb },
         agreement: BTreeMap::new(),
         reasoning: [("iid".to_owned(), iid)].into_iter().collect(),
+        working_state: BTreeMap::new(),
     }
 }
 

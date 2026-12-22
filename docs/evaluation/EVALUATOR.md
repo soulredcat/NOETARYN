@@ -66,6 +66,11 @@ A protocol (`format: noetaryn.evaluation-protocol`) is declared once and can nev
     - `unseen_nouns`: a prepositional attractor built only from nouns that no training generator uses, so agreement must follow number marking rather than memorized words.
 
     Each condition has its own random stream, so adding conditions appends items and leaves the others unchanged. Each declared condition, and `all`, is a metric (`agreement.<condition>`).
+  - The working-state gate's turn tasks (`working_state`, optional; docs/research/WORKING-STATE.md). The section lists items per task, events per story turn, conditions and dialogues per dialogue task.
+    - Each condition gives the number of story turns and whether story and question share one turn (`turns<n>` or `window<n>`). Dialogues form the condition `dialogue`, one prompt per system response.
+    - Items use the held-out wordings, which training documents never use, and each condition and task has its own random stream.
+    - A prompt ends where an answer begins. The greedy continuation is right only if it is the answer followed by the turn's end, so an answer that runs on is wrong.
+    - Each task, and `all`, is a metric (`working_state.<condition>.<task>`). Protocols without the section have exams and metrics unchanged.
   - Where candidates are scored: `scoring` is `cpu` (the default, and the only option for protocols declared before GPU scoring existed) or `cuda` (the first CUDA device). Both compute the candidate's FP32 model and agree to FP32 rounding (docs/architecture/ACCELERATION.md, step 5), and every candidate of a protocol is scored the same way.
 - **Roles.**
   - Each role has a fixed number of slots. The evaluator scores exactly that many candidates and refuses more, so the researcher cannot submit until a good result appears.

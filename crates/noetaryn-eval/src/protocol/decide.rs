@@ -18,6 +18,7 @@ pub fn metric_value(metrics: &ExamMetrics, path: &str) -> Option<Value> {
         ["english_test", "bits_per_byte"] => Some(Value::Scalar(metrics.english_test.bits_per_byte)),
         ["agreement", c] => metrics.agreement.get(*c).copied().map(Value::Proportion),
         ["reasoning", split, family] => metrics.reasoning.get(*split)?.get(*family).copied().map(Value::Proportion),
+        ["working_state", condition, task] => metrics.working_state.get(*condition)?.get(*task).copied().map(Value::Proportion),
         _ => None,
     }
 }

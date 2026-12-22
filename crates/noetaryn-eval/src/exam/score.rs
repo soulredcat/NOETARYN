@@ -16,6 +16,9 @@ pub struct ExamMetrics {
     pub agreement: BTreeMap<String, Proportion>,
     /// Split → family (and `all`) → exact-match proportion.
     pub reasoning: BTreeMap<String, BTreeMap<String, Proportion>>,
+    /// Condition → task (and `all`) → exact-match proportion.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub working_state: BTreeMap<String, BTreeMap<String, Proportion>>,
 }
 
 /// Scores `scorer` on every part of the exam.
@@ -24,5 +27,6 @@ pub fn score<S: Scorer>(scorer: &mut S, exam: &Exam, interface: &AnswerInterface
     for (split, items) in &exam.reasoning {
         reasoning.insert(split.clone(), reasoning_canonical(scorer, items, interface, max_answer_tokens, threads)?);
     }
-    Ok(ExamMetrics { english_test: language(scorer, &exam.english_test, threads)?, agreement: agreement(scorer, &exam.agreement, threads)?, reasoning })
+    let working_state = turns::score_turns(scorer, &exam.working_state, threads)?;
+    Ok(ExamMetrics { english_test: language(scorer, &exam.english_test, threads)?, agreement: agreement(scorer, &exam.agreement, threads)?, reasoning, working_state })
 }

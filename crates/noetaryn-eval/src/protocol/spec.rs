@@ -37,6 +37,9 @@ pub struct ExamSpec {
     /// before GPU scoring existed, which score on the CPU.
     #[serde(default)]
     pub scoring: Scoring,
+    /// The working-state gate's turn tasks and dialogues, if the exam has them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_state: Option<TurnExamSpec>,
 }
 
 /// Where the evaluator scores a protocol's candidates. Both compute the
@@ -140,7 +143,8 @@ pub enum MetricKind {
 impl ExamSpec {
     /// Kind of `path`, or why it does not name a metric of this exam:
     /// `english_test.bits_per_byte`, `agreement.<condition|all>`,
-    /// `reasoning.<split>.<family|all>`.
+    /// `reasoning.<split>.<family|all>`,
+    /// `working_state.<condition>.<task|all>`.
     pub fn metric_kind(&self, path: &str) -> Result<MetricKind, String> {
         let parts: Vec<&str> = path.split('.').collect();
         match parts.as_slice() {
@@ -155,6 +159,7 @@ impl ExamSpec {
             {
                 Ok(MetricKind::Proportion)
             }
+            ["working_state", c, t] if self.working_state.as_ref().is_some_and(|w| w.names(c, t)) => Ok(MetricKind::Proportion),
             _ => Err(format!("{path} is not a metric of this exam")),
         }
     }
@@ -169,6 +174,9 @@ impl ExamSpec {
         let conditions = &self.agreement_conditions;
         if conditions.iter().enumerate().any(|(i, c)| conditions[..i].contains(c)) {
             return Err("an agreement condition is declared twice".into());
+        }
+        if let Some(w) = &self.working_state {
+            w.validate()?;
         }
         if self.max_answer_tokens == 0 || self.max_answer_tokens > MAX_ANSWER_TOKENS {
             return Err(format!("max_answer_tokens must be 1..={MAX_ANSWER_TOKENS}"));

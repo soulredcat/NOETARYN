@@ -19,6 +19,9 @@ pub struct Exam {
     pub agreement: Vec<AgreementPair>,
     /// Split name → items with canonical answers.
     pub reasoning: BTreeMap<String, Vec<Example>>,
+    /// Condition → the working-state gate's prompts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub working_state: BTreeMap<String, Vec<TurnPrompt>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -124,12 +127,14 @@ impl Exam {
             }
             reasoning.insert(split.split.clone(), items);
         }
-        Ok((Self { english_test, agreement, reasoning }, audit))
+        let working_state = spec.working_state.as_ref().map(|w| turns::generate_turns(w, seed)).unwrap_or_default();
+        Ok((Self { english_test, agreement, reasoning, working_state }, audit))
     }
 
     /// Longest prompt in tokens, beginning-of-document marker included.
     pub fn longest_prompt(&self) -> usize {
-        self.reasoning.values().flatten().map(|e| e.prompt.len() + 1).max().unwrap_or(0)
+        let turns = self.working_state.values().flatten().map(|p| p.prompt.len() + 1);
+        self.reasoning.values().flatten().map(|e| e.prompt.len() + 1).chain(turns).max().unwrap_or(0)
     }
 
     /// Canonical serialization; its SHA-256 identifies the exam.

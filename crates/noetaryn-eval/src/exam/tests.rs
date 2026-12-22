@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use noetaryn_learn::corpus::synth::{semantic_key, Family};
 use noetaryn_learn::corpus::tokenizer;
+use noetaryn_learn::evaluation::scoring::{AnswerInterface, DigitOrder};
 
 use crate::protocol::ExamSpec;
 use crate::protocol::{Scoring, SplitSpec};
@@ -45,6 +46,7 @@ fn exam_excludes_exposure_and_is_deterministic() {
         ],
         agreement_conditions: AgreementCondition::BASE.to_vec(),
         scoring: Scoring::Cpu,
+        working_state: None,
     };
     // Expose every 1- and 2-digit addition with a first operand below 50.
     let mut docs = Vec::new();
@@ -90,6 +92,7 @@ fn harder_conditions_extend_exams_without_changing_them() {
         reasoning: vec![SplitSpec { split: "iid".into(), per_family: 40, difficulty: Difficulty { reverse_length: [3, 8], add_digits: [1, 3], chain_hops: [1, 4] } }],
         agreement_conditions: AgreementCondition::BASE.to_vec(),
         scoring: Scoring::Cpu,
+        working_state: None,
     };
     let (base, _) = Exam::generate(&spec, 7, &ExposureSet::default()).unwrap();
     let digest = noetaryn_store::Digest::of(&base.to_bytes().unwrap()).to_hex();
@@ -101,4 +104,53 @@ fn harder_conditions_extend_exams_without_changing_them() {
     assert_eq!(hard.agreement[..150], base.agreement[..]);
     assert_eq!(hard.agreement.len(), 300);
     assert!(hard.agreement[150..].iter().all(|p| !AgreementCondition::BASE.contains(&p.condition)));
+}
+
+/// A scorer that continues every prompt with a fixed text.
+struct Continue(std::collections::HashMap<Vec<u32>, String>);
+
+impl noetaryn_learn::evaluation::scoring::Scorer for Continue {
+    fn doc_bits(&mut self, docs: &[Vec<u32>], _: usize) -> std::io::Result<Vec<(f64, usize)>> {
+        Ok(docs.iter().map(|d| (0.0, d.len())).collect())
+    }
+
+    fn greedy(&mut self, prompts: &[Vec<u32>], max_new: usize, _: usize) -> std::io::Result<Vec<Vec<u32>>> {
+        Ok(prompts.iter().map(|p| tokenizer::encode(&self.0[p]).into_iter().take(max_new).collect()).collect())
+    }
+}
+
+/// The turn exam is drawn from its seed under every condition, names its
+/// metrics, and credits a continuation only when the answer closes its turn.
+#[test]
+fn turn_exams_credit_answers_that_close_their_turn() {
+    use crate::protocol::{TurnCondition, TurnExamSpec};
+    use noetaryn_learn::corpus::gates::TURN_END;
+    let ws = TurnExamSpec { per_task: 3, events: 3, conditions: vec![TurnCondition { turns: 4, in_window: false }, TurnCondition { turns: 4, in_window: true }], dialogues_per_task: 2 };
+    let spec = ExamSpec {
+        english_test_documents: 0,
+        agreement_pairs_per_condition: 0,
+        max_answer_tokens: 16,
+        reasoning: vec![],
+        agreement_conditions: AgreementCondition::BASE.to_vec(),
+        scoring: Scoring::Cpu,
+        working_state: Some(ws),
+    };
+    spec.validate().unwrap();
+    let (exam, _) = Exam::generate(&spec, 3, &ExposureSet::default()).unwrap();
+    assert_eq!(exam.working_state.keys().collect::<Vec<_>>(), ["dialogue", "turns4", "window4"]);
+    assert_eq!(exam.working_state["turns4"].len(), 15);
+    assert!(exam.working_state["turns4"].iter().all(|p| p.prompt.matches(TURN_END).count() == 4 && p.prompt.ends_with(" Answer: ")));
+    assert!(exam.working_state["window4"].iter().all(|p| !p.prompt.contains(TURN_END)));
+    assert_eq!(Exam::generate(&spec, 3, &ExposureSet::default()).unwrap().0, exam);
+    assert_ne!(Exam::generate(&spec, 4, &ExposureSet::default()).unwrap().0.working_state, exam.working_state);
+    assert!(spec.metric_kind("working_state.turns4.TwoFacts").is_ok() && spec.metric_kind("working_state.dialogue.all").is_ok());
+    assert!(spec.metric_kind("working_state.turns8.all").is_err() && spec.metric_kind("working_state.dialogue.OneFact").is_err());
+    let all = |closing: &str| {
+        let map = exam.working_state.values().flatten().map(|p| (tokenizer::encode_document(&p.prompt), format!("{}{closing}", p.answer))).collect();
+        let interface = AnswerInterface { add_answer_order: DigitOrder::MostSignificantFirst, answer_after: None };
+        let metrics = score(&mut Continue(map), &exam, &interface, 8, 1).unwrap();
+        metrics.working_state.values().map(|m| m["all"].rate).collect::<Vec<_>>()
+    };
+    assert_eq!(all(&format!("{TURN_END}Next")), [1.0; 3]);
+    assert_eq!(all(" and more"), [0.0; 3]);
 }

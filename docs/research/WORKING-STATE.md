@@ -127,6 +127,8 @@ The envelope qualifies only if a module replaced with the others frozen stays wi
 - The mixture draws the five turn tasks, with one to `max_turns` story turns, a share of items whose story and question share one turn, and a share of dialogues, all in the training wordings.
 - The control permutes the answers among the items of each task and keeps every context.
 
+**Built (stage 7), exam.** The evaluator's protocols may include a `working_state` section (docs/evaluation/EVALUATOR.md): turn tasks under declared conditions of story turns, in one turn or across turns, and dialogues, all in the held-out wordings and drawn from the exam's private seed. A greedy continuation counts only if it gives the answer and closes the turn. Tests check the conditions' prompts, the metric names and the scoring of continuations that close or run past the turn. The installed evaluator carries this section from its next installation.
+
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
 - The rank and norm bounds hold on adversarial turn sequences.
