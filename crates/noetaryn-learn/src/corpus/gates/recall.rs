@@ -24,7 +24,7 @@ use crate::support::rng::Rng;
 /// A sequence and, at each position, the token that must come next, if
 /// that position is scored.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecallItem {
+pub struct TokenItem {
     pub tokens: Vec<u32>,
     pub targets: Vec<Option<u32>>,
 }
@@ -59,7 +59,7 @@ fn distinct(rng: &mut Rng, n: usize, lo: u32, hi: u32) -> Vec<u32> {
 }
 
 /// Draws an MQAR item.
-pub fn mqar(rng: &mut Rng, task: &Mqar) -> RecallItem {
+pub fn mqar(rng: &mut Rng, task: &Mqar) -> TokenItem {
     let (d, n, half) = (task.pairs, task.length, task.vocab / 2);
     assert!(d >= 1 && 4 * d <= n && n % 2 == 0 && (n as u32) < task.vocab, "MQAR needs 4 D ≤ N, N even and below the vocabulary: {task:?}");
     let (keys, values) = (distinct(rng, d, 1, half), distinct(rng, d, half, task.vocab));
@@ -83,7 +83,7 @@ pub fn mqar(rng: &mut Rng, task: &Mqar) -> RecallItem {
         targets[2 * d + 2 * g] = Some(v);
     }
     tokens.extend(query.into_iter().map(|q| q.unwrap_or_else(|| rng.below(u64::from(task.vocab)) as u32)));
-    RecallItem { tokens, targets }
+    TokenItem { tokens, targets }
 }
 
 /// A recall-after-interference task: vocabulary, target pairs, tokens of
@@ -98,7 +98,7 @@ pub struct Interference {
 }
 
 /// Draws a recall-after-interference item.
-pub fn interference(rng: &mut Rng, task: &Interference) -> RecallItem {
+pub fn interference(rng: &mut Rng, task: &Interference) -> TokenItem {
     let (half, k) = (task.vocab / 2, task.key_tokens);
     assert!(task.pairs * (k + 1) <= task.stream && k >= 1, "the target pairs must fit the stream: {task:?}");
     let base: Vec<u32> = (0..k).map(|_| token(rng, 1, half)).collect();
@@ -137,5 +137,5 @@ pub fn interference(rng: &mut Rng, task: &Interference) -> RecallItem {
         targets.extend(std::iter::repeat_n(None, k - 1));
         targets.push(Some(values[i]));
     }
-    RecallItem { tokens, targets }
+    TokenItem { tokens, targets }
 }

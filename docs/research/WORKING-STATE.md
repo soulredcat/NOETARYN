@@ -110,6 +110,10 @@ The envelope qualifies only if a module replaced with the others frozen stays wi
 
 **Built (stage 7).** The turn tasks (`corpus::gates::turns` in `noetaryn-learn`): bAbI's first five task forms (one, two and three supporting facts, relations of two and three arguments) over a simulated world with this generator's own people, rooms and objects. Facts fall in story turns and the question is a turn of its own, or story and question share one turn inside the window. Every item records the turns of its supporting facts, for the ledger's ablation. Directions are drawn so that no room has two rooms in one direction, counting inverses, so every question has one answer. Events and questions have two training and two held-out wordings. A test re-simulates every story from its sentences alone, by keywords and apart from the generator's state, and finds the recorded answer and no other. A single supporting fact answers its question on its own. Generator mutants are caught: a dropped inverse, a wrong support set, a wrong answer.
 
+**Built (stage 7), variable and state tracking.**
+- `corpus::gates::tracking`: RULER-form variable tracking. Chains of assignments keep their order, interleave uniformly at random and sit at random points of this generator's own filler, up to a given context length in bytes. The answer lists the queried chain's variables in assignment order. A test reads every assignment back from the context alone, resolves each variable's value, and finds exactly the recorded answer. A chain written out of order is caught.
+- `corpus::gates::groups`: state tracking over S5, A5 and A4 × Z5, built as the closure of their generating permutations, with the prefix product as the target at every position. A test checks each group's order and derived series: S5 and A5 do not reach the trivial group, while A4 × Z5 does. It also recomputes every target by composing the permutations directly. A wrong A5 generator is caught.
+
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
 - The rank and norm bounds hold on adversarial turn sequences.

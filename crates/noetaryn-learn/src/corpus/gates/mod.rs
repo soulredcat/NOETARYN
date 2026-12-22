@@ -11,15 +11,21 @@
 //!   turns, for the working-state gate.
 //! * Synthetic recall in token ids: multi-query associative recall and
 //!   recall after interference, for Track A of the neural-memory gate.
+//! * Variable tracking in RULER's form and state tracking over the groups
+//!   S5, A5 and A4 × Z5, for the working-state gate.
 
 mod biography;
+mod groups;
 mod plasticity;
 mod recall;
 #[cfg(test)]
 mod tests;
+mod tracking;
 mod turns;
 
 pub use biography::*;
+pub use groups::*;
 pub use plasticity::*;
 pub use recall::*;
+pub use tracking::*;
 pub use turns::*;
