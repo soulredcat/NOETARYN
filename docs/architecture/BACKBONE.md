@@ -193,7 +193,30 @@ Each phase lands with its tests, and every commit leaves the workspace passing.
 - **Step invariance.** With isolated trace steps and byte tokens, the last step of `?b=c,7` and of `?b=c,a,7` must give bitwise identical logits.
 - **Defaults.** The check perturbs the initialization by noise 0.1, so every path carries gradient, and uses relative step 10⁻⁶. At larger noise the recursion becomes sharp enough that a smaller step is needed.
 
-## Qualification criteria (fixed in P6's pre-registration)
-- **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.
-- **Retention and efficiency.** Retention of R4's accepted capabilities, capability per parameter and per training FLOP, and measured average depth with halting.
-- **Engine qualification.** Gradient checks, CPU/CUDA parity and numerical stability, run before the experiment.
+## Small-scale gates and qualification
+The Innovation and Validation Gates of ADR-035 run at the smallest scale that answers the question: the setting of R4 (docs/experiments/R4.md), whose open problem is the length generalization of chain reasoning.
+- **Substrate.** R4's training data, token budget and exam. The training budget is 8,000 steps of 128 sequences of 128 tokens. The exam is held by the independent evaluator. Training on R4's own data makes the comparison data-matched with the frozen R4 seeds.
+- **Candidates.**
+  - The backbone at R4's parameter count (10.8M), with isolated trace steps, three initialization seeds.
+  - A label-shuffled control.
+  - References: the frozen R4 seeds (the Transformer with the same steps and data), and R2 and G1b.
+- **Compute.** Recursion reuses parameters, so the backbone at matched parameters spends more training FLOPs per token. Both its FLOPs and its measured average depth are reported. A second arm matches the Transformer's training compute by lowering the number of outer steps.
+- **Component ablations.** Each changes one architecture hyperparameter at the same budgets and seeds:
+  - layer pattern `GGGA` against attention only;
+  - recursion against one pass with the same parameters;
+  - learned halting against full depth;
+  - Attention Residuals against the plain residual sum;
+  - learned β against β = 1;
+  - the Muon/AdamW hybrid against AdamW alone.
+
+  A component that does not beat its ablation is redesigned or removed (M5). An ablation's second code path exists only inside this qualification.
+- **Order.**
+  1. GPU engine parity with the reference (P2a), and the optimizer's parity with its CPU reference.
+  2. A disclosed three-seed pilot that chooses the learning rate and the recursion depth on the candidate-side harness (ADR-028).
+  3. The pre-registration, written before the candidates train, which fixes the decision rules.
+  4. Training.
+  5. Scoring by the independent evaluator, which must score both families on the same exam (P4, P5).
+- **Criteria the pre-registration makes binding:**
+  - **Capability.** Language bits per byte, agreement, in-distribution reasoning, and out-of-distribution chain, addition and reversal length generalization (R4's exam), against the Transformer at matched parameters, data and compute.
+  - **Retention and efficiency.** Retention of R4's accepted capabilities, capability per parameter and per training FLOP, and measured average depth with halting.
+  - **Engine qualification.** Gradient checks, CPU/CUDA parity and numerical stability, run before the experiment.
