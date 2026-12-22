@@ -235,3 +235,27 @@ fn tracking_items_answer_from_their_context() {
         }
     }
 }
+
+#[test]
+fn needle_items_answer_from_their_context() {
+    let mut rng = Rng::new(31);
+    for (keys, values, queries, distractors, bytes) in [(1, 1, 1, 0, 300), (4, 2, 2, 3, 4096), (8, 3, 4, 2, 16384)] {
+        for _ in 0..20 {
+            let item = needle_item(&mut rng, Needles { keys, values, queries, distractors, bytes });
+            assert!((bytes..bytes + 64).contains(&item.context.len()), "{} bytes", item.context.len());
+            let found: Vec<(&str, &str)> = item.context.split('.').filter_map(|s| s.trim().strip_prefix("The code for ")?.split_once(" is ")).collect();
+            assert_eq!(found.len(), keys - queries + queries * (values + distractors));
+            assert_eq!(found.iter().map(|(_, c)| c).collect::<BTreeSet<_>>().len(), found.len(), "distinct codes");
+            let asked: Vec<&str> = item.question.split("codes for ").nth(1).and_then(|s| s.split('?').next()).expect("the question names keys").split(" and ").collect();
+            assert_eq!(asked.len(), queries);
+            let codes = |k: &str| found.iter().filter(|(n, _)| *n == k).map(|(_, c)| *c).collect::<Vec<_>>();
+            let want: Vec<String> = asked.iter().map(|k| format!("{k}: {}", codes(k).join(", "))).collect();
+            assert_eq!(item.answer, want.join("; "));
+            for k in &asked {
+                assert_eq!(codes(k).len(), values);
+                let close = found.iter().filter(|(n, _)| n.len() == k.len() && n.bytes().zip(k.bytes()).filter(|(a, b)| a != b).count() == 1).count();
+                assert!(close >= distractors, "near-duplicate distractors of {k}");
+            }
+        }
+    }
+}

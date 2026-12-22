@@ -79,6 +79,8 @@ The gate conventions of BRAIN.md apply. The host is the qualified backbone with 
 
 Every L3 arm also runs with updates off.
 
+**Built (stage 7).** The needles (`corpus::gates::needles` in `noetaryn-learn`), in RULER's multi-key, multi-value and multi-query form, with this generator's own wording and variable tracking's filler. Each queried key has a chosen number of near-duplicate distractors, keys one letter away with codes of their own. The answer lists each queried key's codes in order of appearance. A test reads every needle back from the context alone, recomputes the answer, and counts the near duplicates of each queried key. Distractors that are not near duplicates are caught. BABILong's QA1–QA5 come from the turn tasks of the working-state gate.
+
 **Decision rule.** An arm qualifies only if:
 1. updates on beats updates off on the needle and BABILong tasks, with the Wilson lower bound above the other's upper bound in at least two of three seeds;
 2. it exceeds both the host and the longer window on those tasks by the evaluator's `exceeds` rule;
