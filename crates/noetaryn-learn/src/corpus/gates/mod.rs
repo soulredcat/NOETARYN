@@ -13,10 +13,13 @@
 //!   recall after interference, for Track A of the neural-memory gate.
 //! * Variable tracking in RULER's form and state tracking over the groups
 //!   S5, A5 and A4 × Z5, for the working-state gate.
+//! * Puzzles that need search: mazes with a long, unique shortest path and
+//!   Sudoku puzzles beyond singles, for the working-state gate.
 
 mod biography;
 mod groups;
 mod plasticity;
+mod puzzles;
 mod recall;
 #[cfg(test)]
 mod tests;
@@ -26,6 +29,7 @@ mod turns;
 pub use biography::*;
 pub use groups::*;
 pub use plasticity::*;
+pub use puzzles::*;
 pub use recall::*;
 pub use tracking::*;
 pub use turns::*;

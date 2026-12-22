@@ -113,6 +113,10 @@ The envelope qualifies only if a module replaced with the others frozen stays wi
 **Built (stage 7), variable and state tracking.**
 - `corpus::gates::tracking`: RULER-form variable tracking. Chains of assignments keep their order, interleave uniformly at random and sit at random points of this generator's own filler, up to a given context length in bytes. The answer lists the queried chain's variables in assignment order. A test reads every assignment back from the context alone, resolves each variable's value, and finds exactly the recorded answer. A chain written out of order is caught.
 - `corpus::gates::groups`: state tracking over S5, A5 and A4 × Z5, built as the closure of their generating permutations, with the prefix product as the target at every position. A test checks each group's order and derived series: S5 and A5 do not reach the trivial group, while A4 × Z5 does. It also recomputes every target by composing the permutations directly. A wrong A5 generator is caught.
+- `corpus::gates::puzzles`: this generator's own Maze-Hard and Sudoku-Extreme, since the published sets would have to be downloaded.
+  - Mazes are perfect mazes carved by a randomized depth-first search, with walls opened at random for loops. Start and goal are drawn until the shortest path is at least the bound (110 moves at 30 × 30) and the only one of its length, and the answer marks it.
+  - Sudoku puzzles have clues removed while the solution stays unique, and are kept only if a complete search with naked and hidden singles needs a given number of guesses.
+  - Tests walk the marked path and count shortest paths exactly by their own breadth-first search. They validate each solution, count its uniqueness by plain backtracking, and show that singles alone do not finish the puzzle. A maze without the uniqueness condition and a Sudoku without the uniqueness check are caught.
 
 ## Validation Gate (stage 7)
 - The state update has a float64 reference, CPU/GPU parity, and gradients checked by finite differences through the turns.
