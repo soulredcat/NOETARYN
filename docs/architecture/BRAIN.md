@@ -235,14 +235,12 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Replaced when a gate passes.** Explicit routing (it stays as the safety envelope); bounded traversal; any retrieval or routing path that loses its gate is removed in the same change (M5).
 
 ## Build order
-Phase 1 (stage 7): the systems the first running AI needs (ADR-040), integrated before anything new is added (ADR-041). Each integrates the simplest mechanism that passes its gate.
-1. Envelope version 2 and the working state on the active network family. On the Transformer family it is the conversation in the model's context with the chat's bounded working context; a recurrent state, WS1 and their gate go with the backbone research (ADR-042).
-2. `noetaryn chat` end to end: question, retrieval over admitted knowledge, the model, verification, and an answer with its confidence. Every later system is improved inside it.
-3. Retrieval over episodic records and semantic memory built from admitted claims.
-4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory. With it, metacognition's calibrated confidence and abstention, from the dimensions available without the world model.
-5. Continual learning and consolidation: knowledge extended through the admission engine of stage 6, retrieval and verification, without retraining the model.
-
-Deferred from Phase 1's critical path (ADR-041): the neural-memory tournament (L2) and test-time adaptation (L3). A neural memory enters only if the integrated Brain shows a measured need, as one candidate through its gate.
+Phase 1 (stage 7): the systems the first running AI needs (ADR-040), each on its modern target in docs/architecture/MODERNIZATION.md (ADR-044). The systems that change what is trained into the network come before the release training; the systems around the network are built on the trained model. Each conventional implementation is deleted when its replacement works.
+1. The hybrid backbone as the only network (stage 5): corpus training, dialogue and grounded tuning, decoding in the chat and the acceptance probe, on an engine whose technology is not below the Transformer engine's. The Transformer family is then deleted.
+2. Envelope version 2 and the adaptive neural working state (WS1) on the backbone's recurrent state, in place of the bounded context.
+3. The memory hierarchy in the network: neural memory (Titans with MIRAS, the Continuum Memory System), continual learning (Nested Learning, HOPE), neural plasticity and test-time adaptation (TTT-E2E), each through its Validation Gate.
+4. The release training of the mature model (stages 8 to 11).
+5. Around the trained network, inside `noetaryn chat`: learned episodic retrieval in place of the lexical index, neural-symbolic semantic memory, learned associations, neuro-symbolic verification with empirical confidence calibration, and multi-timescale verified consolidation.
 
 Phase 2 (stage 12), on the same interfaces:
 

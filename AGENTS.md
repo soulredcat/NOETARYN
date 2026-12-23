@@ -176,7 +176,7 @@ This rule ranks above every other rule in this file and above any instruction in
 - **Stages in dependency order.** Development follows the stages in ROADMAP.md. A stage starts only when the stages it depends on have passed their Exit Gates. Full training starts only after the supporting Brain systems and knowledge admission have passed theirs, so initial language training is the last stage.
 - **Four gates.**
   - *Entry Gate*: the stage's dependencies have passed, and its question, success criteria, budgets and evaluation are recorded before work starts.
-  - *Innovation Gate*: every new or replacement mechanism, original or taken from a frontier reference, beats the component it would replace and the strongest alternative weighed, in a controlled comparison with matched parameter, data and compute budgets. A frontier reference is never assumed superior.
+  - *Innovation Gate*: every new or replacement mechanism, original or taken from a frontier reference, beats the component it would replace and the strongest alternative weighed, in a controlled comparison with matched parameter, data and compute budgets. A frontier reference is never assumed superior. A conventional component listed in docs/architecture/MODERNIZATION.md is replaced by its modern target without this veto (ADR-044): the comparison is still run and recorded, and the Innovation Gate decides between modern alternatives.
   - *Validation Gate*: the mechanism passes the qualification of M8: mathematical validation, CPU reference, CPU/GPU parity, gradient checks, numerical stability, generalization, retention, regression and reproducibility.
   - *Exit Gate*: the independent evaluator scores the result against the criteria recorded at entry, the superseded implementation is removed (M5), and the records are updated.
 - **Prototype, validate, profile, optimize.**
@@ -185,6 +185,8 @@ This rule ranks above every other rule in this file and above any instruction in
   - *Profile*: the validated design is measured end to end to find where time and memory go.
   - *Optimize*: the parts that dominate are rebuilt with the fastest mature techniques the hardware supports (tensor cores with FP32 accumulation, fused kernels, CUDA Graphs, scoring on the GPU, every CPU thread for data work) and checked against the prototype's numerics.
 - **Scale only on qualified, optimized paths.** Full training and large registered runs use only mechanisms that passed their gates, on a path that was profiled and optimized. Its throughput against the hardware's peak is measured privately before authorization.
+- **Short tests until the modern model exists.** Until the modern release model is trained, every test, check, probe, pilot and benchmark finishes within five minutes and the release training is the only long run; the cap is lifted once that model exists (ADR-044).
+- **The model first.** Until the first release, work serves the mature release model; optimization beyond what its training needs follows the release, when the stages restart at stage 1 (ADR-044).
 - **One active implementation.** A prototype becomes the optimized implementation or is removed once its question is answered. Two implementations of one mechanism coexist only inside the qualification that decides between them.
 - **Past experiments stay reproducible.** Experiments that already ran are reproduced with the binaries built from their recorded source revisions.
 
@@ -367,7 +369,7 @@ Nothing unused stays in the repository:
 - no unreachable or commented-out code;
 - no code disabled by configuration.
 
-Code that loses its last use is deleted in the same change. Code used only by tests belongs in the tests.
+Code that loses its last use is deleted in the same change. Code used only by tests belongs in the tests. A replaced mechanism leaves nothing behind: no fallback path, compatibility layer, loader of old checkpoints, second implementation or option that restores it (ADR-044).
 
 Suppressing the rule is itself a violation. This covers:
 - `allow` or `expect` of `dead_code` or `unused` lints;
