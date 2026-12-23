@@ -259,7 +259,7 @@ Investigate retention, interference, forgetting, and transfer through controlled
 
 Do not automatically modify deployed model weights from conversations or external information.
 
-All weight updates occur through isolated, human-authorized research jobs.
+All weight updates occur through isolated, authorized research jobs: each is pre-registered before its run, and full training is also authorized at stage 10 from its gate evidence (ADR-043).
 
 ## 8. Neural architecture research
 Investigate alternative architectures through controlled comparisons:
@@ -447,9 +447,9 @@ The cognitive system must not independently:
 - Disable oversight.
 - Create persistent autonomous development processes.
 
-Research suggestions are non-executable artifacts submitted for human review.
+Research suggestions are non-executable artifacts. One is accepted only by the independent evaluator's signed decision under a rule registered before the comparison, never by the system that proposed it (ADR-043).
 
-Training and architectural changes require bounded experiments and explicit authorization.
+Training and architectural changes require bounded experiments and explicit authorization: a pre-registration committed before the run, and for full training stage 10's authorization from its gate evidence.
 
 Maintain externally controlled stop, recovery, and rollback mechanisms.
 

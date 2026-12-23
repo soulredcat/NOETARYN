@@ -2,7 +2,7 @@
 
 These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
 
-The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-033 and ADR-035.
+The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-033, ADR-035 and ADR-043.
 
 ## Permanent research and engineering mandate
 This mandate is the owner's (DECISIONS.md ADR-033). It governs **all development in this repository, not only neural architecture**: storage and the catalog, data ingestion and tokenizers, training, engines and kernels, evaluation, memory and cognition, tools, checks and documentation. Its parts are numbered M1–M10, apart from the numbered rules below (sections 0–8), which enforce it in this repository. Where both apply, the stricter binds.
@@ -338,7 +338,8 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `tools/` | Operator scripts and repository checks, one subfolder per purpose |
 | `tools/catalog/` | Automatic upgrade of the live catalog: snapshot, rehearsal on a throwaway cluster, migration (ADR-039) |
 | `tools/checks/` | Repository checks run by the hooks: layout, dead code, licenses, permanence |
-| `tools/evaluator/` | Building, installing and invoking the independent evaluator |
+| `tools/evaluator/` | Installing, updating and invoking the independent evaluator |
+| `tools/evaluator/updater/` | The root-installed updater: builds the evaluator from a commit of the public main branch as its own account, installs and logs it (ADR-043) |
 | `tools/experiments/` | Experiment protocol scripts, one subfolder per experiment |
 | `tools/experiments/g1/` | G1 protocol and lineage publication |
 | `tools/experiments/g1b/` | G1b protocol |
@@ -410,8 +411,8 @@ When existing code blocks a better design (speed, numerical capability, structur
 - **Pre-registration.** Every experiment registers its hypotheses, data, model and decision rules before its data is generated and its models are trained.
 - **Records are never silently changed.** Registered experiments and their records change only through logged amendments. Negative results are kept.
 - **The candidate never controls evaluation.** It never controls exam data, seeds, metrics, signing keys, thresholds, results or promotion (docs/evaluation/EVALUATOR.md).
-- **Weight updates.** Only human-authorized research jobs update weights.
-- **No self-modification.** The system never modifies its own source, never raises its own resources, and never runs persistent autonomous processes (GOAL.md section 14).
+- **Weight updates.** Only authorized research jobs update weights. A job is authorized by its pre-registration, committed before its data and run, and a full training run also by the automatic authorization of stage 10 (ADR-043). The system being trained never authorizes its own job.
+- **No self-modification outside the cycle.** The system never modifies its own source, never raises its own resources, and never runs persistent autonomous processes (GOAL.md section 14), except through ADR-040's self-improvement cycle from stage 12 on. That cycle runs as the `noetaryn-agent` account, which cannot update the evaluator, read its exams or change its own resource limits (ADR-043).
 
 ## 8. Checks before every commit
 All of these must pass before a commit. GitHub runs every one of them on each push and pull request (`.github/workflows/checks.yml`). The local pre-commit hook runs the repository checks and clippy.

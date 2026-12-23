@@ -19,7 +19,7 @@ Development is a dependency-based stage-gate (ADR-035). AGENTS.md section 0 defi
 - an Innovation Gate and a Validation Gate for every new or replacement mechanism;
 - an Exit Gate, scored by the independent evaluator, before the stages that depend on it start.
 
-A stage advances on evidence, never on the number of modules built, and never automatically through an owner approval boundary.
+A stage advances on evidence, never on the number of modules built, and never on a decision by the system being evaluated. Approvals are automatic records of gate evidence (ADR-043); new data sources and their rights stay the owner's.
 
 | Stage | Depends on | Objective | Status (verified) |
 |---|---|---|---|
@@ -32,7 +32,7 @@ A stage advances on evidence, never on the number of modules built, and never au
 | 7. Phase 1 Brain systems | 3, 4 | The systems the first running AI needs, integrated into one Brain before anything new is added (ADR-041; BRAIN.md, "Build order"): the working state, `noetaryn chat` end to end, retrieval over the memory hierarchy, verification with calibrated confidence, continual learning and consolidation, built on the B2 and B3 groundwork | Entry Gate recorded 2026-12-23 (BRAIN.md, "Stage 7 Entry Gate"); Phase 1 integrates on the Transformer family (ADR-042). Built: the exact engines of verification (arithmetic, time, argumentation, propositional logic, rule bases); `noetaryn chat` end to end (BRAIN.md, "Conversation pipeline", steps 1–6): retrieval over admitted statements and approved episodes, framing, the standing of each reply with its sources, and facts taught in conversation through the admission engine; the usability acceptance tests with a candidate-side probe and the evaluator protocol; grounded conversations as training data. Next: the grounded tuning of B1 (docs/experiments/b1/B1-GROUNDED.md) |
 | 8. Independent qualification | 6, 7 | The integrated Phase 1 candidate scored by the independent evaluator on criteria fixed in advance: the G2 evidence of docs/evaluation/GATES.md and the usability acceptance tests of ADR-041 (docs/evaluation/ACCEPTANCE.md) | Not started |
 | 9. Removal of superseded implementations | 8 | Every replaced component deleted, one change per family; records kept outside the active tree | Not started |
-| 10. Full training authorization | 9 | Owner authorization for the qualified, profiled and optimized path with admitted data | Not started |
+| 10. Full training authorization | 9 | Automatic authorization record (ADR-043): signed stage 8 evidence, the profiled and optimized path, current admission of the data | Not started |
 | 11. Initial language training | 10 | The first full language training of the qualified Brain, then `noetaryn chat` on it: the running AI of Phase 1 | Not started |
 | 12. Phase 2 Brain systems | 11 | The world model, the full metacognition, adaptive cognitive routing and autonomous planning, on the Phase 1 interfaces | Not started |
 | 13. Validated self-improvement | 12 | Self-research, self-reasoning, self-coding, self-evaluation, self-learning and self-optimization through the cycle of ADR-040, every significant change approved | Not started |

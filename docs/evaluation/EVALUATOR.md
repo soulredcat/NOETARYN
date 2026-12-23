@@ -14,11 +14,11 @@
 | Exposure keys of training shards | same | evaluator account only |
 | Hold-out seed and held-out document text | `/var/lib/noetaryn-eval/pools/NAME/` | evaluator account only; the researcher receives the documents' identities |
 | Audit log of signed statements | same, append-only | evaluator account; the researcher receives copies of the statements |
-| Evaluator program | `/usr/local/libexec/noetaryn/noetaryn-evaluator`, root-owned | everyone reads, only the administrator changes |
+| Evaluator program | `/usr/local/libexec/noetaryn/noetaryn-evaluator`, root-owned | everyone reads; replaced only by `update-evaluator` with a build of a published commit, each replacement logged |
 
 - The state directory has mode 0700 and belongs to the `noetaryn-eval` system account.
 - Every command refuses state that is a symlink, belongs to another account, or is open to group or others. Files are created under umask 077.
-- The researcher account may start the installed program as `noetaryn-eval` through one sudoers rule, and nothing else.
+- The researcher account may start the installed program as `noetaryn-eval`, and may replace it only with the build of a commit on the public `main` branch (ADR-043). Both are sudoers rules for one root-owned program each.
 - `sudo` clears the environment, so the researcher cannot redirect the program to other state.
 - No command prints exam items, held-out text, a seed or the key. Inputs (protocols, training shards, pools, checkpoints) arrive on standard input, so the evaluator never needs read access to the researcher's files.
 
@@ -92,15 +92,19 @@ Exam generation (`seal`):
 - Reasoning items are also unique across splits.
 - The seal statement reports the rejections and the share of exam sentences that also occur in training text.
 
-## Install (owner, once)
+## Install once, update automatically (ADR-043)
+The owner installs the evaluator and its updater once, from a checkout whose HEAD is on the public `main` branch:
 ```sh
-tools/evaluator/build.sh
-sudo tools/evaluator/install.sh target/evaluator/release/noetaryn-evaluator
+sudo tools/evaluator/install.sh
 ```
 
-- The build refuses uncommitted changes and records the source revision and binary digest in `target/evaluator/build.json`.
-- The install creates the account, the private state directory, the root-owned binary and the sudoers rule (checked with `visudo`), then creates the key.
-- After installing, the allowed-signers line is published in `contracts/evaluator/allowed_signers`. The installed binary's digest is recorded with its source revision in `contracts/evaluator/installs.md`.
+- The install creates the accounts `noetaryn-eval` (state, exams, key), `noetaryn-build` (its own Rust toolchain and a mirror of the public repository) and `noetaryn-agent` (Phase 2's self-improvement cycle). It installs `build-published` and `update-evaluator` root-owned in `/usr/local/libexec/noetaryn` and writes the sudoers rules, checked with `visudo`. Then it runs the first update, which creates or keeps the key.
+- Every later update needs no password:
+  ```sh
+  tools/evaluator/update.sh [COMMIT]
+  ```
+  `update-evaluator` has `noetaryn-build` fetch the public repository and build the commit, refusing one that is not on `main`. It installs the binary root-owned, reading it as the build account, and appends the time, commit, digest, previous digest and invoking user to `/var/log/noetaryn/evaluator-installs.log`, which only root writes. `update.sh` checks the installed digest and adds the installation's row to `contracts/evaluator/installs.md`.
+- The allowed-signers line is published in `contracts/evaluator/allowed_signers`. Every installed binary's digest is recorded with its source revision in `contracts/evaluator/installs.md`.
 
 ## Held-out pools (B1)
 Natural-language evaluation needs documents no candidate was trained on (docs/phases/B1.md, step 3). The evaluator draws them itself, before any training pool exists:
@@ -178,7 +182,7 @@ tools/evaluator/run.sh conversation-status --protocol b1
 tools/evaluator/run.sh log --protocol b1 > PRIVATE/b1-receipts.jsonl
 ```
 
-The complete conversation operator is restartable from the evaluator's verified signed log. The owner installs the updated evaluator before declaration; `noetaryn-evaluator conversation-version` reports the supported score receipt schema without reading evaluator state. Prepare a private submission list with exactly one entry per declared role slot, placing base candidates before their corresponding tuned candidates. For example:
+The complete conversation operator is restartable from the evaluator's verified signed log. The updated evaluator is installed with `tools/evaluator/update.sh` before declaration; `noetaryn-evaluator conversation-version` reports the supported score receipt schema without reading evaluator state. Prepare a private submission list with exactly one entry per declared role slot, placing base candidates before their corresponding tuned candidates. For example:
 
 ```json
 [
@@ -423,6 +427,7 @@ An end-to-end run used the real G1 and G1b shards and one checkpoint each, in a 
 
 ## Limitations
 - One machine. The evaluator account is separated from the researcher account by the operating system, and the administrator can read everything. Separate hardware or a separate operator is stronger and remains an owner decision.
+- The development agent can update the evaluator (ADR-043), so the evaluator's independence from it is auditable, not enforced: every installed binary is a published commit with a root log line, and every statement names its binary. The system being evaluated runs as `noetaryn-agent` and cannot update it.
 - Legacy synthetic checkpoints do not record their training shards; the evaluator checks the shards declared by their roles. Corpus format-v3 and format-v4 checkpoints pin the token manifest and validation split, and the conversation evaluator checks the manifest's declared lineage to the screened pool. The evaluator cannot prove which inputs produced a submitted weight tensor.
 - Exam items come from the same public generators as the training data, with a hidden seed, so they are new problems of known families. Held-out task families authored outside the research process are needed for transfer claims.
 - Held-out pools screen training pools for exact and near duplicates of held-out documents. A near duplicate is decided at the ingestion policy's threshold; paraphrases below it are not detected. Natural-language exam scoring is implemented; the independent examiner must still author and provision the B1 questions before the real corpus is evaluated.
