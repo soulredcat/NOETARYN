@@ -44,7 +44,7 @@ class DialogueJob(Job):
             raise JobError("dialogue plan differs from the owner-authorized shape or budget")
         if p["training_positions"] != self.positions:
             raise JobError("dialogue plan position count differs")
-        registered = self.command("git", "-C", ROOT, "show", "HEAD:docs/experiments/B1-DIALOGUE.md")
+        registered = self.command("git", "-C", ROOT, "show", "HEAD:docs/experiments/b1/B1-DIALOGUE.md")
         if self.digest.encode() not in registered:
             raise JobError("the exact dialogue plan has not been committed")
         for path, digest in [(self.learn, p["learn_binary_sha256"]), (self.store, p["store_binary_sha256"]),

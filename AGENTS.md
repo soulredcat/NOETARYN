@@ -327,6 +327,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `docs/architecture/` | System design: architecture, technology audit, Brain design, neural backbone, knowledge admission, acceleration, storage, data, languages |
 | `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
+| `docs/experiments/b1/` | Pre-registrations of the B1 Transformer runs: pilot, base, dialogue and grounded tuning |
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
 | `docs/research/` | Stage 4 frontier research, one document per Brain component: publications, limitations, alternatives, original candidates, Innovation Gate protocol |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |

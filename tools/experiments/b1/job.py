@@ -86,7 +86,7 @@ class Job:
             raise JobError("base shape differs from the owner-approved shape")
         if not 2_503_000_000 <= self.positions <= 2_504_000_000 or not 0 < self.limits["max_seconds"] <= 48 * 3600:
             raise JobError("base plan exceeds the owner-approved position or time budget")
-        registered = self.command("git", "-C", ROOT, "show", "HEAD:docs/experiments/B1-BASE.md")
+        registered = self.command("git", "-C", ROOT, "show", "HEAD:docs/experiments/b1/B1-BASE.md")
         if self.digest.encode() not in registered:
             raise JobError("the exact private base plan has not been committed")
         if file_sha256(self.learn) != p["learn_binary_sha256"]:

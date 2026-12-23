@@ -1,0 +1,29 @@
+# B1 grounded conversation tuning — pre-registration
+
+Written 2026-12-23, before the tuning corpus is tokenized and before any weight update. It applies ADR-037 (B1 as the interim foundation) and ADR-041 (a usable Phase 1 AI measured by docs/evaluation/ACCEPTANCE.md).
+
+## Question
+
+The B1 dialogue checkpoint (EXPERIMENTS.md E011) fails every usability class when the chat pipeline frames its turns with retrieved statements: grounded 7.6%, abstention 0.2% (ACCEPTANCE.md, "Candidate-side measurement"). Does tuning it on conversations framed the same way, beside the human dialogue sets it was tuned on, make it answer from the statements it is given, follow up, use facts taught after training, and decline when memory holds nothing?
+
+## Data
+
+- **Grounded source.** 40,000 sessions from `noetaryn-learn grounded-data` (generator `noetaryn-grounded-1`, a private seed): three questions per session over four known and four absent invented people, names and wordings of the training family only, every question framed by the shared pipeline (eight statements at most) and answered from them or declined.
+- **Corpus.** One pool under `uka-1` from the B1 sources (Wikipedia, OASST1, OASST2, Dolly) and the grounded source, admitted unit by unit by the admission engine with the reference `bdaeab5d…`. The independent evaluator holds out its documents (`grounded1`), the training pool excludes them, and tokenizer v2 (`a5cba366…`, B1's) encodes it.
+- **Tuning set.** The dialogue shards of that token manifest: the admitted human dialogues and grounded sessions, with assistant-answer and end-of-turn targets, packed as in E011.
+
+## Schedule
+
+- Initialization: the E011 dialogue checkpoint, unchanged. AdamW moments and sampler reset.
+- The E011 shape, optimizer and schedule (context 1,024, batch 4, micro-batch 2, peak learning rate 3e-5 to 3e-6 with 500 warm-up steps, weight decay 0.1, clip 1.0), with one exception: the step count is one coverage of the tuning set's packed training windows, computed by `noetaryn-learn inspect-dialogue` before training and recorded with the run.
+- Validation at 1,000 per million of the tuning set; validation and checkpoints every 1,000 steps and at the last step.
+
+## Measurement
+
+Candidate-side, with `noetaryn acceptance-probe` on the final checkpoint: seed 9001, 3,000 sessions of three questions, four known and four absent people, answers of at most 48 tokens, the six abstention expressions of the baseline. The exam uses held-out names and wordings that the tuning data never holds.
+
+- **A1–A4.** The Wilson 95% lower bound of grounded, follow-up, taught and abstention accuracy is at least 0.70.
+- **A5.** The Wilson 95% upper bound of false claims on abstention turns is at most 0.15.
+- **R1 (retention).** Final validation bits per assistant byte are reported beside E011's; the B1 conversation protocol measures conversational retention independently.
+
+A candidate that meets A1–A5 is the stage 8 candidate: the independent evaluator then scores it with `score-acceptance` after the owner installs the protocol. If any of A1–A5 fails, the outcome is reported with the class rates, and the next step is decided from them.

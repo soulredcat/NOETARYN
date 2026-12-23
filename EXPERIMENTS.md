@@ -453,7 +453,7 @@ The evaluator sealed 11,500 items (7,500 reasoning, 3,000 agreement and 1,000 En
 
 ## E009 — B1 pipeline pilot (b1-pilot-100m)
 
-The owner authorized one local 29,912,064-parameter pilot with at most 100 million training positions and two hours of GPU runtime. The private plan was pinned before training in docs/experiments/B1-PILOT.md (commit `4b29a9d`). This single seed exercises the pipeline under ADR-028; future capability studies require independent evaluation.
+The owner authorized one local 29,912,064-parameter pilot with at most 100 million training positions and two hours of GPU runtime. The private plan was pinned before training in docs/experiments/b1/B1-PILOT.md (commit `4b29a9d`). This single seed exercises the pipeline under ADR-028; future capability studies require independent evaluation.
 
 Status: **completed; pipeline criteria passed.**
 
@@ -476,7 +476,7 @@ The pilot establishes a working corpus-training and inference pipeline. Internal
 
 ## E010 — B1 base model (b1-base-125m)
 
-Registered before training in [B1-BASE.md](docs/experiments/B1-BASE.md) (commit `cd3eabd`). One independently screened corpus, the frozen tokenizer v2 and one locally initialized 125,184,000-parameter Transformer were used under the owner's approved 48-hour runtime limit. Training used the recorded binary from `51493ed`, with context 1,024, batch sixteen, pinned micro-batch one and one simultaneous validation sequence. The registered seed, learning-rate schedule, data, model configuration and algorithm table remained fixed.
+Registered before training in [B1-BASE.md](docs/experiments/b1/B1-BASE.md) (commit `cd3eabd`). One independently screened corpus, the frozen tokenizer v2 and one locally initialized 125,184,000-parameter Transformer were used under the owner's approved 48-hour runtime limit. Training used the recorded binary from `51493ed`, with context 1,024, batch sixteen, pinned micro-batch one and one simultaneous validation sequence. The registered seed, learning-rate schedule, data, model configuration and algorithm table remained fixed.
 
 Status: **completed; pipeline criteria passed and the internal learning hypothesis is supported.** All 152,812 steps and 2,503,671,808 positions completed in one attempt with no restart, within 98,933.1 seconds (27.48 hours) of the 172,800-second wall-time budget. All logged training and validation metrics were finite. Logged training loss began at 7.104408 nats per target at step 250 and ended at 2.731550 nats at step 152,812. All 62 checkpoint receipts were verified, and the final version-3 checkpoint passed native tensor, configuration and digest verification.
 
@@ -524,7 +524,7 @@ The exact private plan, supervisor state and resource measurements, training log
 
 ## E011 — B1 packed dialogue tuning (b1-dialogue-packed)
 
-Pre-registered in [B1-DIALOGUE.md](docs/experiments/B1-DIALOGUE.md) (commit `0b88ef0`) before any actual dialogue weight update. The owner authorized the 125,184,000-parameter E010 base as the frozen parent, context 1,024, 15,447 updates, 63,270,912 physical positions and a two-hour runtime limit. The source revision `630f5b7` was measured and the algorithm table frozen. The objective uses assistant and end-of-turn targets with independent packed context, a new optimizer and the registered learning-rate schedule.
+Pre-registered in [B1-DIALOGUE.md](docs/experiments/b1/B1-DIALOGUE.md) (commit `0b88ef0`) before any actual dialogue weight update. The owner authorized the 125,184,000-parameter E010 base as the frozen parent, context 1,024, 15,447 updates, 63,270,912 physical positions and a two-hour runtime limit. The source revision `630f5b7` was measured and the algorithm table frozen. The objective uses assistant and end-of-turn targets with independent packed context, a new optimizer and the registered learning-rate schedule.
 
 Status: **completed; pipeline criteria and the internal assistant learning hypothesis passed.** The registered schedule completed on the first attempt and used 32,431,766 supervised targets (51.26% of physical positions). The total elapsed time was 2,451.4 seconds (40.86 minutes) within the 7,200-second budget, including waiting for sufficient device memory. Training and scoring inside the native loop took 1,990.6 seconds (33.18 minutes). All 16 checkpoint receipts verified; the version-4 final checkpoint bound the unchanged E010 parent, tokenizer, corpus, model and packing objective, and native verification passed. Every logged metric was finite. Training loss decreased from 2.791482 nats per target at step 1 to 2.275899 at step 15,447.
 
