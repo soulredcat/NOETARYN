@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::io;
 use std::time::Instant;
 
-use noetaryn_cognition::answer::{assess, Assessment};
+use noetaryn_cognition::answer::{assess, frame, Assessment};
 use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 use noetaryn_cognition::working::WorkingContext;
 use noetaryn_learn::compute::cuda::infer::InferEngine;

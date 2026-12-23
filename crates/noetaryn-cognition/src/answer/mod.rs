@@ -7,12 +7,15 @@
 //!   states;
 //! - `grounding`: semantic statements ranked for a question by BM25 over
 //!   their words, and whether a reply states what a statement records;
-//! - `standing`: the reply's standing from both, with its sources.
+//! - `standing`: the reply's standing from both, with its sources;
+//! - `frame`: the turn as the model reads it, with what memory holds for it.
 
 mod expression;
+mod frame;
 mod grounding;
 mod standing;
 
 pub use expression::*;
+pub use frame::*;
 pub use grounding::*;
 pub use standing::*;
