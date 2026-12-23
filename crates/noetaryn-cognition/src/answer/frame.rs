@@ -10,6 +10,9 @@ use super::{arithmetic, render, Exchange, Statement};
 
 /// Longest excerpt of an earlier turn framed into a new one, in bytes.
 pub const EXCERPT_BYTES: usize = 320;
+/// Statements framed into a turn: room for every attribute of the person a
+/// question names when its words match only the name.
+pub const MEMORY_TOP: usize = 8;
 
 /// At most `EXCERPT_BYTES` of `text`, cut at a character boundary.
 pub fn excerpt(text: &str) -> &str {

@@ -639,6 +639,7 @@ dependencies = [
  "clap",
  "cudarc",
  "noetaryn-catalog",
+ "noetaryn-cognition",
  "noetaryn-random",
  "noetaryn-store",
  "noetaryn-tokenizer",

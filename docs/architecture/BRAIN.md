@@ -253,7 +253,7 @@ Phase 2 (stage 12), on the same interfaces:
 
 ## Conversation pipeline (stage 7)
 Every user turn passes through one pipeline, so the systems are integrated and tested together from the first version (ADR-041):
-1. **Retrieval.** The turn, with the user turn it follows up, queries the admitted semantic statements by BM25 over an index derived from them, and the approved episodes by the lexical index of episodic retrieval.
+1. **Retrieval.** The turn queries the admitted semantic statements and the exchanges of approved episodes by BM25 over indexes derived from them, function words left out. A turn that refers back with a third-person pronoun is ranked together with the user turn before it, where its subject is named; any other turn is ranked alone.
 2. **Grounding.** The retrieved statements enter the prompt with their review status, within the context budget of reviewed memory.
 3. **Generation.** The language model replies within its token and time limits.
 4. **Verification.** A question holding one arithmetic expression is answered by the exact engine, and a reply that contradicts the exact value is replaced by it. Any other reply takes the strongest review among the retrieved statements it is grounded in, or is marked unverified.

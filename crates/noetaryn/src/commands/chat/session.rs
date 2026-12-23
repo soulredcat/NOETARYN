@@ -47,7 +47,7 @@ impl<'b> Session<'b> {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "the language encoder accepts text"));
         };
         let context = self.previous.as_ref().map_or_else(|| text.to_string(), |p| format!("{p}\n{text}"));
-        let retrieved = memory.retrieve(&context);
+        let retrieved = memory.retrieve(&text, self.previous.as_deref());
         let mut ids = Vec::new();
         self.encoder.text(&frame(&text, &retrieved, memory.recall(&context)), &mut ids);
         let encoded = CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::BpeTokens { tokenizer: self.tokenizer, ids: Cow::Owned(ids) })?;

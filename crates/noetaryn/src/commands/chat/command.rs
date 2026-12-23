@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use clap::Args;
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_cognition::answer::{Assessment, Standing};
+use noetaryn_cognition::answer::{Assessment, Standing, MEMORY_TOP};
 use noetaryn_cognition::conversation::{RecordHeader, RecordTurn};
 use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 use noetaryn_learn::compute::cuda::infer::InferEngine;
@@ -48,7 +48,7 @@ pub struct ChatArgs {
     #[arg(long)]
     pub record: Option<PathBuf>,
     /// Admitted statements framed into each turn.
-    #[arg(long, default_value_t = 4)]
+    #[arg(long, default_value_t = MEMORY_TOP)]
     pub memory_top: usize,
     /// Accept `/learn subject | relation | object` lines, reviewed by this
     /// name; needs --record, whose conversation each fact cites.

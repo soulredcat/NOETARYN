@@ -98,6 +98,20 @@ fn word_list(text: &str) -> Vec<String> {
     out
 }
 
+/// English function words, which name nothing a statement is about. Among
+/// a handful of people with several statements each, a word such as "of"
+/// can be rarer than a name and would otherwise outrank it.
+const FUNCTION_WORDS: [&str; 48] = [
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has", "have", "how", "i",
+    "in", "into", "is", "me", "my", "of", "on", "or", "so", "tell", "than", "that", "the", "then", "there", "this", "to", "was", "were",
+    "what", "when", "where", "which", "who", "whom", "why", "with", "you",
+];
+
+/// The words of `text` an index counts: all but function words.
+fn index_terms(text: &str) -> Vec<String> {
+    word_list(text).into_iter().filter(|w| !FUNCTION_WORDS.contains(&w.as_str())).collect()
+}
+
 /// Entries with their word counts and lengths.
 #[derive(Debug, Clone)]
 pub struct TextIndex<T: Indexed> {
@@ -115,7 +129,7 @@ impl<T: Indexed> Default for TextIndex<T> {
 
 impl<T: Indexed> TextIndex<T> {
     pub fn insert(&mut self, entry: T) {
-        let list = word_list(&entry.indexed_text());
+        let list = index_terms(&entry.indexed_text());
         let mut counts = BTreeMap::new();
         for w in &list {
             *counts.entry(w.clone()).or_insert(0) += 1;
@@ -135,10 +149,11 @@ impl<T: Indexed> TextIndex<T> {
         self.entries.is_empty()
     }
 
-    /// The `top` entries sharing words with `query`, by BM25 with each
-    /// query word counted once; equal scores are ordered by key.
+    /// The `top` entries sharing words other than function words with
+    /// `query`, by BM25 with each query word counted once; equal scores are
+    /// ordered by key.
     pub fn search(&self, query: &str, top: usize) -> Vec<(&T, f64)> {
-        let mut terms = word_list(query);
+        let mut terms = index_terms(query);
         terms.sort_unstable();
         terms.dedup();
         let n = self.entries.len() as f64;
@@ -156,6 +171,27 @@ impl<T: Indexed> TextIndex<T> {
         hits.truncate(top);
         hits
     }
+}
+
+/// Third-person pronouns, by which a question refers to the subject of the
+/// user turn before it.
+const BACK_REFERENCES: [&str; 11] = ["he", "him", "his", "she", "her", "hers", "it", "its", "they", "them", "their"];
+
+/// Whether `question` refers back to the turn before it.
+pub fn refers_back(question: &str) -> bool {
+    word_list(question).iter().any(|w| BACK_REFERENCES.contains(&w.as_str()))
+}
+
+/// The `top` statements framed for a question. A question that refers back
+/// is ranked together with the user turn it follows, where its subject is
+/// named; any other question is ranked alone, so the turn before cannot
+/// dilute a question that names its own subject.
+pub fn retrieve<'a>(index: &'a StatementIndex, question: &str, previous: Option<&str>, top: usize) -> Vec<&'a Statement> {
+    let query = match previous {
+        Some(p) if refers_back(question) => format!("{p}\n{question}"),
+        _ => question.to_owned(),
+    };
+    index.search(&query, top).into_iter().map(|(s, _)| s).collect()
 }
 
 /// Whether `reply` states what `s` records about a subject `context`

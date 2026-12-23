@@ -259,3 +259,38 @@ fn needle_items_answer_from_their_context() {
         }
     }
 }
+
+#[test]
+fn grounded_sessions_frame_the_fact_each_question_needs() {
+    use noetaryn_cognition::answer::MEMORY_TOP;
+    let mut rng = Rng::stream(5, "grounded");
+    let world = bio_world(&mut rng);
+    let mut taken = BTreeSet::new();
+    let mut questions = [BTreeSet::new(), BTreeSet::new()];
+    for (s, held_out) in [false, true].into_iter().cycle().take(40).enumerate() {
+        let cfg = SessionConfig { known: 6, absent: 6, questions: 12, held_out };
+        let known = people_of(&mut rng, &world, cfg.known, held_out, &mut taken);
+        let absent = people_of(&mut rng, &world, cfg.absent, held_out, &mut taken);
+        assert!(known.iter().chain(&absent).all(|p| held_out_name(&p.name()) == held_out));
+        let session = session(&mut rng, &world, &known, &absent, &cfg);
+        assert_eq!(session.events.iter().filter(|e| matches!(e, Event::Learn { .. })).count(), 1, "session {s}");
+        let framed = replay(&session, MEMORY_TOP);
+        assert_eq!(framed.len(), cfg.questions);
+        for (text, event) in framed {
+            let Event::Ask { class, question, reply, object } = event else { unreachable!("replay frames questions") };
+            let names: Vec<String> = known.iter().chain(&absent).map(Person::name).collect();
+            questions[held_out as usize].insert(names.iter().fold(question.clone(), |q, n| q.replace(n, "NAME")));
+            assert!(text.ends_with(&format!("Question:\n{question}")) || text == *question, "{text}");
+            match (class, object) {
+                (TurnClass::Abstention, None) => assert!(DECLINE.contains(&reply.as_str()) && absent.iter().any(|p| question.contains(&p.name()))),
+                (_, Some(v)) => {
+                    let line = text.lines().find(|l| l.ends_with(&format!(" {v} (review=supported)")));
+                    assert!(line.is_some(), "{class:?} {question}: {text}");
+                    assert!(reply.contains(v.as_str()));
+                }
+                _ => panic!("a declined question has no object, every other one has"),
+            }
+        }
+    }
+    assert!(questions[0].is_disjoint(&questions[1]), "training and held-out wordings never mix");
+}

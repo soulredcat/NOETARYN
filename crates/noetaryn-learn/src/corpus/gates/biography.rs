@@ -139,7 +139,7 @@ impl Person {
 }
 
 /// One sentence stating `attribute` of the person called `who`, by template.
-fn sentence(attribute: Attribute, template: usize, who: &str, v: &str) -> String {
+pub(super) fn sentence(attribute: Attribute, template: usize, who: &str, v: &str) -> String {
     match (attribute, template) {
         (Attribute::BirthDate, 0) => format!("{who} was born on {v}."),
         (Attribute::BirthDate, 1) => format!("{who} came into this world on {v}."),
@@ -169,7 +169,7 @@ fn sentence(attribute: Attribute, template: usize, who: &str, v: &str) -> String
 }
 
 /// A template index: training 0 and 1, held out 2 and 3.
-fn template(rng: &mut Rng, held_out: bool) -> usize {
+pub(super) fn template(rng: &mut Rng, held_out: bool) -> usize {
     rng.index(2) + if held_out { 2 } else { 0 }
 }
 

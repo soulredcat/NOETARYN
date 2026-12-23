@@ -17,8 +17,11 @@
 //!   near-duplicate distractors, for the test-time adaptation gate.
 //! * Puzzles that need search: mazes with a long, unique shortest path and
 //!   Sudoku puzzles beyond singles, for the working-state gate.
+//! * Grounded conversations over biographies held as statements in memory,
+//!   for the conversation pipeline's training and acceptance tests.
 
 mod biography;
+mod grounded;
 mod groups;
 mod needles;
 mod plasticity;
@@ -30,6 +33,7 @@ mod tracking;
 mod turns;
 
 pub use biography::*;
+pub use grounded::*;
 pub use groups::*;
 pub use needles::*;
 pub use plasticity::*;

@@ -8,7 +8,7 @@ use std::io::{self, BufReader, Read};
 use std::sync::Arc;
 
 use noetaryn_catalog::Catalog;
-use noetaryn_cognition::answer::{exchanges, Exchange, ExchangeIndex, Statement, StatementIndex};
+use noetaryn_cognition::answer::{exchanges, retrieve, Exchange, ExchangeIndex, Statement, StatementIndex};
 use noetaryn_cognition::semantic::SemanticRecord;
 use noetaryn_store::ObjectStore;
 
@@ -26,9 +26,9 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// The statements ranked first for `query`.
-    pub fn retrieve(&self, query: &str) -> Vec<&Statement> {
-        self.index.search(query, self.top).into_iter().map(|(s, _)| s).collect()
+    /// The statements framed for `question`, which follows `previous`.
+    pub fn retrieve(&self, question: &str, previous: Option<&str>) -> Vec<&Statement> {
+        retrieve(&self.index, question, previous, self.top)
     }
 
     /// The earlier exchange ranked first for `query`.
