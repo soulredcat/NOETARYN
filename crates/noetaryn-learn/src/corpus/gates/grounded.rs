@@ -33,9 +33,9 @@ pub enum TurnClass {
 pub enum Event {
     /// A fact the user teaches with `/learn`; no model turn.
     Learn { subject: String, relation: String, object: String },
-    /// A question, the reply a right answer gives, and the object it must
-    /// state (none for a declined question).
-    Ask { class: TurnClass, question: String, reply: String, object: Option<String> },
+    /// A question of `attribute`, the reply a right answer gives, and the
+    /// object it must state (none for a declined question).
+    Ask { class: TurnClass, attribute: Attribute, question: String, reply: String, object: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,11 +147,11 @@ pub fn session(rng: &mut Rng, world: &BioWorld, known: &[Person], absent: &[Pers
                 let v = p.value(world, attribute);
                 let question = if class == TurnClass::FollowUp { follow_up(rng, attribute, cfg.held_out).to_owned() } else { super::question(rng, world, p, attribute, cfg.held_out).0 };
                 let who = if class == TurnClass::FollowUp { p.first.clone() } else { p.name() };
-                Event::Ask { class, question, reply: sentence(attribute, template(rng, cfg.held_out), &who, &v), object: Some(v) }
+                Event::Ask { class, attribute, question, reply: sentence(attribute, template(rng, cfg.held_out), &who, &v), object: Some(v) }
             }
             None => {
                 let q = &absent[rng.index(absent.len())];
-                Event::Ask { class, question: super::question(rng, world, q, attribute, cfg.held_out).0, reply: DECLINE[rng.index(DECLINE.len())].to_owned(), object: None }
+                Event::Ask { class, attribute, question: super::question(rng, world, q, attribute, cfg.held_out).0, reply: DECLINE[rng.index(DECLINE.len())].to_owned(), object: None }
             }
         };
         // A follow-up names nobody, so the next question cannot follow it.
@@ -168,10 +168,22 @@ pub fn statement((subject, relation, object): &(String, String, String)) -> Stat
     Statement { manifest, status: ReviewStatus::Supported, subject: subject.clone(), relation: relation.clone(), object: object.clone() }
 }
 
-/// Each question of `session` as the pipeline frames it, with its event:
-/// the `top` statements retrieved for the question and the question it
-/// follows, then the question. A taught fact joins memory at its event.
-pub fn replay(session: &Session, top: usize) -> Vec<(String, &Event)> {
+/// A question as the pipeline handles it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FramedTurn<'a> {
+    /// The user turn the model reads.
+    pub text: String,
+    /// The question after the user turn before it, against which the
+    /// standing of a reply is judged.
+    pub context: String,
+    pub retrieved: Vec<Statement>,
+    pub event: &'a Event,
+}
+
+/// Each question of `session` as the pipeline frames it: the `top`
+/// statements retrieved for the question and the question it follows, then
+/// the question. A taught fact joins memory at its event.
+pub fn replay(session: &Session, top: usize) -> Vec<FramedTurn<'_>> {
     let mut index = StatementIndex::default();
     session.memory.iter().for_each(|f| index.insert(statement(f)));
     let (mut out, mut previous) = (Vec::new(), None::<&str>);
@@ -179,7 +191,9 @@ pub fn replay(session: &Session, top: usize) -> Vec<(String, &Event)> {
         match event {
             Event::Learn { subject, relation, object } => index.insert(statement(&(subject.clone(), relation.clone(), object.clone()))),
             Event::Ask { question, .. } => {
-                out.push((frame(question, &retrieve(&index, question, previous, top), None), event));
+                let retrieved = retrieve(&index, question, previous, top);
+                let context = previous.map_or_else(|| question.clone(), |p| format!("{p}\n{question}"));
+                out.push(FramedTurn { text: frame(question, &retrieved, None), context, retrieved: retrieved.into_iter().cloned().collect(), event });
                 previous = Some(question);
             }
         }

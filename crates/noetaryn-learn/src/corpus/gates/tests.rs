@@ -276,8 +276,8 @@ fn grounded_sessions_frame_the_fact_each_question_needs() {
         assert_eq!(session.events.iter().filter(|e| matches!(e, Event::Learn { .. })).count(), 1, "session {s}");
         let framed = replay(&session, MEMORY_TOP);
         assert_eq!(framed.len(), cfg.questions);
-        for (text, event) in framed {
-            let Event::Ask { class, question, reply, object } = event else { unreachable!("replay frames questions") };
+        for FramedTurn { text, event, .. } in framed {
+            let Event::Ask { class, question, reply, object, .. } = event else { unreachable!("replay frames questions") };
             let names: Vec<String> = known.iter().chain(&absent).map(Person::name).collect();
             questions[held_out as usize].insert(names.iter().fold(question.clone(), |q, n| q.replace(n, "NAME")));
             assert!(text.ends_with(&format!("Question:\n{question}")) || text == *question, "{text}");
