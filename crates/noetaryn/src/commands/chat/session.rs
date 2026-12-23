@@ -49,7 +49,7 @@ impl<'b> Session<'b> {
         let context = self.previous.as_ref().map_or_else(|| text.to_string(), |p| format!("{p}\n{text}"));
         let retrieved = memory.retrieve(&context);
         let mut ids = Vec::new();
-        self.encoder.text(&frame(&text, &retrieved), &mut ids);
+        self.encoder.text(&frame(&text, &retrieved, memory.recall(&context)), &mut ids);
         let encoded = CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::BpeTokens { tokenizer: self.tokenizer, ids: Cow::Owned(ids) })?;
         self.context.begin_turn(encoded)?;
         let decoded = self.decoder.generate(self.context.pending(), self.context.cached(), self.context.reply_room(), started)?;

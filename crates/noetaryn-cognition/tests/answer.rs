@@ -2,7 +2,8 @@
 //! The standing of replies: exact arithmetic, statement retrieval and
 //! grounding.
 
-use noetaryn_cognition::answer::{arithmetic, assess, grounded, render, stated_value, Standing, Statement, StatementIndex};
+use noetaryn_cognition::answer::{arithmetic, assess, exchanges, grounded, render, stated_value, ExchangeIndex, Standing, Statement, StatementIndex};
+use noetaryn_cognition::conversation::{Limits, RecordHeader, RecordTurn, Sampling, Stop};
 use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_store::Digest;
 use noetaryn_verify::arith::Undecided;
@@ -82,4 +83,31 @@ fn standing_comes_from_the_exact_engine_or_the_strongest_grounding_review() {
     assert_eq!((both.standing, both.sources), (Standing::Supported, vec![disputed.manifest, supported.manifest]));
     assert_eq!(assess(q, q, "Marylebone, London.", &[&uncertain]).standing, Standing::Uncertain);
     assert_eq!(assess(q, q, "Paris.", &[&supported]).standing, Standing::Unverified);
+}
+
+#[test]
+fn earlier_exchanges_are_read_from_verified_records_and_ranked() {
+    let header = RecordHeader::new(Digest::of(b"checkpoint"), Digest::of(b"tokenizer"), 0, 1_000, 256,
+        Sampling { temperature: 0.0, top_p: 1.0, seed: 1 }, Limits { max_new: 8, max_seconds: 1.0 }).unwrap();
+    let user = |text: &str, at| RecordTurn::User { text: text.into(), recorded_unix_ms: Some(at) };
+    let reply = |text: &str, at| RecordTurn::Assistant { text: text.into(), recorded_unix_ms: Some(at), tokens: 2, stop: Stop::EndOfTurn, seconds: 0.1 };
+    let mut bytes = serde_json::to_vec(&header).unwrap();
+    for turn in [user("my cat is called Miso", 1_001), reply("Miso is a lovely name", 1_002), user("I water the garden on Sundays", 1_003),
+        reply("Sundays suit the garden", 1_004), user("unanswered", 1_005)] {
+        bytes.push(b'\n');
+        bytes.extend(serde_json::to_vec(&turn).unwrap());
+    }
+    bytes.push(b'\n');
+    let episode = Digest::of(b"episode");
+    let found = exchanges(episode, Digest::of(&bytes), bytes.as_slice(), 4096).unwrap();
+    assert_eq!(found.iter().map(|e| (e.turn, e.user.as_str(), e.assistant.as_str())).collect::<Vec<_>>(),
+        [(0, "my cat is called Miso", "Miso is a lovely name"), (1, "I water the garden on Sundays", "Sundays suit the garden")]);
+    assert!(exchanges(episode, Digest::of(b"another record"), bytes.as_slice(), 4096).is_err());
+    let mut index = ExchangeIndex::default();
+    for e in found {
+        index.insert(e);
+    }
+    let best = index.search("what is my cat called?", 1);
+    assert_eq!((best[0].0.episode, best[0].0.turn), (episode, 0));
+    assert_eq!(index.search("when do I water the garden", 2)[0].0.turn, 1);
 }

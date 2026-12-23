@@ -131,7 +131,8 @@ fn normal_recall_routes_verified_records_and_rechecks_access() {
     // The chat's memory holds both current statements with their reviews.
     let memory = runtime.block_on(crate::commands::chat::Memory::load(&mut reader, store.clone(), 4)).unwrap();
     let hits = memory.retrieve("fixture project lab");
-    assert_eq!(memory.index.len(), 2);
+    assert_eq!((memory.index.len(), memory.exchanges.len()), (2, 1));
+    assert_eq!(memory.recall("what was the project schedule").map(|e| (e.episode, e.assistant.as_str())), Some((episode.manifest, "reviewed meeting observation")));
     assert_eq!((hits[0].manifest, hits[0].status, hits[0].object.as_str()), (first_info.manifest, ReviewStatus::Supported, "lab"));
     let before = runtime.block_on(reader.status()).unwrap();
     let read_only: String = runtime.block_on(reader.client().query_one("SHOW transaction_read_only", &[])).unwrap().get(0);

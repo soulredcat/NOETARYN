@@ -8,7 +8,7 @@ use noetaryn_catalog::database::testcluster::TestCluster;
 use noetaryn_catalog::Catalog;
 use noetaryn_cognition::conversation::{RecordHeader, RecordTurn, Stop};
 
-use noetaryn_cognition::answer::{Statement, StatementIndex};
+use noetaryn_cognition::answer::{Exchange, ExchangeIndex, Statement, StatementIndex};
 use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_learn::compute::cuda::infer::InferEngine;
 use noetaryn_learn::model::{generate_greedy, Layout, ModelConfig, Steps, Workspace};
@@ -107,15 +107,18 @@ fn memory(statements: &[Statement]) -> Memory {
     for s in statements {
         index.insert(s.clone());
     }
-    Memory { index, top: 4 }
+    Memory { index, exchanges: ExchangeIndex::default(), top: 4 }
 }
 
 #[test]
 fn turns_are_framed_with_retrieved_statements_and_exact_values() {
-    assert_eq!(frame("hello there", &[]), "hello there");
+    assert_eq!(frame("hello there", &[], None), "hello there");
     let ada = statement("Ada Lovelace", "London", ReviewStatus::Supported);
-    let framed = frame("What is 17 * 23?", &[&ada]);
+    let framed = frame("What is 17 * 23?", &[&ada], None);
     assert_eq!(framed, "Memory:\nAda Lovelace home city London (review=supported)\nExact value: 391\nQuestion:\nWhat is 17 * 23?");
+    let earlier = Exchange { episode: Digest::of(b"e"), turn: 0, user: "my cat is Miso".into(), assistant: "é".repeat(200) };
+    let framed = frame("what is my cat called", &[], Some(&earlier));
+    assert_eq!(framed, format!("Memory:\nEarlier conversation:\nUser: my cat is Miso\nAssistant: {}\nQuestion:\nwhat is my cat called", "é".repeat(160)));
     let m = memory(&[ada.clone(), statement("Alan Turing", "Wilmslow", ReviewStatus::Disputed)]);
     assert_eq!(m.retrieve("Where does Ada Lovelace live?")[0], &ada);
 }
