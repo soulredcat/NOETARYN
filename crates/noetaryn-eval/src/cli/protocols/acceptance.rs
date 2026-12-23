@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The usability acceptance protocol (docs/evaluation/ACCEPTANCE.md):
-//! declared from an examiner-provisioned binding, sealed by a seed drawn
-//! from the operating system that only the evaluator holds, and scored once.
+//! declared from a binding on standard input, sealed by a seed drawn from
+//! the operating system that only the evaluator holds, and scored once. The
+//! binding names the candidate and the exam's size; the criteria are the
+//! evaluator's constants, so a declaration cannot relax them (ADR-043).
 
 use std::io;
 use std::path::PathBuf;
@@ -16,7 +18,7 @@ use noetaryn_store::Digest;
 use noetaryn_tokenizer::bpe::END_OF_TURN;
 use serde_json::json;
 
-use crate::cli::memory::{private_input, stage_binding, MAX_FROZEN_BINDING_BYTES};
+use crate::cli::memory::{private_input, stage_bytes, MAX_FROZEN_BINDING_BYTES};
 use crate::cli::{common::*, log};
 
 const BINDING: &str = "acceptance-binding.json";
@@ -48,9 +50,9 @@ impl Declared {
 
 pub(in crate::cli) fn declare_acceptance(state: &State, name: &str) -> io::Result<()> {
     let _lock = state.lock()?;
-    stage_binding(state, name, "acceptance-protocols", BINDING, MAX_FROZEN_BINDING_BYTES, |bytes| {
-        check(&serde_json::from_slice(bytes).map_err(|_| invalid("invalid examiner acceptance binding"))?, name)
-    })?;
+    let bytes = read_stdin(MAX_FROZEN_BINDING_BYTES)?;
+    check(&serde_json::from_slice(&bytes).map_err(|_| invalid("invalid acceptance binding"))?, name)?;
+    stage_bytes(state, name, BINDING, &bytes)?;
     let d = Declared::open(state, name)?;
     let log_path = d.dir.join("log.jsonl");
     if let Some((env, _)) = log::entries(&log_path)?.into_iter().find(|(_, s)| s["kind"] == "declare-acceptance") {
@@ -108,7 +110,7 @@ pub(in crate::cli) fn score_acceptance_protocol(state: &State, name: &str) -> io
             score_acceptance(&exam, &p.spec, &bpe, p.context_tokens, |q, n| { budget(q, n)?; s.greedy_until(q, n, END_OF_TURN, threads()) })
         }
     }?;
-    let failed = acceptance_failures(&metrics, &p.spec);
+    let failed = acceptance_failures(&metrics);
     print_json(&log::record(state, &log_path, "score-acceptance", ("protocol", subject),
         json!({"exam": {"sha256": exam_digest}, "candidate": {"sha256": p.checkpoint_sha256, "bytes": p.checkpoint_bytes,
             "parameters": loaded.layout.total, "checkpoint_step": loaded.step, "tokenizer": p.tokenizer},

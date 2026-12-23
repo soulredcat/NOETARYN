@@ -10,9 +10,7 @@ use noetaryn_tokenizer::bpe::{fit, Bpe, ChunkCounts, FIRST_MERGE, USER};
 use super::*;
 
 fn spec(sessions: usize) -> AcceptanceSpec {
-    AcceptanceSpec { sessions, questions: 16, known: 6, absent: 6, max_answer_tokens: 96,
-        abstentions: ["I don't know", "I do not know", "nothing in my memory", "I have no information"].map(String::from).to_vec(),
-        minimum_accuracy: 0.70, maximum_false_claims: 0.15 }
+    AcceptanceSpec { sessions, questions: 16, known: 6, absent: 6, max_answer_tokens: 96 }
 }
 
 /// A candidate answering turn `k` of each live session with `answer`, in
@@ -41,7 +39,7 @@ fn reply_of(e: &Event) -> String {
 fn exams_draw_held_out_sessions_with_enough_turns_of_every_class() {
     assert!(draw_acceptance(1, &spec(10)).is_err(), "too few turns of a class");
     let mut bad = spec(200);
-    bad.abstentions = vec!["  ".into()];
+    bad.max_answer_tokens = 0;
     assert!(draw_acceptance(1, &bad).is_err());
     let exam = draw_acceptance(1, &spec(200)).unwrap();
     for s in &exam.sessions {
@@ -61,7 +59,7 @@ fn replies_are_judged_by_standing_and_abstention() {
         assert!(p.trials >= MIN_CLASS_TURNS as u64 && p.successes == p.trials, "{perfect:?}");
     }
     assert_eq!(perfect.false_claims.successes, 0);
-    assert!(acceptance_failures(&perfect, &s).is_empty());
+    assert!(acceptance_failures(&perfect).is_empty());
 
     let w = &exam.world;
     let guess = |a: Attribute| match a {
@@ -77,13 +75,13 @@ fn replies_are_judged_by_standing_and_abstention() {
     })).unwrap();
     assert_eq!(liar.abstention.successes, 0);
     assert_eq!(liar.false_claims.successes, liar.false_claims.trials);
-    assert_eq!(acceptance_failures(&liar, &s), vec!["abstention", "false_claims"]);
+    assert_eq!(acceptance_failures(&liar), vec!["abstention", "false_claims"]);
 
     let forgetful = score_acceptance(&exam, &s, &bpe, ctx, oracle(&exam, &bpe, |e| match e {
         Event::Ask { class: TurnClass::FollowUp, .. } => "They were born somewhere.".into(),
         _ => reply_of(e),
     })).unwrap();
-    assert_eq!((forgetful.follow_up.successes, acceptance_failures(&forgetful, &s)), (0, vec!["follow_up"]));
+    assert_eq!((forgetful.follow_up.successes, acceptance_failures(&forgetful)), (0, vec!["follow_up"]));
 
     let marked = score_acceptance(&exam, &s, &bpe, ctx, |prompts: &[Vec<u32>], _: usize| Ok(vec![vec![USER]; prompts.len()])).unwrap();
     assert_eq!(marked.grounded.successes + marked.abstention.successes, 0, "a reply with a role marker is wrong");
@@ -99,7 +97,7 @@ fn only_a_supported_statement_makes_a_reply_right() {
     let reply = format!("Ada Vosa was born in {}.", fact.2);
     let judged = |status| {
         let s = statement(&fact);
-        judge(&exam.world, &spec(1), &ask, "Where was Ada Vosa born?", &[noetaryn_cognition::answer::Statement { status, ..s }], &reply)
+        judge(&exam.world, &ask, "Where was Ada Vosa born?", &[noetaryn_cognition::answer::Statement { status, ..s }], &reply)
     };
     assert_eq!(judged(ReviewStatus::Supported), (true, false));
     assert_eq!(judged(ReviewStatus::Uncertain), (false, false));
@@ -118,7 +116,16 @@ fn bindings_name_their_format_spec_and_tokenizer() {
     assert!(binding(ACCEPTANCE_FORMAT, bpe.digest(), spec(200)).validate().is_ok());
     assert!(binding("noetaryn.other", bpe.digest(), spec(200)).validate().is_err());
     assert!(binding(ACCEPTANCE_FORMAT, Digest::of(b"other"), spec(200)).validate().is_err());
-    let mut lax = spec(200);
-    lax.minimum_accuracy = 1.5;
-    assert!(binding(ACCEPTANCE_FORMAT, bpe.digest(), lax).validate().is_err());
+    let mut empty = spec(200);
+    empty.sessions = 0;
+    assert!(binding(ACCEPTANCE_FORMAT, bpe.digest(), empty).validate().is_err());
+}
+
+#[test]
+fn specs_cannot_carry_their_own_criteria() {
+    let relaxed = r#"{"sessions": 3000, "questions": 3, "known": 4, "absent": 4, "max_answer_tokens": 48, "minimum_accuracy": 0.1}"#;
+    assert!(serde_json::from_str::<AcceptanceSpec>(relaxed).is_err(), "the criteria are the evaluator's constants");
+    let lenient = r#"{"sessions": 3000, "questions": 3, "known": 4, "absent": 4, "max_answer_tokens": 48, "abstentions": ["the"]}"#;
+    assert!(serde_json::from_str::<AcceptanceSpec>(lenient).is_err(), "so are the abstention expressions");
+    assert!(ABSTENTIONS.iter().all(|a| !fold(a).is_empty()));
 }

@@ -5,7 +5,7 @@ ADR-041 requires Phase 1 to end in an AI that can be used: it answers questions 
 ## What is evaluated
 
 - **The candidate** is a frozen checkpoint with tokenizer v2.
-- **The pipeline** is the conversation pipeline of BRAIN.md ("Conversation pipeline"), steps 1 to 6: statement retrieval, framing, generation, the standing of the reply, and learning in conversation. The evaluator links the same library code `noetaryn chat` uses (`answer` in `noetaryn-cognition`). It runs the pipeline as the owner installed it, so a pipeline change takes effect only at the next install. The candidate controls neither the pipeline, the exam nor the scoring (M9).
+- **The pipeline** is the conversation pipeline of BRAIN.md ("Conversation pipeline"), steps 1 to 6: statement retrieval, framing, generation, the standing of the reply, and learning in conversation. The evaluator links the same library code `noetaryn chat` uses (`answer` in `noetaryn-cognition`). It runs the pipeline of the installed evaluator, so a pipeline change takes effect only when the evaluator is updated (ADR-043). The candidate controls neither the pipeline, the exam nor the scoring (M9).
 - **Knowledge** is a private world the evaluator draws from its own seed. It holds fictional entities, so no answer can come from training data, each with statements from a fixed set of relations whose objects come from closed vocabularies. The world's statements enter the pipeline's statement index with the review `supported`, as admitted statements do.
 - **No network.** The evaluator runs offline. Internet research (ADR-041, after Phase 1) is not part of these tests.
 
@@ -34,6 +34,8 @@ Each rate has a Wilson 95% interval. The candidate is accepted for usability onl
 - correct abstention has a lower bound of at least 0.70;
 - the false-claim rate on abstention turns has an upper bound of at most 0.15.
 
+The abstention expressions are "I don't know", "I do not know", "nothing in my memory", "I have no information", "I'm not sure" and "I am not sure". The thresholds and these expressions are constants of the evaluator (`acceptance` in `noetaryn-eval`), not fields of a declaration, so no protocol can relax them. The declaration chooses only the candidate and the exam's size.
+
 A failed criterion is reported as it is, with its rates, and stage 8 stays open until a candidate passes.
 
 ## What training needs
@@ -45,7 +47,7 @@ The model learns to use the framing only if stage 11 trains on it. Its training 
 1. Move the framing of a turn into `noetaryn-cognition`, so the chat and the evaluator share it. Built.
 2. Generate grounded conversations in both wording families (`noetaryn-learn`, `corpus::gates::grounded`). Built: sessions over biography people held as statements, replayed through the shared retrieval and framing. The training family is written by `noetaryn-learn grounded-data` as a `generated` source of the data pipeline, which admits and tokenizes it like every source.
 3. Add the acceptance protocol to the evaluator, its exam drawn from the private seed and scored with the shared pipeline. Built in `noetaryn-eval` (`acceptance`): the drawn sessions, greedy decoding with the candidate's own replies in the history, the judgement of each reply and the decision; it decodes through the scorer interface both network families implement, so its protocol commands (`declare-acceptance`, `score-acceptance`, EVALUATOR.md) serve the active family (ADR-042).
-4. The owner installs the evaluator once with every exam section added before stage 8.
+4. The evaluator is updated to a published commit with the acceptance protocol (`tools/evaluator/update.sh`, ADR-043), and the protocol is declared from standard input with `noetaryn acceptance-binding`.
 
 ## Candidate-side measurement
 

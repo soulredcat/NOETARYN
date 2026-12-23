@@ -18,6 +18,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
+    /// Write the binding that declares a checkpoint to the independent
+    /// evaluator's usability acceptance protocol.
+    AcceptanceBinding(commands::acceptance_binding::BindingArgs),
     /// Measure a checkpoint on the usability acceptance exam drawn from a
     /// chosen seed (candidate-side; the independent evaluator decides).
     AcceptanceProbe(commands::acceptance_probe::ProbeArgs),
@@ -32,6 +35,7 @@ enum Cmd {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
+        Cmd::AcceptanceBinding(a) => commands::acceptance_binding::run(&a),
         Cmd::AcceptanceProbe(a) => commands::acceptance_probe::run(&a),
         Cmd::Chat(a) => commands::chat::run(&a),
         Cmd::InspectConversation(a) => commands::inspect_conversation::run(&a),

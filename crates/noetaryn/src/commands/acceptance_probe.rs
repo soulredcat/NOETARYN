@@ -58,7 +58,7 @@ pub fn run(a: &ProbeArgs) -> io::Result<()> {
     if let Some(mut w) = replies {
         w.flush()?;
     }
-    let failures = acceptance_failures(&metrics, &spec);
+    let failures = acceptance_failures(&metrics);
     let report = json!({"format": "noetaryn.acceptance-probe", "format_version": 1, "candidate_side": true,
         "checkpoint_step": step, "spec": spec, "metrics": metrics, "accepted": failures.is_empty(), "failed": failures});
     println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);

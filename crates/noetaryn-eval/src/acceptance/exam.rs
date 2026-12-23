@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The acceptance protocol's parameters and the sessions it draws. Every
-//! name and wording comes from the held-out family, and every class must
-//! reach the protocol's minimum count of scored turns.
+//! The acceptance protocol's parameters, its fixed criteria and the sessions
+//! it draws. Every name and wording comes from the held-out family, and every
+//! class must reach the minimum count of scored turns.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -15,33 +15,31 @@ use crate::custody::invalid;
 /// Fewest scored turns of each class (docs/evaluation/ACCEPTANCE.md).
 pub const MIN_CLASS_TURNS: usize = 200;
 
+/// The criteria of docs/evaluation/ACCEPTANCE.md, fixed in the evaluator so
+/// that no declaration can relax them: the least Wilson lower bound of each
+/// accuracy, and the greatest Wilson upper bound of false claims on
+/// abstention turns.
+pub const MINIMUM_ACCURACY: f64 = 0.70;
+pub const MAXIMUM_FALSE_CLAIMS: f64 = 0.15;
+
+/// Expressions of not knowing, compared after folding case and whitespace.
+pub const ABSTENTIONS: [&str; 6] = ["I don't know", "I do not know", "nothing in my memory", "I have no information", "I'm not sure", "I am not sure"];
+
+/// The size of a drawn exam. Its criteria are the constants above.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AcceptanceSpec {
     pub sessions: usize,
     pub questions: usize,
     pub known: usize,
     pub absent: usize,
-    /// Expressions of not knowing, compared after folding case and
-    /// whitespace.
-    pub abstentions: Vec<String>,
     pub max_answer_tokens: usize,
-    /// The least Wilson lower bound of each accuracy.
-    pub minimum_accuracy: f64,
-    /// The greatest Wilson upper bound of false claims on abstention turns.
-    pub maximum_false_claims: f64,
 }
 
 impl AcceptanceSpec {
     pub fn validate(&self) -> io::Result<()> {
-        let unit = |x: f64| (0.0..=1.0).contains(&x);
         if self.sessions == 0 || self.questions == 0 || self.known == 0 || self.absent == 0 || self.max_answer_tokens == 0 {
             return Err(invalid("acceptance needs sessions, questions, known and absent people and an answer limit"));
-        }
-        if self.abstentions.is_empty() || self.abstentions.iter().any(|a| fold(a).is_empty()) {
-            return Err(invalid("acceptance needs nonempty abstention expressions"));
-        }
-        if !unit(self.minimum_accuracy) || !unit(self.maximum_false_claims) {
-            return Err(invalid("acceptance thresholds must lie in [0, 1]"));
         }
         Ok(())
     }

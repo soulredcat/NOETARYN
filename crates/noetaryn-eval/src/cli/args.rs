@@ -105,7 +105,7 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
-    /// Declare an examiner-provisioned usability acceptance protocol.
+    /// Declare a usability acceptance protocol (its binding on stdin; the criteria are fixed).
     DeclareAcceptance {
         #[arg(long)]
         protocol: String,

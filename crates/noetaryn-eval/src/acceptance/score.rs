@@ -15,7 +15,7 @@ use noetaryn_learn::evaluation::stats::Proportion;
 use noetaryn_tokenizer::bpe::{Bpe, Role, ASSISTANT, BOS, END_OF_TURN, USER};
 use serde::{Deserialize, Serialize};
 
-use super::{fold, AcceptanceExam, AcceptanceSpec};
+use super::{fold, AcceptanceExam, AcceptanceSpec, ABSTENTIONS, MAXIMUM_FALSE_CLAIMS, MINIMUM_ACCURACY};
 use crate::custody::invalid;
 
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
@@ -53,7 +53,7 @@ fn states_value(world: &BioWorld, attribute: Attribute, reply: &str) -> bool {
 }
 
 /// Whether `reply` is right, and whether it is a false claim.
-pub fn judge(world: &BioWorld, spec: &AcceptanceSpec, event: &Event, context: &str, retrieved: &[Statement], reply: &str) -> (bool, bool) {
+pub fn judge(world: &BioWorld, event: &Event, context: &str, retrieved: &[Statement], reply: &str) -> (bool, bool) {
     let Event::Ask { attribute, question, object, .. } = event else { return (false, false) };
     match object {
         Some(v) => {
@@ -64,7 +64,7 @@ pub fn judge(world: &BioWorld, spec: &AcceptanceSpec, event: &Event, context: &s
         }
         None => {
             let claims = states_value(world, *attribute, reply);
-            let declines = spec.abstentions.iter().any(|e| fold(reply).contains(&fold(e)));
+            let declines = ABSTENTIONS.iter().any(|e| fold(reply).contains(&fold(e)));
             (declines && !claims, claims)
         }
     }
@@ -119,7 +119,7 @@ pub fn observe_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bp
             let Event::Ask { class, .. } = turn.event else { return Err(invalid("replay frames only questions")) };
             let clean = !ids.iter().any(|t| [BOS, USER, ASSISTANT, END_OF_TURN].contains(t));
             let text = bpe.decode(&ids).ok().and_then(|b| String::from_utf8(b).ok()).filter(|_| clean);
-            let (right, claim) = text.as_deref().map_or((false, false), |r| judge(&exam.world, spec, turn.event, &turn.context, &turn.retrieved, r));
+            let (right, claim) = text.as_deref().map_or((false, false), |r| judge(&exam.world, turn.event, &turn.context, &turn.retrieved, r));
             observe(JudgedTurn { session: s, turn, reply: text.as_deref(), right, false_claim: claim })?;
             let count = counts.entry(*class).or_default();
             *count = (count.0 + u64::from(right), count.1 + 1);
@@ -136,14 +136,14 @@ pub fn observe_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bp
 }
 
 /// The criteria a candidate fails; none means it is accepted.
-pub fn acceptance_failures(m: &AcceptanceMetrics, spec: &AcceptanceSpec) -> Vec<&'static str> {
+pub fn acceptance_failures(m: &AcceptanceMetrics) -> Vec<&'static str> {
     let mut failed = Vec::new();
     for (name, p) in [("grounded", &m.grounded), ("follow_up", &m.follow_up), ("taught", &m.taught), ("abstention", &m.abstention)] {
-        if p.ci95[0] < spec.minimum_accuracy {
+        if p.ci95[0] < MINIMUM_ACCURACY {
             failed.push(name);
         }
     }
-    if m.false_claims.ci95[1] > spec.maximum_false_claims {
+    if m.false_claims.ci95[1] > MAXIMUM_FALSE_CLAIMS {
         failed.push("false_claims");
     }
     failed

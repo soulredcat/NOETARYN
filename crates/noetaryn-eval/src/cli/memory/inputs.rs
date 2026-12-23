@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Examiner-owned private inputs of the memory protocols, read within byte
-//! limits, and the immutable staging of a validated protocol binding.
+//! limits, and the immutable staging of a validated protocol binding, from
+//! the examiner or from standard input.
 
 use std::fs;
 use std::io::{self, Read};
@@ -32,20 +33,29 @@ pub(in crate::cli) fn private_input(dir: &Path, filename: &str, limit: u64) -> i
 /// files may never be adopted under the same name.
 pub(in crate::cli) fn stage_binding(state: &State, name: &str, source: &str, filename: &str, limit: u64,
                  validate: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<()> {
+    if state.protocol_dir(name)?.join(filename).exists() {
+        return Ok(());
+    }
+    let bytes = private_input(&state.root().join(source), &format!("{name}.json"), limit)?;
+    validate(&bytes)?;
+    stage_bytes(state, name, filename, &bytes)
+}
+
+/// Stage validated `bytes` as the immutable binding of protocol `name`. A
+/// second staging must bring the same bytes.
+pub(in crate::cli) fn stage_bytes(state: &State, name: &str, filename: &str, bytes: &[u8]) -> io::Result<()> {
     let dir = state.protocol_dir(name)?;
     let path = dir.join(filename);
-    if !path.exists() {
-        let bytes = private_input(&state.root().join(source), &format!("{name}.json"), limit)?;
-        validate(&bytes)?;
-        ensure_dir(&state.root().join("protocols"))?;
-        ensure_dir(&dir)?;
-        let temporary = format!(".{filename}.tmp");
-        for entry in fs::read_dir(&dir)? {
-            if entry?.file_name() != temporary.as_str() {
-                return Err(invalid("protocol name is already used"));
-            }
-        }
-        write_new(&path, &bytes)?;
+    if path.exists() {
+        return if private_input(&dir, filename, bytes.len() as u64)? == bytes { Ok(()) } else { Err(invalid("protocol name is already used")) };
     }
-    Ok(())
+    ensure_dir(&state.root().join("protocols"))?;
+    ensure_dir(&dir)?;
+    let temporary = format!(".{filename}.tmp");
+    for entry in fs::read_dir(&dir)? {
+        if entry?.file_name() != temporary.as_str() {
+            return Err(invalid("protocol name is already used"));
+        }
+    }
+    write_new(&path, bytes)
 }

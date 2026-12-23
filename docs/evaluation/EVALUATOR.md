@@ -366,20 +366,21 @@ The comparison measures fixed-weight working-context recall and interference. Le
 
 ## Usability acceptance protocols (stage 8)
 
-An acceptance protocol scores one immutable tokenizer-v2 checkpoint on the tests of docs/evaluation/ACCEPTANCE.md. The examiner places `acceptance-protocols/NAME.json` in the private evaluator state directory. The binding contains `protocol`, the exact canonical `tokenizer_spec_json` and `merges`:
+An acceptance protocol scores one immutable tokenizer-v2 checkpoint on the tests of docs/evaluation/ACCEPTANCE.md. Its binding arrives on standard input; `noetaryn acceptance-binding` writes it. The binding names the candidate and the exam's size. It holds no exam content and no criterion: the exam is drawn from the evaluator's own seed, and the thresholds and abstention expressions are constants of the evaluator, so a declaration cannot relax them (ADR-043). The binding contains `protocol`, the exact canonical `tokenizer_spec_json` and `merges`:
 
 - `format: noetaryn.acceptance-protocol`, `format_version: 1`, `name` and `evaluator_sha256`.
 - `checkpoint_sha256`, `checkpoint_bytes`, `tokenizer` and `scoring` (`cpu` or `cuda`) identify the candidate, as for the other frozen protocols.
 - `context_tokens` (within the candidate's context) and `max_total_positions` (every prompt with its reserved answer positions, at most 2^30).
-- `spec`: sessions, questions per session, known and absent people per session, the abstention expressions, `max_answer_tokens`, `minimum_accuracy` and `maximum_false_claims`. Every class must reach 200 scored turns.
+- `spec`: sessions, questions per session, known and absent people per session and `max_answer_tokens`; any other field is refused. Every class must reach 200 scored turns.
 
 ```sh
-tools/evaluator/run.sh declare-acceptance --protocol NAME
+noetaryn acceptance-binding --name NAME --checkpoint PRIVATE/frozen-checkpoint.safetensors --cas PRIVATE/cas --spec PRIVATE/spec.json \
+  | tools/evaluator/run.sh declare-acceptance --protocol NAME
 tools/evaluator/run.sh score-acceptance --protocol NAME < PRIVATE/frozen-checkpoint.safetensors
 tools/evaluator/run.sh log --protocol NAME > acceptance-receipts.jsonl
 ```
 
-The first score draws a seed from the operating system, keeps it in the protocol's private directory and seals the drawn sessions by digest. The sessions use held-out names and wordings. Each is decoded greedily with the candidate's own replies in its history, framed by the shared pipeline (`answer` in `noetaryn-cognition`), and every reply is judged as ACCEPTANCE.md defines. The signed statement holds the class rates with Wilson intervals, the false-claim rate and the failed criteria. The protocol needs the next owner install.
+The first score draws a seed from the operating system, keeps it in the protocol's private directory and seals the drawn sessions by digest. The sessions use held-out names and wordings. Each is decoded greedily with the candidate's own replies in its history, framed by the shared pipeline (`answer` in `noetaryn-cognition`), and every reply is judged as ACCEPTANCE.md defines. The signed statement holds the class rates with Wilson intervals, the false-claim rate and the failed criteria.
 
 ## Use (researcher)
 ```sh
