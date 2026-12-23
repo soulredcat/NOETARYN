@@ -92,9 +92,12 @@ pub(in crate::cli) struct TrainArgs {
     pub(super) cuda_device: usize,
 }
 
+/// A new run, or one initialized from a trained base of the data's tokenizer.
+/// The base may itself be tuned: `dialogue_base` names its digest, and the
+/// base records its own, so the chain stays traceable.
 fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
     let (model, dialogue_base) = if let Some((digest, loaded)) = &base {
-        if loaded.step == 0 || loaded.config.dialogue_base.is_some() || loaded.config.tokenizer != data.tokenizer
+        if loaded.step == 0 || loaded.config.tokenizer != data.tokenizer
             || loaded.config.model.vocab != data.vocab
         {
             return Err(invalid("dialogue tuning needs a trained base checkpoint using the same tokenizer"));
