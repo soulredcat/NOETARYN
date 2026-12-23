@@ -9,7 +9,7 @@ The B1 dialogue checkpoint (EXPERIMENTS.md E011) fails every usability class whe
 ## Data
 
 - **Grounded source.** 40,000 sessions from `noetaryn-learn grounded-data` (generator `noetaryn-grounded-1`, a private seed): three questions per session over four known and four absent invented people, names and wordings of the training family only, every question framed by the shared pipeline (eight statements at most) and answered from them or declined.
-- **Corpus.** One pool under `uka-1` from the B1 sources (Wikipedia, OASST1, OASST2, Dolly) and the grounded source, admitted unit by unit by the admission engine with the reference `bdaeab5d…`. The independent evaluator holds out its documents (`grounded1`), the training pool excludes them, and tokenizer v2 (`a5cba366…`, B1's) encodes it.
+- **Corpus.** One pool under `uka-1` from the B1 sources (Wikipedia, OASST1, OASST2, Dolly) and the grounded source, admitted unit by unit by the admission engine with the reference `bdaeab5d…`. The independent evaluator holds out its documents (`grounded2`), the training pool excludes them, and tokenizer v2 (`a5cba366…`, B1's) encodes it. The name `grounded1` is bound in the evaluator's append-only log to an earlier dialogue-only pool (`a08cd64e…`), which the split refused because it holds no articles; that draw is never used.
 - **Tuning set.** The dialogue shards of that token manifest: the admitted human dialogues and grounded sessions, with assistant-answer and end-of-turn targets, packed as in E011.
 
 ## Schedule
