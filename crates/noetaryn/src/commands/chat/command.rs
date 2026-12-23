@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The `chat` command: arguments, loading the checkpoint and its tokenizer,
-//! and the loop of turns.
+//! The `chat` command: arguments, loading the checkpoint, its tokenizer and
+//! the catalog's statements, and the loop of turns. Each reply is followed
+//! by a line `# <standing>` with the exact value or the sources it rests on.
 
 use std::borrow::Cow;
 use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clap::Args;
+use noetaryn_catalog::{Catalog, ConnectionSpec};
+use noetaryn_cognition::answer::{Assessment, Standing};
 use noetaryn_cognition::conversation::{RecordHeader, RecordTurn};
 use noetaryn_cognition::message::{CognitiveMessage, Representation, LANGUAGE_COMPONENT};
 use noetaryn_learn::compute::cuda::infer::InferEngine;
@@ -42,6 +46,9 @@ pub struct ChatArgs {
     /// Record the conversation in this new file (keep it in the private workspace).
     #[arg(long)]
     pub record: Option<PathBuf>,
+    /// Admitted statements framed into each turn.
+    #[arg(long, default_value_t = 4)]
+    pub memory_top: usize,
     /// CUDA device ordinal.
     #[arg(long, default_value_t = 0)]
     pub device: usize,
@@ -52,7 +59,27 @@ fn invalid(msg: impl Into<String>) -> io::Error {
 }
 
 pub fn run(a: &ChatArgs) -> io::Result<()> {
-    converse(a, io::stdin().lock(), io::stdout().lock())
+    let spec = ConnectionSpec::from_env().map_err(io::Error::other)?;
+    let cas: Arc<LocalCas> = Arc::new(LocalCas::open(&a.cas, Default::default()).map_err(io::Error::other)?);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let memory = runtime.block_on(async {
+        let mut catalog = Catalog::open_read_only(&spec).await.map_err(io::Error::other)?;
+        Memory::load(&mut catalog, cas, a.memory_top).await
+    })?;
+    converse(a, &memory, io::stdin().lock(), io::stdout().lock())
+}
+
+/// `exact <value>`, marked when the reply was corrected, or the standing
+/// with the first twelve hex digits of each source.
+pub(super) fn standing_line(a: &Assessment) -> String {
+    let name = serde_json::to_value(a.standing).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    match (a.standing, &a.exact) {
+        (Standing::Exact, Some(v)) => format!("# exact {v}{}", if a.corrected { " (corrected)" } else { "" }),
+        _ => {
+            let sources: Vec<String> = a.sources.iter().map(|s| s.to_hex()[..12].to_owned()).collect();
+            if sources.is_empty() { format!("# {name}") } else { format!("# {name} {}", sources.join(",")) }
+        }
+    }
 }
 
 /// Reads one line without allocating beyond the largest representable turn.
@@ -74,8 +101,9 @@ pub(super) fn read_turn(input: &mut impl BufRead, max_bytes: usize) -> io::Resul
     String::from_utf8(bytes).map(Some).map_err(|_| invalid("user turn is not UTF-8"))
 }
 
-/// The conversation of the lines of `input`, one reply per line to `output`.
-pub fn converse(a: &ChatArgs, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+/// The conversation of the lines of `input`: to `output`, each reply on
+/// one line and its standing on the next.
+pub fn converse(a: &ChatArgs, memory: &Memory, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     let sampling = Sampling { temperature: a.temperature, top_p: a.top_p, seed: a.seed };
     sampling.validate().map_err(invalid)?;
     let limits = Limits { max_new: a.max_new, max_seconds: a.max_seconds };
@@ -104,8 +132,8 @@ pub fn converse(a: &ChatArgs, mut input: impl BufRead, mut output: impl Write) -
         }
         let received_unix_ms = recorder.as_ref().map(|_| unix_ms()).transpose()?;
         let request = CognitiveMessage::new(LANGUAGE_COMPONENT, Representation::Text { text: Cow::Borrowed(text) })?;
-        let reply = session.turn(request)?;
-        writeln!(output, "{}", reply.text)?;
+        let Answer { reply, assessment } = session.turn(request, memory)?;
+        writeln!(output, "{}\n{}", reply.text, standing_line(&assessment))?;
         output.flush()?;
         if let Some(r) = recorder.as_mut() {
             r.turn(&RecordTurn::User { text: text.to_owned(), recorded_unix_ms: received_unix_ms })?;

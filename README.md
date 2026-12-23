@@ -28,7 +28,7 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `crates/noetaryn-learn` | From-scratch training (native CUDA and cuBLAS, validated against a CPU reference), synthetic data generators, evaluation |
 | `crates/noetaryn-eval` | Independent evaluator: hidden exams, exposure exclusion, OpenSSH-signed scores and decisions |
 | `crates/noetaryn-cognition` | Cognitive messages, bounded working context, reviewed semantic and procedural records |
-| `crates/noetaryn` | `noetaryn chat` and `noetaryn recall`: local frozen conversation and explicitly selected reviewed memory inference |
+| `crates/noetaryn` | `noetaryn chat` and `noetaryn recall`: the Brain's conversation pipeline over admitted statements, and explicitly selected reviewed memory inference |
 | `db/migrations`, `contracts` | SQL schema and storage contract |
 | `noetaryn`, `tests`, `tools` | G0 Python reference harness and contract tests |
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |

@@ -3,10 +3,12 @@ use std::io::Cursor;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use noetaryn_cognition::answer::{Statement, StatementIndex};
+use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_learn::compute::cuda::infer::InferEngine;
 use noetaryn_learn::model::{generate_greedy, Layout, ModelConfig, Steps, Workspace};
 use noetaryn_learn::training::{save_checkpoint, TrainConfig, TrainState};
-use noetaryn_store::{CasOptions, LocalCas, ObjectStore};
+use noetaryn_store::{CasOptions, Digest, LocalCas, ObjectStore};
 use noetaryn_tokenizer::bpe::{fit, Bpe, ChunkCounts, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
 
 use super::*;
@@ -44,7 +46,7 @@ fn fixture(dir: &Path, tokenizer: bool) -> (Bpe, Layout, Vec<f32>) {
     let bpe = fit(&counts, 300).unwrap();
     cas.put_bytes(&bpe.spec_bytes()).unwrap();
     cas.put_bytes(&bpe.merges_bytes()).unwrap();
-    let model = ModelConfig { vocab: bpe.vocab_size() as usize, ctx: 48, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64, steps: Steps::Shared };
+    let model = ModelConfig { vocab: bpe.vocab_size() as usize, ctx: 96, d_model: 32, n_layer: 2, n_head: 2, d_ff: 64, steps: Steps::Shared };
     let cfg = TrainConfig {
         model,
         seed: 3,
@@ -84,8 +86,31 @@ fn args(dir: &Path, checkpoint: &str, record: Option<&str>) -> ChatArgs {
         max_new: 6,
         max_seconds: 30.0,
         record: record.map(|r| dir.join(r)),
+        memory_top: 4,
         device: 0,
     }
+}
+
+fn statement(subject: &str, object: &str, status: ReviewStatus) -> Statement {
+    Statement { manifest: Digest::of(subject.as_bytes()), status, subject: subject.into(), relation: "home_city".into(), object: object.into() }
+}
+
+fn memory(statements: &[Statement]) -> Memory {
+    let mut index = StatementIndex::default();
+    for s in statements {
+        index.insert(s.clone());
+    }
+    Memory { index, top: 4 }
+}
+
+#[test]
+fn turns_are_framed_with_retrieved_statements_and_exact_values() {
+    assert_eq!(frame("hello there", &[]), "hello there");
+    let ada = statement("Ada Lovelace", "London", ReviewStatus::Supported);
+    let framed = frame("What is 17 * 23?", &[&ada]);
+    assert_eq!(framed, "Memory:\nAda Lovelace home city London (review=supported)\nExact value: 391\nQuestion:\nWhat is 17 * 23?");
+    let m = memory(&[ada.clone(), statement("Alan Turing", "Wilmslow", ReviewStatus::Disputed)]);
+    assert_eq!(m.retrieve("Where does Ada Lovelace live?")[0], &ada);
 }
 
 #[test]
@@ -97,9 +122,11 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
         return;
     }
     let mut out = Vec::new();
-    converse(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), Cursor::new("hello there\n\nhow are you\n"), &mut out).unwrap();
+    let none = memory(&[]);
+    converse(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), &none, Cursor::new("hello there\n\nhow are you\n"), &mut out).unwrap();
     let lines: Vec<&str> = std::str::from_utf8(&out).unwrap().lines().collect();
-    assert_eq!(lines.len(), 2, "one reply per non-empty line: {lines:?}");
+    assert_eq!(lines.len(), 4, "a reply and its standing per non-empty line: {lines:?}");
+    assert_eq!((lines[1], lines[3]), ("# unverified", "# unverified"));
 
     // The first reply, greedily on the CPU, up to the first special token.
     let mut prompt = vec![BOS, USER];
@@ -123,9 +150,13 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
     assert_eq!(summary.assistant_turns, 2);
     assert_eq!(summary.context_tokens, Some(layout.config.ctx));
 
-    let refused = |a: &ChatArgs, input: &str| converse(a, Cursor::new(input.to_owned()), Vec::new()).is_err();
+    // The untrained model cannot state the exact value, so the Brain does.
+    let mut out = Vec::new();
+    converse(&args(dir.path(), "v2.safetensors", None), &none, Cursor::new("what is 17 * 23\n"), &mut out).unwrap();
+    assert_eq!(std::str::from_utf8(&out).unwrap(), "The exact value is 391.\n# exact 391 (corrected)\n");
+    let refused = |a: &ChatArgs, input: &str| converse(a, &none, Cursor::new(input.to_owned()), Vec::new()).is_err();
     assert!(refused(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), "hi\n"), "a record is never overwritten");
-    assert!(refused(&args(dir.path(), "v2.safetensors", None), &format!("{}\n", "you are ".repeat(40))), "past the context");
+    assert!(refused(&args(dir.path(), "v2.safetensors", None), &format!("{}\n", "you are ".repeat(80))), "past the context");
     fixture(dir.path(), false);
     assert!(refused(&args(dir.path(), "v1.safetensors", None), "hi\n"), "tokenizer v1 has no roles");
 }
@@ -144,5 +175,5 @@ fn turn_reader_bounds_bytes_and_preserves_line_behavior() {
     let directory = tempfile::tempdir().unwrap();
     let mut a = args(directory.path(), "absent.safetensors", None);
     a.max_seconds = f64::INFINITY;
-    assert!(converse(&a, Cursor::new("hello\n"), Vec::new()).unwrap_err().to_string().contains("finite"));
+    assert!(converse(&a, &memory(&[]), Cursor::new("hello\n"), Vec::new()).unwrap_err().to_string().contains("finite"));
 }

@@ -260,7 +260,7 @@ Every user turn passes through one pipeline, so the systems are integrated and t
 5. **The answer.** The reply, its standing and its sources reach the user.
 6. **Learning.** A fact the user gives the Brain to keep becomes a semantic record citing the conversation. The admission engine of stage 6 decides it inside the catalog's transaction, and it is retrievable at the next turn without retraining.
 
-Built: the statement index of step 1 and the verification of step 4 (`answer` in `noetaryn-cognition`).
+Built: steps 1 to 5 for semantic statements. `noetaryn chat` loads the catalog's current admitted statements when it starts, frames the ones retrieved for each turn, and prints each reply with a line naming its standing and its sources (`answer` in `noetaryn-cognition`). Episodes in step 1 and learning in step 6 come next.
 
 ## Stage 7 Entry Gate (2026-12-23)
 - **Dependencies.** Stage 3 passed on 2026-12-22. Stage 4 passed for every Phase 1 component on 2026-12-23: docs/research holds, for each, the publications checked at their sources, limitations, alternatives, original candidates with predictions and refutation conditions, and the Innovation Gate protocol. Stage 4 continues for the Phase 2 components before stage 12.
