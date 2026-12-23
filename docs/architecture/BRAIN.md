@@ -236,7 +236,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 
 ## Build order
 Phase 1 (stage 7): the systems the first running AI needs (ADR-040), integrated before anything new is added (ADR-041). Each integrates the simplest mechanism that passes its gate.
-1. Envelope version 2 and the working state, on the qualified backbone: its own recurrent state unless WS1 beats it.
+1. Envelope version 2 and the working state on the active network family. On the Transformer family it is the conversation in the model's context with the chat's bounded working context; a recurrent state, WS1 and their gate go with the backbone research (ADR-042).
 2. `noetaryn chat` end to end: question, retrieval over admitted knowledge, the model, verification, and an answer with its confidence. Every later system is improved inside it.
 3. Retrieval over episodic records and semantic memory built from admitted claims.
 4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory. With it, metacognition's calibrated confidence and abstention, from the dimensions available without the world model.

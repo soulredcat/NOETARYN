@@ -627,3 +627,46 @@ Both are the starting point of the next policy, which needs its own pre-registra
 - The engine detected 94.4% of word salad, 93.6% of repetition, 31.2% of fragment lists, 99.6% of character noise, 90.4% of claim conflicts, 41.2% of abridged reordering and 96.0% of non-English messages.
 - Its margins are 65.1 points over `en-v1` (20 required) and 11.0 over the alternative (5 required), and no set fell below `en-v1`'s.
 - The candidate-side macro figures are reproduced within a point. Fragment lists fell from 45.2% to 31.2% on the new draw, which confirms them as `uka-1`'s weakest class.
+
+## E013 — R5 hybrid backbone against the Transformer (protocol r5)
+Purpose: decide once whether the hybrid backbone of ADR-034 replaces the Transformer (docs/experiments/backbone/R5.md, P6 and P7 of docs/architecture/BACKBONE.md), on R4's task at matched parameters, with matched tokens (`r5`) and with matched training FLOPs (`r5_compute`).
+
+Status: **completed; valid. H1, K1–K5 and KC1–KC5 are accepted; H2, H3 and C1–C3 are rejected. Under P7 the backbone does not qualify** (ADR-042). The evaluator built from edc0438 (binary `d1b714e4…`) declared the protocol, excluded R4's two training shards, sealed the exam (7,500 reasoning items, 3,000 agreement pairs and 1,000 English documents), scored the ten candidates and signed the decision as the fifteenth statement of its log.
+- **Training.** R4's data. Backbone seeds 1–3 ran R4's 8,000 steps; compute seeds 1–3 ran the 4,756 steps whose training FLOPs equal R4's; one label-shuffled control. All from revision 7208553, after the disclosed pilot chose the learning rate and the depth.
+- **Engine.** The FP32 prototype engine of `main`, qualified by `backbone-check` at the training revision.
+
+Independent decision, rates in percent. "Exceeds" requires at least two of three Wilson 95% lower bounds above the highest R4 upper bound.
+
+| Rule | Metric | Bar | Seeds 1, 2, 3 | Outcome |
+|---|---|---|---|---|
+| H1 | OOD 3 chain (7–8 hops), `r5` | 97.71 | 99.6 [98.55, 99.89], 99.2 [97.96, 99.69], 99.4 [98.25, 99.80] | accepted (3/3) |
+| H2 | OOD 1 reversal, `r5` | 77.65 | 26.4 [22.73, 30.43], 0.0 [0.00, 0.76], 8.8 [6.62, 11.61] | rejected |
+| H3 | OOD 1 addition, `r5` | 2.32 | 0.0, 0.0, 0.0 | rejected |
+| C1 | OOD 3 chain, `r5_compute` | 97.71 | 99.0 [97.68, 99.57], 99.2 [97.96, 99.69], 95.0 [92.72, 96.59] | rejected (1/3) |
+| C2 | OOD 1 reversal, `r5_compute` | 77.65 | 1.2, 36.8, 7.0 | rejected |
+| C3 | OOD 1 addition, `r5_compute` | 2.32 | 0.0, 0.0, 0.0 | rejected |
+| K1–K4, KC1–KC4 | IID chain, add, reverse; agreement | floor 99.0 | lowest 100.0 (`r5`), 99.9 (`r5_compute`) | accepted |
+| K5, KC5 | English test bits/byte | at most 0.7700 | 0.7609, 0.7597, 0.7606; 0.7605, 0.7623, 0.7606 | accepted |
+| V1–V3 | Control: IID reverse, add, chain | at most 5, 5, 15 | 0.0, 0.0, 10.3 | valid |
+| V4 | R4 IID chain | floor 99.0 | lowest 100.0 | valid |
+
+Independent results, in percent except the English metric:
+
+| Candidate | IID chain | OOD 1 chain (4 hops) | OOD 2 chain (5–6) | OOD 3 chain (7–8) | OOD 1 reverse | OOD 1 add | English bits/byte |
+|---|---|---|---|---|---|---|---|
+| R4 seed 1 | 100.0 | 100.0 | 98.4 | 68.2 | 74.0 | 0.0 | 0.7605 |
+| R4 seed 2 | 100.0 | 100.0 | 100.0 | 96.4 | 49.6 | 1.0 | 0.7600 |
+| R4 seed 3 | 100.0 | 100.0 | 94.2 | 40.8 | 57.2 | 0.4 | 0.7601 |
+| Backbone seed 1 | 100.0 | 100.0 | 100.0 | 99.6 | 26.4 | 0.0 | 0.7609 |
+| Backbone seed 2 | 100.0 | 100.0 | 100.0 | 99.2 | 0.0 | 0.0 | 0.7597 |
+| Backbone seed 3 | 100.0 | 100.0 | 100.0 | 99.4 | 8.8 | 0.0 | 0.7606 |
+| Compute seed 1 | 100.0 | 100.0 | 100.0 | 99.0 | 1.2 | 0.0 | 0.7605 |
+| Compute seed 2 | 99.9 | 100.0 | 100.0 | 99.2 | 36.8 | 0.0 | 0.7623 |
+| Compute seed 3 | 100.0 | 100.0 | 98.8 | 95.0 | 7.0 | 0.0 | 0.7606 |
+| Control | 10.3 | 11.4 | 9.4 | 10.0 | 0.0 | 0.0 | 0.7601 |
+
+- **Chains.** The backbone's length generalization is stable across seeds where the Transformer's is not: 99.2–99.6% at 7–8 hops against 40.8–96.4%. At the Transformer's training compute it reaches 95.0–99.2%. C1 failed because one compute seed's lower bound fell 0.03 points short of the bar and another seed reached 95.0%; the registered rule stands.
+- **Reversal regressed.** One length beyond training, the backbone reverses 0.0–36.8% of strings against the Transformer's 49.6–74.0%. Addition beyond training stays near zero for both families.
+- **Language.** English bits per byte are within 0.003 of the Transformer in every run.
+
+P7's second rule applies: an H rule is accepted but no C rule, so the gain costs more compute than it is worth here and the design returns to P6's ablations. The Transformer stays the active network family.
