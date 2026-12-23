@@ -30,12 +30,26 @@ fn load(cas: &LocalCas, tokenizer: &Digest, pool: &Digest) -> Result<Bpe> {
     let parts = [part("spec")?, part("merges")?];
     let read = |r: &ObjectRef| cas.read_small(&r.sha256, MAX_TOKENIZER_PART);
     let bpe = Bpe::load(&read(parts[0])?, &read(parts[1])?)?;
-    if m.kind != ManifestKind::Tokenizer || m.attributes.get("tokenizer") != Some(&bpe.digest().to_hex())
-        || m.parent_digests.as_slice() != [*pool]
-    {
-        return Err(format!("{tokenizer} is not a tokenizer fitted on training pool {pool}").into());
+    let lineage = match m.parent_digests.as_slice() {
+        [fitted] => fitted == pool || same_holdout(cas, fitted, pool)?,
+        _ => false,
+    };
+    if m.kind != ManifestKind::Tokenizer || m.attributes.get("tokenizer") != Some(&bpe.digest().to_hex()) || !lineage {
+        return Err(format!("{tokenizer} is not a tokenizer fitted on training pool {pool} or on one with its hold-out").into());
     }
     Ok(bpe)
+}
+
+/// Whether two training pools exclude the same evaluator hold-out, so that a
+/// model family's tokenizer, fitted on one, never saw what the other holds
+/// out and may encode it.
+fn same_holdout(cas: &LocalCas, a: &Digest, b: &Digest) -> Result<bool> {
+    let held = |d: &Digest| -> Result<Option<String>> {
+        let m = pool::manifest(cas, d)?;
+        let train = m.kind == ManifestKind::Dataset && m.attributes.get("split").map(String::as_str) == Some("train");
+        Ok(m.attributes.get("held_out_identities_sha256").filter(|_| train).cloned())
+    };
+    Ok(matches!((held(a)?, held(b)?), (Some(x), Some(y)) if x == y))
 }
 
 fn encode(cas: &LocalCas, bpe: &Bpe, identity: Digest, shard: &ObjectRef) -> Result<(ObjectRef, u64, u64)> {

@@ -6,6 +6,11 @@
 //! repacked into shards of the same size limit. The evaluator checks the
 //! result for exact and near duplicates of what it holds before it seals
 //! an exam.
+//!
+//! An inherited hold-out is one the evaluator drew for a model family on
+//! another pool of the same sources: a pool that continues the family's
+//! training excludes it too. Its identities that are not documents of this
+//! pool (units the pool never admitted) are recorded, not refused.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -41,8 +46,8 @@ fn filter(cas: &LocalCas, shard: &ObjectRef, held_out: &BTreeSet<&str>) -> Resul
 }
 
 /// Writes the training pool's shards and manifest tree; returns its root,
-/// its new shards and the number of documents kept.
-fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str>, canonical: &[u8], jobs: usize) -> Result<(Digest, Vec<Digest>, usize)> {
+/// its new shards and the numbers of documents kept and held out.
+fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str>, canonical: &[u8], inherited: bool, jobs: usize) -> Result<(Digest, Vec<Digest>, usize, usize)> {
     let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
     let (mut out, mut written, mut kept, mut removed) = (Vec::<ObjectRef>::new(), Vec::new(), 0, 0);
     let mut buffer: (Option<&str>, Vec<u8>) = (None, Vec::new());
@@ -80,20 +85,24 @@ fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str
         }
     }
     flush(&mut buffer, &mut out, &mut written)?;
-    if removed != ids.len() {
+    if removed != ids.len() && !inherited {
         return Err(format!("{} held-out identities are not documents of pool {pool}", ids.len() - removed).into());
     }
     if kept == 0 {
         return Err("the training pool would hold no document".into());
     }
-    let attributes = BTreeMap::from([
+    let mut attributes = BTreeMap::from([
         ("format".to_string(), TRANSFORM.to_string()),
         ("encoding".into(), "utf8-jsonl".into()),
         ("split".into(), "train".into()),
         ("shard_bytes".into(), SHARD.to_string()),
-        ("held_out_documents".into(), ids.len().to_string()),
+        ("held_out_documents".into(), removed.to_string()),
         ("held_out_identities_sha256".into(), Digest::of(canonical).to_hex()),
     ]);
+    if inherited {
+        attributes.insert("held_out_inherited".into(), "true".into());
+        attributes.insert("held_out_identities".into(), ids.len().to_string());
+    }
     let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, vec![pool], attributes)?;
     let mut put = |m: EncodedManifest| -> Result<()> {
         cas.put_bytes(&m.bytes)?;
@@ -102,13 +111,14 @@ fn build(cas: &LocalCas, pool: Digest, shards: &[ObjectRef], ids: &BTreeSet<&str
     for r in out {
         tree.push(r, &mut put)?;
     }
-    Ok((cas.put_bytes(&tree.finish(&mut put)?.bytes)?.digest, written, kept))
+    Ok((cas.put_bytes(&tree.finish(&mut put)?.bytes)?.digest, written, kept, removed))
 }
 
 /// Writes and publishes the training pool of the unsplit `pool` without the
 /// documents named in `held_out`: the evaluator's `heldout-keys` output, one
-/// `source/key` identity per line.
-pub async fn split(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, held_out: String, jobs: usize) -> Result<Value> {
+/// `source/key` identity per line. With `inherited`, they are a model
+/// family's hold-out drawn on another pool of the same sources.
+pub async fn split(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, held_out: String, inherited: bool, jobs: usize) -> Result<Value> {
     if jobs == 0 || jobs > available_jobs() {
         return Err("jobs must fit the available CPU allocation".into());
     }
@@ -116,18 +126,19 @@ pub async fn split(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, held_out:
     let shards = tokio::task::spawn_blocking(move || pool::shards(&store, &pool, "unsplit")).await??;
     require_admitted(db, &[pool]).await?;
     let store = cas.clone();
-    let (root, written, kept, count) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (root, written, kept, removed, count) = tokio::task::spawn_blocking(move || -> Result<_> {
         let ids: BTreeSet<&str> = held_out.lines().filter(|l| !l.is_empty()).collect();
         let canonical: String = ids.iter().map(|id| format!("{id}\n")).collect();
-        let (root, written, kept) = build(&store, pool, &shards, &ids, canonical.as_bytes(), jobs)?;
-        Ok((root, written, kept, ids.len()))
+        let (root, written, kept, removed) = build(&store, pool, &shards, &ids, canonical.as_bytes(), inherited, jobs)?;
+        Ok((root, written, kept, removed, ids.len()))
     })
     .await??;
     derive(db, &cas, &written, pool, TRANSFORM).await?;
     eprintln!("split: publishing verified training pool");
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
-        "manifest": root, "pool": pool, "documents": kept, "held_out_documents": count,
+        "manifest": root, "pool": pool, "documents": kept, "held_out_documents": removed, "held_out_identities": count,
+        "inherited": inherited,
         "shards": written.len(), "newly_published": receipt.newly_published, "jobs": jobs,
     }))
 }

@@ -23,7 +23,13 @@ fn dialogue(n: usize) -> Document {
 
 /// A pool of `docs` in shards of three, its kind and split recorded.
 fn pool(cas: &LocalCas, docs: &[Document], split: &str, parents: Vec<Digest>) -> Digest {
-    let attributes = BTreeMap::from([("encoding".to_string(), "utf8-jsonl".to_string()), ("split".to_string(), split.to_string())]);
+    pool_with(cas, docs, split, parents, &[])
+}
+
+/// A pool with further manifest attributes.
+fn pool_with(cas: &LocalCas, docs: &[Document], split: &str, parents: Vec<Digest>, extra: &[(&str, &str)]) -> Digest {
+    let mut attributes = BTreeMap::from([("encoding".to_string(), "utf8-jsonl".to_string()), ("split".to_string(), split.to_string())]);
+    attributes.extend(extra.iter().map(|&(k, v)| (k.to_string(), v.to_string())));
     let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, parents, attributes).unwrap().with_max_entries(4);
     let mut put = |m: EncodedManifest| -> noetaryn_text::Result<()> {
         cas.put_bytes(&m.bytes)?;
@@ -108,5 +114,15 @@ fn check_finds_held_documents_and_their_duplicates() {
     assert_eq!(found.examples["identity"], vec![source.id()]);
 
     assert!(run(&rest, vec![], "train").is_err(), "not derived from the held-out pool");
+    // A pool of other parents inherits the hold-out only with its identities.
+    let digest = Digest::of(ids.as_bytes()).to_hex();
+    let inherit = |train: &[Document], digest: &str, flag: &str| {
+        let attrs = [("held_out_inherited", flag), ("held_out_identities_sha256", digest)];
+        check(stream(&cas, pool_with(&cas, train, "train", vec![], &attrs)).as_slice(), &root, &held, 4, dir.path())
+    };
+    assert!(inherit(&rest, &digest, "true").unwrap().excluded);
+    assert_eq!(inherit(&tainted, &digest, "true").unwrap().violations.len(), 3, "the content is checked in full");
+    assert!(inherit(&rest, &Digest::of(b"other").to_hex(), "true").is_err(), "other identities");
+    assert!(inherit(&rest, &digest, "false").is_err(), "not marked inherited");
     assert!(run(&rest, vec![root], "unsplit").is_err(), "not a training pool");
 }

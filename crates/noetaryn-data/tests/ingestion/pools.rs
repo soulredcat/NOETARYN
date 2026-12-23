@@ -42,11 +42,11 @@ async fn training_pool_tokenizer_and_token_shards() {
     assert_eq!((docs.len() as u64, counts.articles + counts.dialogues), (3, 3));
     let kept = |d: &Document| ["The ocean is a body of water.", "less dense than water"].iter().any(|t| d.body.text().contains(t));
     let held = docs.iter().find(|d| !kept(d)).unwrap();
-    assert!(split(&mut db, cas.clone(), unsplit, "unknown/key\n".into(), 1).await.is_err(), "not a document of the pool");
-    let train = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.unwrap();
+    assert!(split(&mut db, cas.clone(), unsplit, "unknown/key\n".into(), false, 1).await.is_err(), "not a document of the pool");
+    let train = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), false, 1).await.unwrap();
     assert_eq!((&train["documents"], &train["held_out_documents"]), (&json!(2), &json!(1)));
     let train: Digest = serde_json::from_value(train["manifest"].clone()).unwrap();
-    assert!(split(&mut db, cas.clone(), train, String::new(), 1).await.is_err(), "only an unsplit pool is split");
+    assert!(split(&mut db, cas.clone(), train, String::new(), false, 1).await.is_err(), "only an unsplit pool is split");
     // The reference refits to the same manifest whatever the thread count.
     let pool = manifest(&cas, &reference).parent_digests[0];
     let refit = fit_reference(&mut db, cas.clone(), pool, o, available_jobs()).await.unwrap();
@@ -68,6 +68,16 @@ async fn training_pool_tokenizer_and_token_shards() {
     let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, available_jobs()).await.unwrap();
     assert_eq!(tokens["documents"], 2);
     assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.unwrap()["manifest"], tokens["manifest"]);
+    // A pool that continues the family excludes its inherited hold-out; the
+    // family's tokenizer encodes it only when the identities are the same.
+    let wider = split(&mut db, cas.clone(), unsplit, format!("{}\nunknown/key\n", held.id()), true, 1).await.unwrap();
+    assert_eq!((&wider["documents"], &wider["held_out_documents"], &wider["held_out_identities"]), (&json!(2), &json!(1), &json!(2)));
+    let wider: Digest = serde_json::from_value(wider["manifest"].clone()).unwrap();
+    assert!(tokenize(&mut db, cas.clone(), wider, tokenizer, 1).await.is_err(), "a different hold-out");
+    let family = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), true, 1).await.unwrap();
+    let family: Digest = serde_json::from_value(family["manifest"].clone()).unwrap();
+    assert_ne!(family, train);
+    assert_eq!(tokenize(&mut db, cas.clone(), family, tokenizer, 1).await.unwrap()["documents"], 2);
     let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
     let mut text = String::new();
     for r in leaves(&cas, &root) {
@@ -90,7 +100,7 @@ async fn training_pool_tokenizer_and_token_shards() {
     for d in [unsplit, train, tokenizer, root] {
         assert!(!db.manifest_admitted(&d).await.unwrap());
     }
-    assert!(split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), 1).await.is_err());
+    assert!(split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), false, 1).await.is_err());
     assert!(fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.is_err());
     assert!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.is_err());
     db.decide_rights(raw_provenance, RightsStatus::Approved, "source reviewed again", "fixture").await.unwrap();

@@ -65,6 +65,10 @@ enum CatalogAction {
         pool: Digest,
         #[arg(long)]
         held_out: PathBuf,
+        /// The identities are a model family's hold-out drawn on another pool
+        /// of the same sources; those this pool does not hold are recorded.
+        #[arg(long)]
+        inherited: bool,
     },
     /// Fit tokenizer v2 on a seeded sample of a training pool and publish it.
     FitTokenizer {
@@ -156,7 +160,9 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
         CatalogAction::FitReference { pool, seed, per_million, .. } => {
             fit_reference(&mut db, cas, pool, ReferenceOptions { seed, per_million }, jobs).await?
         }
-        CatalogAction::Split { pool, held_out, .. } => split(&mut db, cas, pool, String::from_utf8(read_limited(held_out, 1 << 30)?)?, jobs).await?,
+        CatalogAction::Split { pool, held_out, inherited, .. } => {
+            split(&mut db, cas, pool, String::from_utf8(read_limited(held_out, 1 << 30)?)?, inherited, jobs).await?
+        }
         CatalogAction::FitTokenizer { pool, seed, per_million, vocab_size, .. } => {
             fit_tokenizer(&mut db, cas, pool, FitOptions { seed, per_million, vocab_size }, jobs).await?
         }
