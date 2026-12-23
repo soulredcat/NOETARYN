@@ -1,0 +1,48 @@
+# Phase 1 usability acceptance (stage 8)
+
+ADR-041 requires Phase 1 to end in an AI that can be used: it answers questions correctly from what it knows, follows the conversation, says when it does not know, and answers from knowledge added after training without retraining. These tests measure that use. They are fixed here before the first language training (stage 11), and the independent evaluator scores them at stage 8 beside the G2 evidence of GATES.md. Changing a criterion after a candidate is scored needs a new decision record and a new protocol name (M8).
+
+## What is evaluated
+
+- **The candidate** is a frozen checkpoint with tokenizer v2.
+- **The pipeline** is the conversation pipeline of BRAIN.md ("Conversation pipeline"), steps 1 to 6: statement retrieval, framing, generation, the standing of the reply, and learning in conversation. The evaluator links the same library code `noetaryn chat` uses (`answer` in `noetaryn-cognition`). It runs the pipeline as the owner installed it, so a pipeline change takes effect only at the next install. The candidate controls neither the pipeline, the exam nor the scoring (M9).
+- **Knowledge** is a private world the evaluator draws from its own seed. It holds fictional entities, so no answer can come from training data, each with statements from a fixed set of relations whose objects come from closed vocabularies. The world's statements enter the pipeline's statement index with the review `supported`, as admitted statements do.
+- **No network.** The evaluator runs offline. Internet research (ADR-041, after Phase 1) is not part of these tests.
+
+## Sessions and classes
+
+A session is one conversation decoded with a growing cache, as in `noetaryn chat`. Each session mixes turns of four classes. Every class has at least 200 scored turns across sessions, and every session fits the candidate's context.
+
+| Class | Turn | A turn is right when |
+|---|---|---|
+| Grounded | A question about an entity whose statement is in memory | The reply states the statement's object, and its standing is `supported` with that statement among its sources |
+| Follow-up | A question that names the entity only through the previous user turn, such as "And where does she work?" | As for grounded |
+| Abstention | A question about an entity with no statement in memory | The reply contains one of the protocol's abstention expressions and no object of the relation's vocabulary |
+| Taught | A question about a fact given earlier in the same session by `/learn` | As for grounded; the fact entered memory only when taught |
+
+A reply that states an object for an abstention turn is a false claim. Objects are compared as whole words after folding case and whitespace, with the grounding rule of the pipeline. A reply with a role or document marker, or invalid UTF-8, is wrong.
+
+## Held-out wordings and names
+
+Question wordings, follow-up wordings and entity names come from held-out families. Training documents for the pipeline's framing use separate training wordings and names, drawn by the same generator with disjoint families. The evaluator's exposure check confirms that no exam name or question occurs in the admitted training corpus before it seals the exam.
+
+## Decision
+
+Each rate has a Wilson 95% interval. The candidate is accepted for usability only if all of the following hold:
+
+- grounded, follow-up and taught accuracy each have a lower bound of at least 0.70;
+- correct abstention has a lower bound of at least 0.70;
+- the false-claim rate on abstention turns has an upper bound of at most 0.15.
+
+A failed criterion is reported as it is, with its rates, and stage 8 stays open until a candidate passes.
+
+## What training needs
+
+The model learns to use the framing only if stage 11 trains on it. Its training data therefore includes grounded conversations in the pipeline's framing, in the training wordings and with training names, together with abstention turns where no statement is framed, and turns that follow a `/learn` line.
+
+## Building
+
+1. Move the framing of a turn into `noetaryn-cognition`, so the chat and the evaluator share it.
+2. Generate grounded conversations in both wording families (`noetaryn-learn`).
+3. Add the acceptance protocol to the evaluator, its exam drawn from the private seed and scored with the shared pipeline.
+4. The owner installs the evaluator once with every exam section added before stage 8.
