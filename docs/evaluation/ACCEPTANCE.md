@@ -69,3 +69,5 @@ After one coverage of grounded conversations beside the human dialogue sets (EXP
 
 With twelve training wordings per attribute (EXPERIMENTS.md E015), seed 9002 gave grounded 69.8%, follow-up 70.4%, taught 69.4%, abstention 97.2% and false claims 0.21%. The first three still fail, their Wilson lower bounds being 66–69%. Nine of the twelve held-out wordings were answered right in 74.8–100% of grounded turns; the three whose key word no training question holds ("birthplace", "specialization", "hold a position") in at most 5.3%.
 
+With general-language replay during tuning (EXPERIMENTS.md E016), seed 9003 gave grounded 71.1%, follow-up 75.4%, taught 71.0%, abstention 97.1% and false claims 0.44%. Follow-up passes; grounded and taught still fail, their Wilson lower bounds being 69.8% and 68.0%.
+

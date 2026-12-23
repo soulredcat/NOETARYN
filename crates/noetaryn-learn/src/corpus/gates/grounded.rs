@@ -16,7 +16,7 @@ use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
 use super::biography::{sentence, template};
-use super::{people, training_follow_ups, Attribute, BioWorld, Person, ATTRIBUTES};
+use super::{people, training_follow_up, Attribute, BioWorld, Person, ATTRIBUTES};
 use crate::support::rng::Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -88,12 +88,11 @@ pub fn people_of(rng: &mut Rng, world: &BioWorld, count: usize, held_out: bool, 
 /// A follow-up asking `attribute` of the person the previous question
 /// named: one of many wordings in the training family, one of two in the
 /// held-out family.
-fn follow_up(rng: &mut Rng, attribute: Attribute, held_out: bool) -> &'static str {
+fn follow_up(rng: &mut Rng, attribute: Attribute, held_out: bool) -> String {
     if !held_out {
-        let forms = training_follow_ups(attribute);
-        return forms[rng.index(forms.len())];
+        return training_follow_up(rng, attribute);
     }
-    match (attribute, template(rng, true)) {
+    let held: &str = match (attribute, template(rng, true)) {
         (Attribute::BirthDate, 2) => "And on what date were they born?",
         (Attribute::BirthDate, _) => "And what day is their birthday?",
         (Attribute::BirthCity, 2) => "And what is their birthplace?",
@@ -106,7 +105,8 @@ fn follow_up(rng: &mut Rng, attribute: Attribute, held_out: bool) -> &'static st
         (Attribute::Employer, _) => "And where did they hold a position?",
         (Attribute::EmployerCity, 2) => "And in which city was their workplace?",
         (Attribute::EmployerCity, _) => "And to which city did they go to work?",
-    }
+    };
+    held.to_owned()
 }
 
 /// One session over `known` people in memory, one of whose facts is
@@ -139,7 +139,7 @@ pub fn session(rng: &mut Rng, world: &BioWorld, known: &[Person], absent: &[Pers
             Some(i) => {
                 let p = &known[i];
                 let v = p.value(world, attribute);
-                let question = if class == TurnClass::FollowUp { follow_up(rng, attribute, cfg.held_out).to_owned() } else { super::question(rng, world, p, attribute, cfg.held_out).0 };
+                let question = if class == TurnClass::FollowUp { follow_up(rng, attribute, cfg.held_out) } else { super::question(rng, world, p, attribute, cfg.held_out).0 };
                 let who = if class == TurnClass::FollowUp { p.first.clone() } else { p.name() };
                 Event::Ask { class, attribute, question, reply: sentence(attribute, template(rng, cfg.held_out), &who, &v), object: Some(v) }
             }

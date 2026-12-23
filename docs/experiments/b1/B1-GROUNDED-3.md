@@ -25,3 +25,7 @@ Everything else is round 2's: the token manifest `2da9cc07…` and its admission
 - **R2.** General bits per byte of the final checkpoint on E010's internal general split (6,418 documents, `validate-corpus` in FP32), beside E010's 0.9703, E011's 1.4590 and round 2's 1.5885.
 
 A candidate that meets A1–A5 is the stage 8 candidate. Replay enters stage 11's tuning recipe if R2 is below round 2's 1.5885 and no class rate on seed 9003 falls below round 2's Wilson lower bound on seed 9002 (grounded 68.5%, follow-up 67.1%, taught 66.2%, abstention 96.4%) or false claims rise above its upper bound (0.50%). Otherwise the outcome is reported with the class rates, the wording breakdown and R2, and the next step is decided from them.
+
+## Outcome (2026-12-23)
+
+Recorded as EXPERIMENTS.md E016. On seed 9003: grounded 71.1%, follow-up 75.4%, taught 71.0%, abstention 97.1%, false claims 0.44%. Follow-up (A2), abstention (A4) and false claims (A5) passed; grounded (A1, lower bound 69.79%) and taught (A3, 67.95%) failed. R1: 0.7123. R2: 1.3871, below round 2's 1.5885. Replay entered stage 11's tuning recipe by the rule above. Round 4 is registered in B1-GROUNDED-4.md.

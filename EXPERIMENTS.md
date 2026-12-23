@@ -709,3 +709,23 @@ Status: **completed; A4 and A5 passed, A1–A3 failed narrowly.** Binaries built
 
 - **Failure analysis** (seed 9002 replies). Nine of the twelve held-out question wordings were answered right in 74.8–100% of grounded turns. Three were answered right in at most 5.3%: "Where did NAME hold a position?" (1.5%; answered with the work city), "What is the birthplace of NAME?" (2.4%; answered with the birth date) and "What was the specialization of NAME?" (5.3%; answered with another attribute); their follow-ups failed likewise. Each turns on a word that no training question holds. The wrong replies give the attribute of the training wording that looks most like the question: "What is the birth date of NAME?" for "birthplace", "Where did NAME have a job?" for "hold a position". By attribute over the three classes, birth date, university and work city questions were answered right in 79–100% of turns, birth city, major and employer questions in 45–53%.
 - **Reading.** The wider family removed most of round 1's failures, and what remains depends on knowing what a word means. Tuning moved general language further from the base (1.5885 against 0.9703), and that knowledge comes from pretraining. Round 3 ([B1-GROUNDED-3.md](docs/experiments/b1/B1-GROUNDED-3.md)) tests whether replaying general language during tuning keeps it.
+
+## E016 — B1 grounded conversation tuning, round 3: general-language replay (b1-grounded-3)
+Pre-registered in [B1-GROUNDED-3.md](docs/experiments/b1/B1-GROUNDED-3.md) before any weight update. Candidate-side measurement only; the independent evaluator has not scored it.
+
+Status: **completed; A2, A4 and A5 passed, A1 and A3 failed narrowly; replay entered the tuning recipe.** Binaries built at revision `d6bb6c1`, one attempt. The pipeline first stopped before drawing the exam: its probe specification still held the thresholds that revision `103a5be` made constants of the evaluator, and the probe refused it. It resumed with the same exam size and no thresholds.
+- **Run.** Round 2's token manifest `2da9cc07…` and tuning seed; 9,863 steps from the E011 checkpoint with `--replay-per-million 85000`; 2,541.7 seconds including three validations of the general split; 40,398,848 positions of which 13,664,974 supervised (1,402 per step against 1,391 expected). Final checkpoint `bfecf9ad…`.
+- **R1.** Assistant validation (70 dialogues): 0.7123 bits per byte, against E011's 0.6966 and round 2's 0.7331 on the same split.
+- **R2.** On E010's 6,418-document general split: 1.3871 bits per byte, against 0.9703 for E010, 1.4590 for E011 and 1.5885 for round 2. On the run's own general split (6,230 documents): 1.3921, 1.3832 and 1.3772 at steps 3,300, 6,600 and 9,863.
+- **Acceptance probe**, round 2's specification:
+
+| Class | Round 2 (9002) | Round 3, 9003 (primary) | Wilson 95% | Round 3, 9002 | Criterion |
+|---|---|---|---|---|---|
+| Grounded | 69.8% | 71.1% | 69.8–72.3% | 71.4% | fails (lower bound 69.79%) |
+| Follow-up | 70.4% | 75.4% | 72.3–78.2% | 74.6% | passes |
+| Taught | 69.4% | 71.0% | 68.0–73.9% | 72.1% | fails |
+| Abstention | 97.2% | 97.1% | 96.3–97.7% | 97.0% | passes |
+| False claims on abstention turns | 0.21% | 0.44% | 0.24–0.81% | 0.77% | passes |
+
+- **Wordings** (seed 9003). "What was the specialization of NAME?" rose from 5.3% to 27.0% of grounded turns, its follow-up from 31% to 53%, and the "birthplace" follow-up from 19% to 51%. "What is the birthplace of NAME?" reached 9.4%; "Where did NAME hold a position?" stayed at 1.4%, answered with the work city.
+- **Decision.** R2 is below round 2's and no class fell below round 2's Wilson lower bound or above its false-claim bound, so replay enters stage 11's tuning recipe. Round 4 ([B1-GROUNDED-4.md](docs/experiments/b1/B1-GROUNDED-4.md)) tests more replay and composed question wordings, each against this round.

@@ -6,8 +6,61 @@
 //! two wordings of `question` and `follow_up` that exams use, and no
 //! training wording uses a word of [`HELD_OUT_WORDS`], so an exam still
 //! measures generalization to words the questions of training never held.
+//!
+//! Each wording of a hand-written family belongs to one attribute, so its
+//! frame alone can tell a model which statement is asked. Composed wordings
+//! (docs/experiments/b1/B1-GROUNDED-4.md) put every frame with every
+//! attribute's nouns, so only the noun does; they hold no word the
+//! hand-written family does not.
+
+use crate::support::rng::Rng;
 
 use super::Attribute;
+
+/// Frames of the composed questions: `{x}` is a noun of the attribute.
+pub const QUESTION_FRAMES: [&str; 8] = [
+    "What is the {x} of {n}?", "Do you know the {x} of {n}?", "Can you tell me the {x} of {n}?", "Tell me the {x} of {n}.",
+    "What does memory say about the {x} of {n}?", "Name the {x} of {n}.", "What is known about the {x} of {n}?", "What {x} is recorded for {n}?",
+];
+
+/// Frames of the composed follow-ups.
+pub const FOLLOW_UP_FRAMES: [&str; 4] = ["And what is their {x}?", "And do you know their {x}?", "And what about their {x}?", "And can you tell me their {x}?"];
+
+/// The nouns that name `attribute` in composed wordings.
+pub fn nouns(attribute: Attribute) -> &'static [&'static str] {
+    match attribute {
+        Attribute::BirthDate => &["birth date", "date of birth"],
+        Attribute::BirthCity => &["city of birth", "birth city", "hometown"],
+        Attribute::University => &["university", "alma mater", "college"],
+        Attribute::Major => &["major", "field of study", "academic discipline", "course of study", "degree subject"],
+        Attribute::Employer => &["company", "firm", "organization"],
+        Attribute::EmployerCity => &["city of work", "city of employment"],
+    }
+}
+
+/// Every composed wording of `attribute` in `frames`.
+pub fn composed(frames: &[&str], attribute: Attribute) -> Vec<String> {
+    frames.iter().flat_map(|f| nouns(attribute).iter().map(move |x| f.replace("{x}", x))).collect()
+}
+
+/// A training question of `attribute`: a hand-written or a composed
+/// wording with equal probability, each drawn uniformly.
+pub fn training_question(rng: &mut Rng, attribute: Attribute) -> String {
+    draw(rng, training_questions(attribute), &QUESTION_FRAMES, attribute)
+}
+
+/// A training follow-up of `attribute`, drawn as [`training_question`].
+pub fn training_follow_up(rng: &mut Rng, attribute: Attribute) -> String {
+    draw(rng, training_follow_ups(attribute), &FOLLOW_UP_FRAMES, attribute)
+}
+
+fn draw(rng: &mut Rng, written: &[&str], frames: &[&str], attribute: Attribute) -> String {
+    if rng.chance(0.5) {
+        return written[rng.index(written.len())].to_owned();
+    }
+    let x = nouns(attribute);
+    frames[rng.index(frames.len())].replace("{x}", x[rng.index(x.len())])
+}
 
 /// Words of the held-out wordings that no training wording of the original
 /// family used, with their inflections. Training wordings never contain

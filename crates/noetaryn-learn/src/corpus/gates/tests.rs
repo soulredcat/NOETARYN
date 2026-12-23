@@ -342,16 +342,44 @@ fn training_wordings_never_use_the_held_out_words() {
     // Each base form comes from a held-out wording; the rest are inflections.
     let bases = ["day", "birthday", "birthplace", "grow", "graduate", "attend", "specialization", "employer", "hold", "position", "workplace", "go"];
     assert!(bases.iter().all(|w| HELD_OUT_WORDS.contains(w) && held_out_words.contains(*w)), "{held_out_words:?}");
+    let written: BTreeSet<String> = ATTRIBUTES.iter().flat_map(|&a| training_questions(a).iter().chain(training_follow_ups(a))).flat_map(|f| wording_words(f)).collect();
     for a in ATTRIBUTES {
-        let forms: Vec<&str> = training_questions(a).iter().chain(training_follow_ups(a)).copied().collect();
-        assert_eq!(forms.iter().collect::<BTreeSet<_>>().len(), forms.len(), "{a:?}: distinct wordings");
+        let (questions, follow_ups) = (composed(&QUESTION_FRAMES, a), composed(&FOLLOW_UP_FRAMES, a));
+        let written_forms = training_questions(a).iter().map(|f| f.to_string());
+        let forms: Vec<String> = written_forms.chain(questions.iter().cloned()).chain(training_follow_ups(a).iter().map(|f| f.to_string())).chain(follow_ups.iter().cloned()).collect();
+        for family in [training_questions(a), training_follow_ups(a)] {
+            assert_eq!(family.iter().collect::<BTreeSet<_>>().len(), family.len(), "{a:?}: distinct wordings");
+        }
+        let first_follow_up = training_questions(a).len() + questions.len();
         for (i, form) in forms.iter().enumerate() {
             let words = wording_words(form);
             assert!(HELD_OUT_WORDS.iter().all(|w| !words.contains(*w)), "{form} uses a held-out word");
             assert!(held_out.iter().all(|h| wording_words(h) != words), "{form} rewords a held-out wording");
-            let follow = i >= training_questions(a).len();
+            assert!(words.is_subset(&written), "{form} holds a word no hand-written training wording holds");
+            let follow = i >= first_follow_up;
             assert_eq!(noetaryn_cognition::answer::refers_back(form), follow, "{form}: only follow-ups refer back");
             assert_eq!(form.contains("{n}"), !follow, "{form}");
         }
+    }
+}
+
+#[test]
+fn composed_wordings_put_every_frame_with_every_attribute() {
+    let mut rng = Rng::stream(9, "composed");
+    for a in ATTRIBUTES {
+        let questions: BTreeSet<String> = composed(&QUESTION_FRAMES, a).into_iter().collect();
+        assert_eq!(questions.len(), QUESTION_FRAMES.len() * nouns(a).len());
+        // Hand-written wordings that no frame composes are drawn only from
+        // the hand-written half.
+        let only_written = training_questions(a).iter().filter(|f| !questions.contains(**f)).count();
+        let expected = 4000 * only_written / (2 * training_questions(a).len());
+        let (mut written, mut seen) = (0usize, BTreeSet::new());
+        for _ in 0..4000 {
+            let q = training_question(&mut rng, a);
+            if questions.contains(&q) { seen.insert(q); } else { assert!(training_questions(a).contains(&q.as_str())); written += 1; }
+        }
+        assert_eq!(seen, questions, "{a:?}: every composed wording is drawn");
+        assert!(written.abs_diff(expected) < 200, "{a:?}: half the questions are hand-written ({written}, expected {expected})");
+        assert!(composed(&FOLLOW_UP_FRAMES, a).contains(&training_follow_up(&mut Rng::stream(3, "f"), a)) || training_follow_ups(a).contains(&training_follow_up(&mut Rng::stream(3, "f"), a).as_str()));
     }
 }

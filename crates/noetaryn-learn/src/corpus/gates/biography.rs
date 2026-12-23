@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::training_questions;
+use super::training_question;
 use crate::support::rng::Rng;
 
 /// The attributes of a person, in biography order.
@@ -232,8 +232,7 @@ pub fn question(rng: &mut Rng, world: &BioWorld, p: &Person, attribute: Attribut
             (Attribute::EmployerCity, _) => format!("To which city did {n} go to work?"),
         }
     } else {
-        let forms = training_questions(attribute);
-        forms[rng.index(forms.len())].replace("{n}", &n)
+        training_question(rng, attribute).replace("{n}", &n)
     };
     (q, p.value(world, attribute))
 }
