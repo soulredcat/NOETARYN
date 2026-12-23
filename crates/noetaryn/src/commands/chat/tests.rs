@@ -2,6 +2,11 @@
 use std::io::Cursor;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::Arc;
+
+use noetaryn_catalog::database::testcluster::TestCluster;
+use noetaryn_catalog::Catalog;
+use noetaryn_cognition::conversation::{RecordHeader, RecordTurn, Stop};
 
 use noetaryn_cognition::answer::{Statement, StatementIndex};
 use noetaryn_cognition::reviewed::ReviewStatus;
@@ -87,6 +92,8 @@ fn args(dir: &Path, checkpoint: &str, record: Option<&str>) -> ChatArgs {
         max_seconds: 30.0,
         record: record.map(|r| dir.join(r)),
         memory_top: 4,
+        learn_as: None,
+        retain_days: 365,
         device: 0,
     }
 }
@@ -122,8 +129,8 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
         return;
     }
     let mut out = Vec::new();
-    let none = memory(&[]);
-    converse(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), &none, Cursor::new("hello there\n\nhow are you\n"), &mut out).unwrap();
+    let mut none = memory(&[]);
+    converse(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), &mut none, None, Cursor::new("hello there\n\nhow are you\n"), &mut out).unwrap();
     let lines: Vec<&str> = std::str::from_utf8(&out).unwrap().lines().collect();
     assert_eq!(lines.len(), 4, "a reply and its standing per non-empty line: {lines:?}");
     assert_eq!((lines[1], lines[3]), ("# unverified", "# unverified"));
@@ -152,9 +159,9 @@ fn a_conversation_decodes_like_the_cpu_model_and_is_recorded() {
 
     // The untrained model cannot state the exact value, so the Brain does.
     let mut out = Vec::new();
-    converse(&args(dir.path(), "v2.safetensors", None), &none, Cursor::new("what is 17 * 23\n"), &mut out).unwrap();
+    converse(&args(dir.path(), "v2.safetensors", None), &mut none, None, Cursor::new("what is 17 * 23\n"), &mut out).unwrap();
     assert_eq!(std::str::from_utf8(&out).unwrap(), "The exact value is 391.\n# exact 391 (corrected)\n");
-    let refused = |a: &ChatArgs, input: &str| converse(a, &none, Cursor::new(input.to_owned()), Vec::new()).is_err();
+    let refused = |a: &ChatArgs, input: &str| converse(a, &mut memory(&[]), None, Cursor::new(input.to_owned()), Vec::new()).is_err();
     assert!(refused(&args(dir.path(), "v2.safetensors", Some("talk.jsonl")), "hi\n"), "a record is never overwritten");
     assert!(refused(&args(dir.path(), "v2.safetensors", None), &format!("{}\n", "you are ".repeat(80))), "past the context");
     fixture(dir.path(), false);
@@ -175,5 +182,46 @@ fn turn_reader_bounds_bytes_and_preserves_line_behavior() {
     let directory = tempfile::tempdir().unwrap();
     let mut a = args(directory.path(), "absent.safetensors", None);
     a.max_seconds = f64::INFINITY;
-    assert!(converse(&a, &memory(&[]), Cursor::new("hello\n"), Vec::new()).unwrap_err().to_string().contains("finite"));
+    assert!(converse(&a, &mut memory(&[]), None, Cursor::new("hello\n"), Vec::new()).unwrap_err().to_string().contains("finite"));
+}
+
+#[test]
+fn taught_facts_pass_admission_and_join_the_memory() {
+    assert_eq!(taught("hello"), None);
+    assert_eq!(taught("/learning a | b | c"), None);
+    assert_eq!(taught("/learn a | b | c"), Some(Ok(["a", "b", "c"])));
+    let Some(cluster) = TestCluster::start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (bpe, layout, _) = fixture(dir.path(), true);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async { Catalog::connect(&cluster.spec("noetaryn")).await.unwrap().migrate().await.unwrap() });
+    // The recorded exchange every taught fact cites.
+    let checkpoint = dir.path().join("v2.safetensors");
+    let record = dir.path().join("talk.jsonl");
+    let now = unix_ms().unwrap();
+    let header = RecordHeader::new(Digest::of(&std::fs::read(&checkpoint).unwrap()), bpe.digest(), 0, now, layout.config.ctx,
+        Sampling { temperature: 0.0, top_p: 1.0, seed: 1 }, Limits { max_new: 6, max_seconds: 30.0 }).unwrap();
+    let mut recorder = Recorder::create(&record, &header).unwrap();
+    recorder.turn(&RecordTurn::User { text: "hello there".into(), recorded_unix_ms: Some(now) }).unwrap();
+    recorder.turn(&RecordTurn::Assistant { text: "hello".into(), tokens: 1, stop: Stop::EndOfTurn, recorded_unix_ms: Some(now + 1), seconds: 0.1 }).unwrap();
+    let cas = Arc::new(LocalCas::open(dir.path().join("cas"), CasOptions::default()).unwrap());
+    let mut learner = Learner::open(&cluster.spec("noetaryn"), cas.clone(), &checkpoint, "fixture owner", 30, record).unwrap();
+    let mut memory = memory(&[]);
+    let mut teach_line = |line: &str, exchanges| teach(Some(&mut learner), &mut memory, line, taught(line).unwrap(), exchanges);
+    assert_eq!(teach_line("/learn Ada Lovelace | birth year | 1815", 0), "# not learned: the conversation has no exchange to cite yet");
+    let learned = teach_line("/learn Ada Lovelace | birth year | 1815", 1);
+    assert!(learned.starts_with("# learned "), "{learned}");
+    let duplicate = teach_line("/learn Ada Lovelace | birth year | 1815", 1);
+    assert!(duplicate.starts_with("# not learned: ") && duplicate.contains("duplicate"), "{duplicate}");
+    let conflict = teach_line("/learn Ada Lovelace | birth year | 1816", 1);
+    assert!(conflict.starts_with("# not learned: ") && conflict.contains("conflicts with active claims"), "{conflict}");
+    assert_eq!(teach_line("/learn two | parts", 1), "# not learned: write /learn subject | relation | object");
+    let hits = memory.retrieve("What is the birth year of Ada Lovelace?");
+    assert_eq!((hits.len(), hits[0].object.as_str(), hits[0].status), (1, "1815", ReviewStatus::Supported));
+    assert!(teach(None, &mut memory, "/learn a | b | c", Ok(["a", "b", "c"]), 1).contains("--learn-as"));
+    let reloaded = runtime.block_on(async {
+        let mut catalog = Catalog::open_read_only(&cluster.spec("noetaryn")).await.unwrap();
+        Memory::load(&mut catalog, cas, 4).await.unwrap()
+    });
+    assert_eq!(reloaded.index.len(), 1, "the learned fact persists in the catalog");
 }

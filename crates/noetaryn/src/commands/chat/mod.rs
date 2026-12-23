@@ -11,6 +11,7 @@
 //! engine holds one sequence. Conversations are recorded only on request.
 
 mod command;
+mod learn;
 mod memory;
 mod record;
 mod session;
@@ -19,6 +20,7 @@ mod tests;
 
 pub use command::*;
 use noetaryn_cognition::conversation::{Limits, Sampling};
+use learn::*;
 pub(crate) use memory::*;
 use record::*;
 use crate::decoder::Sampler;

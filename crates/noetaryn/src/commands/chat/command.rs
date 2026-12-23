@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The `chat` command: arguments, loading the checkpoint, its tokenizer and
 //! the catalog's statements, and the loop of turns. Each reply is followed
-//! by a line `# <standing>` with the exact value or the sources it rests on.
+//! by a line `# <standing>` with the exact value or the sources it rests on;
+//! a `/learn` line is answered by a line saying whether the fact was learned.
 
 use std::borrow::Cow;
 use std::fs;
@@ -49,6 +50,13 @@ pub struct ChatArgs {
     /// Admitted statements framed into each turn.
     #[arg(long, default_value_t = 4)]
     pub memory_top: usize,
+    /// Accept `/learn subject | relation | object` lines, reviewed by this
+    /// name; needs --record, whose conversation each fact cites.
+    #[arg(long, requires = "record")]
+    pub learn_as: Option<String>,
+    /// Days a taught fact and its conversation are retained.
+    #[arg(long, default_value_t = 365)]
+    pub retain_days: u64,
     /// CUDA device ordinal.
     #[arg(long, default_value_t = 0)]
     pub device: usize,
@@ -62,11 +70,36 @@ pub fn run(a: &ChatArgs) -> io::Result<()> {
     let spec = ConnectionSpec::from_env().map_err(io::Error::other)?;
     let cas: Arc<LocalCas> = Arc::new(LocalCas::open(&a.cas, Default::default()).map_err(io::Error::other)?);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let memory = runtime.block_on(async {
+    let mut memory = runtime.block_on(async {
         let mut catalog = Catalog::open_read_only(&spec).await.map_err(io::Error::other)?;
-        Memory::load(&mut catalog, cas, a.memory_top).await
+        Memory::load(&mut catalog, cas.clone(), a.memory_top).await
     })?;
-    converse(a, &memory, io::stdin().lock(), io::stdout().lock())
+    let mut learner = match (&a.learn_as, &a.record) {
+        (Some(reviewer), Some(record)) => Some(Learner::open(&spec, cas, &a.checkpoint, reviewer, a.retain_days, record.clone())?),
+        _ => None,
+    };
+    converse(a, &mut memory, learner.as_mut(), io::stdin().lock(), io::stdout().lock())
+}
+
+/// The answer to a `/learn` line; a refused fact leaves the conversation
+/// going.
+pub(super) fn teach(learner: Option<&mut Learner>, memory: &mut Memory, line: &str, parts: Result<[&str; 3], &str>, exchanges: usize) -> String {
+    let parts = match parts {
+        Ok(parts) => parts,
+        Err(usage) => return format!("# not learned: {usage}"),
+    };
+    let Some(learner) = learner else { return "# not learned: start chat with --learn-as and --record to teach facts".into() };
+    if exchanges == 0 {
+        return "# not learned: the conversation has no exchange to cite yet".into();
+    }
+    match learner.learn(line, parts) {
+        Ok(s) => {
+            let line = format!("# learned {}", &s.manifest.to_hex()[..12]);
+            memory.index.insert(s);
+            line
+        }
+        Err(e) => format!("# not learned: {e}"),
+    }
 }
 
 /// `exact <value>`, marked when the reply was corrected, or the standing
@@ -103,7 +136,7 @@ pub(super) fn read_turn(input: &mut impl BufRead, max_bytes: usize) -> io::Resul
 
 /// The conversation of the lines of `input`: to `output`, each reply on
 /// one line and its standing on the next.
-pub fn converse(a: &ChatArgs, memory: &Memory, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+pub fn converse(a: &ChatArgs, memory: &mut Memory, mut learner: Option<&mut Learner>, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     let sampling = Sampling { temperature: a.temperature, top_p: a.top_p, seed: a.seed };
     sampling.validate().map_err(invalid)?;
     let limits = Limits { max_new: a.max_new, max_seconds: a.max_seconds };
@@ -125,9 +158,15 @@ pub fn converse(a: &ChatArgs, memory: &Memory, mut input: impl BufRead, mut outp
         None => None,
     };
     let mut session = Session::new(engine, &bpe, identity, Sampler::new(sampling), limits, ctx)?;
+    let mut exchanges = 0;
     while let Some(line) = read_turn(&mut input, max_bytes)? {
         let text = line.trim_end();
         if text.is_empty() {
+            continue;
+        }
+        if let Some(parts) = taught(text) {
+            writeln!(output, "{}", teach(learner.as_deref_mut(), memory, text, parts, exchanges))?;
+            output.flush()?;
             continue;
         }
         let received_unix_ms = recorder.as_ref().map(|_| unix_ms()).transpose()?;
@@ -139,6 +178,7 @@ pub fn converse(a: &ChatArgs, memory: &Memory, mut input: impl BufRead, mut outp
             r.turn(&RecordTurn::User { text: text.to_owned(), recorded_unix_ms: received_unix_ms })?;
             r.turn(&RecordTurn::Assistant { text: reply.text, recorded_unix_ms: Some(unix_ms()?),
                 tokens: reply.tokens, stop: reply.stop, seconds: reply.seconds })?;
+            exchanges += 1;
         }
     }
     Ok(())
