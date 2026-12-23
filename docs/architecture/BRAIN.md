@@ -259,6 +259,7 @@ Every user turn passes through one pipeline, so the systems are integrated and t
 4. **Verification.** A question holding one arithmetic expression is answered by the exact engine, and a reply that contradicts the exact value is replaced by it. Any other reply takes the strongest review among the retrieved statements it is grounded in, or is marked unverified.
 5. **The answer.** The reply, its standing and its sources reach the user.
 6. **Learning.** A fact the user gives the Brain to keep becomes a semantic record citing the conversation. The admission engine of stage 6 decides it inside the catalog's transaction, and it is retrievable at the next turn without retraining.
+7. **Research when unknown.** When retrieval grounds nothing, the Brain fetches pages from the internet whose terms permit it (ADR-041). Pages are admitted with their provenance and rights, their passages answer the turn with sources, and claims drawn from them start uncertain until independent sources corroborate them. Steps 6 and 7 share one admission path.
 
 Built: steps 1 to 5 for semantic statements. `noetaryn chat` loads the catalog's current admitted statements when it starts, frames the ones retrieved for each turn, and prints each reply with a line naming its standing and its sources (`answer` in `noetaryn-cognition`). Episodes in step 1 and learning in step 6 come next.
 
