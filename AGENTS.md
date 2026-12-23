@@ -325,7 +325,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `db/migrations/` | Forward-only SQL migrations; applied files are pinned by SHA-256 and never edited |
 | `docs/` | Documentation, one subfolder per subject |
 | `docs/architecture/` | System design: architecture, technology audit, Brain design, neural backbone, knowledge admission, acceleration, storage, data, languages |
-| `docs/evaluation/` | Evaluation design, the independent evaluator, research gates |
+| `docs/evaluation/` | Evaluation design, the independent evaluator, research gates, Phase 1 acceptance and stage 8 qualification |
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/experiments/b1/` | Pre-registrations of the B1 Transformer runs: pilot, base, dialogue and the rounds of grounded tuning |
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |

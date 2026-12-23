@@ -10,7 +10,7 @@
 | G5 | General intelligence research | New hypotheses, broad unseen environments and independent capability/safety studies | Separate authorized project scope |
 | G6 | Potential advanced intelligence research | New risk assessment, external review, new authorization | Not authorized by this bootstrap |
 
-G0–G4 are engineering/research milestones, not percentages of progress to AGI. G5/G6 are research directions, not an executable automatic plan. No gate authorizes autonomous changes to a running model. Model evolution is conducted by human-managed, bounded experimental jobs with immutable inputs and independent evaluation.
+G0–G4 are engineering/research milestones, not percentages of progress to AGI. G5/G6 are research directions, not an executable automatic plan. No gate authorizes autonomous changes to a running model. Model evolution is conducted by bounded experimental jobs with immutable inputs and independent evaluation, each registered before it runs; they are authorized by records of their gate evidence (ADR-043), never by the model.
 
 ## G1 backlog (conditional)
 1. Define data manifest and reject unknown rights or split collisions; write fixtures and audits.
