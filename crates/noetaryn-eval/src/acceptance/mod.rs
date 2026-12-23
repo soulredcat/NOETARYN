@@ -5,12 +5,15 @@
 //! answered by the frozen candidate turn by turn with its own replies in
 //! the history:
 //! - `exam`: the protocol's parameters and the drawn sessions;
-//! - `score`: the judgement of each reply and the decision.
+//! - `score`: the judgement of each reply and the decision;
+//! - `protocol`: the registered candidate and exam parameters.
 
 mod exam;
+mod protocol;
 mod score;
 #[cfg(test)]
 mod tests;
 
 pub use exam::*;
+pub use protocol::*;
 pub use score::*;

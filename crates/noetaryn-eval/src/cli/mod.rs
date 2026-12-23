@@ -6,12 +6,12 @@
 mod args;
 mod candidate;
 mod common;
-mod conversation;
 mod declared;
 mod dispatch;
 mod log;
 mod memory;
 mod pools;
+mod protocols;
 mod verify;
 
 use candidate::Score;

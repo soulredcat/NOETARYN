@@ -19,7 +19,7 @@ use noetaryn_store::Digest;
 use noetaryn_store::formats::safetensors::MAX_HEADER_BYTES;
 use serde_json::{json, Value};
 
-use super::*;
+use crate::cli::*;
 
 const MAX_BINDING_BYTES: u64 = 8 << 20;
 const MAX_QUESTIONS_BYTES: u64 = 64 << 20;
@@ -60,7 +60,7 @@ impl DeclaredConversation {
     }
 }
 
-pub(super) fn declare(state: &State, name: &str) -> io::Result<()> {
+pub(in crate::cli) fn declare(state: &State, name: &str) -> io::Result<()> {
     let _lock = state.lock()?;
     let bytes = read_stdin(MAX_BINDING_BYTES)?;
     let binding: ConversationBinding = serde_json::from_slice(&bytes).map_err(|e| invalid(format!("conversation binding: {e}")))?;
@@ -120,7 +120,7 @@ fn authored_questions(state: &State, name: &str) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn seal(state: &State, name: &str) -> io::Result<()> {
+pub(in crate::cli) fn seal(state: &State, name: &str) -> io::Result<()> {
     let _lock = state.lock()?;
     let d = DeclaredConversation::open(state, name)?;
     let entries = d.entries()?;
@@ -155,7 +155,7 @@ pub(super) fn seal(state: &State, name: &str) -> io::Result<()> {
     }))
 }
 
-pub(super) fn score(state: &State, name: &str, role: &str, label: &str) -> io::Result<()> {
+pub(in crate::cli) fn score(state: &State, name: &str, role: &str, label: &str) -> io::Result<()> {
     check_name("label", label, 64)?;
     let _lock = state.lock()?;
     let d = DeclaredConversation::open(state, name)?;
@@ -209,7 +209,7 @@ pub(super) fn score(state: &State, name: &str, role: &str, label: &str) -> io::R
     }))
 }
 
-pub(super) fn decide(state: &State, name: &str) -> io::Result<()> {
+pub(in crate::cli) fn decide(state: &State, name: &str) -> io::Result<()> {
     let _lock = state.lock()?;
     let d = DeclaredConversation::open(state, name)?;
     let entries = d.entries()?;
@@ -230,7 +230,7 @@ pub(super) fn decide(state: &State, name: &str) -> io::Result<()> {
     d.record(state, "decision-conversation", json!({"exam": {"sha256": d.binding.protocol.questions_sha256}, "receipts": receipts, "outcome": outcome}))
 }
 
-pub(super) fn status(state: &State, name: &str) -> io::Result<()> {
+pub(in crate::cli) fn status(state: &State, name: &str) -> io::Result<()> {
     let d = DeclaredConversation::open(state, name)?;
     let entries = d.entries()?;
     let roles: BTreeMap<_, _> = d.binding.protocol.roles.iter().map(|(name, role)| {

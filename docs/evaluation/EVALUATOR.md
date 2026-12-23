@@ -44,6 +44,7 @@ The statement kinds are:
 - `declare-semantic-recall`, `seal-semantic-recall`, `score-semantic-recall`: the B3 reviewed-graph conditioned recall protocol, frozen candidate, sealed inventory, context accounting and aggregate answer outcomes.
 - `declare-procedure-transfer`, `seal-procedure-transfer`, `score-procedure-transfer`: the B3 independent native procedural retrieval and matched frozen transfer protocol, sealed inventory and aggregate context, accuracy and cost outcomes.
 - `declare-persistent-retention`, `seal-persistent-retention`, `score-persistent-retention`: the B3 frozen episodic retention protocol, sealed baseline and matched growth inventories, literal evidence audit and paired aggregate outcomes.
+- `declare-acceptance`, `seal-acceptance`, `score-acceptance`: the Phase 1 usability acceptance protocol, the digest of the drawn sessions, the registered checkpoint and the class rates with the decision.
 - `declare-retention`, `seal-retention`, `score-retention`: the B3 frozen working-context comparison, private paired trial identity, registered checkpoint and aggregate recall outcomes.
 
 Anyone can verify a statement with OpenSSH alone, using the allowed-signers line the evaluator prints:
@@ -356,6 +357,23 @@ tools/evaluator/run.sh log --protocol NAME > retention-receipts.jsonl
 The declaration pins the binding bytes and running evaluator binary. The scorer checks the candidate digest and tokenizer before sealing the exam by digest. It runs all three conditions through the same frozen model with the same answer limit. The history and matched-control prompts consume equal input positions; the offline control has only the new query. Different generated lengths and actual per-condition decoding time are recorded. Correctness uses the examiner's normalized exact answers; invalid special-token outputs fail the trial. Per-class hit rates include Wilson 95% intervals, and the result counts positive trials improved or regressed against the matched control. The receipt records position consumption and elapsed evaluation time, and contains no private prompt, history, answer or training seed. Completed scores are recovered from the existing signed log and the sealed exam digest is rechecked after an interrupted score.
 
 The comparison measures fixed-weight working-context recall and interference. Learned retrieval and persistent neural consolidation require separate experiments, and the actual independent exam requires owner authorization. The B1 evaluation protocol and installed evaluator remain preserved until a separately approved upgrade.
+
+## Usability acceptance protocols (stage 8)
+
+An acceptance protocol scores one immutable tokenizer-v2 checkpoint on the tests of docs/evaluation/ACCEPTANCE.md. The examiner places `acceptance-protocols/NAME.json` in the private evaluator state directory. The binding contains `protocol`, the exact canonical `tokenizer_spec_json` and `merges`:
+
+- `format: noetaryn.acceptance-protocol`, `format_version: 1`, `name` and `evaluator_sha256`.
+- `checkpoint_sha256`, `checkpoint_bytes`, `tokenizer` and `scoring` (`cpu` or `cuda`) identify the candidate, as for the other frozen protocols.
+- `context_tokens` (within the candidate's context) and `max_total_positions` (every prompt with its reserved answer positions, at most 2^30).
+- `spec`: sessions, questions per session, known and absent people per session, the abstention expressions, `max_answer_tokens`, `minimum_accuracy` and `maximum_false_claims`. Every class must reach 200 scored turns.
+
+```sh
+tools/evaluator/run.sh declare-acceptance --protocol NAME
+tools/evaluator/run.sh score-acceptance --protocol NAME < PRIVATE/frozen-checkpoint.safetensors
+tools/evaluator/run.sh log --protocol NAME > acceptance-receipts.jsonl
+```
+
+The first score draws a seed from the operating system, keeps it in the protocol's private directory and seals the drawn sessions by digest. The sessions use held-out names and wordings. Each is decoded greedily with the candidate's own replies in its history, framed by the shared pipeline (`answer` in `noetaryn-cognition`), and every reply is judged as ACCEPTANCE.md defines. The signed statement holds the class rates with Wilson intervals, the false-claim rate and the failed criteria. The protocol needs the next owner install.
 
 ## Use (researcher)
 ```sh

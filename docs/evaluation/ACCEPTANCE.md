@@ -44,7 +44,7 @@ The model learns to use the framing only if stage 11 trains on it. Its training 
 
 1. Move the framing of a turn into `noetaryn-cognition`, so the chat and the evaluator share it. Built.
 2. Generate grounded conversations in both wording families (`noetaryn-learn`, `corpus::gates::grounded`). Built: sessions over biography people held as statements, replayed through the shared retrieval and framing. The training family is written by `noetaryn-learn grounded-data` as a `generated` source of the data pipeline, which admits and tokenizes it like every source.
-3. Add the acceptance protocol to the evaluator, its exam drawn from the private seed and scored with the shared pipeline. Built in `noetaryn-eval` (`acceptance`): the drawn sessions, greedy decoding with the candidate's own replies in the history, the judgement of each reply and the decision; it decodes through the scorer interface both network families implement, so its protocol commands serve the active family (ADR-042).
+3. Add the acceptance protocol to the evaluator, its exam drawn from the private seed and scored with the shared pipeline. Built in `noetaryn-eval` (`acceptance`): the drawn sessions, greedy decoding with the candidate's own replies in the history, the judgement of each reply and the decision; it decodes through the scorer interface both network families implement, so its protocol commands (`declare-acceptance`, `score-acceptance`, EVALUATOR.md) serve the active family (ADR-042).
 4. The owner installs the evaluator once with every exam section added before stage 8.
 
 ## Candidate-side measurement

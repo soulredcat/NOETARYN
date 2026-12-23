@@ -105,6 +105,16 @@ pub(super) enum Cmd {
         #[arg(long)]
         protocol: String,
     },
+    /// Declare an examiner-provisioned usability acceptance protocol.
+    DeclareAcceptance {
+        #[arg(long)]
+        protocol: String,
+    },
+    /// Seal the acceptance exam from a fresh seed and score the registered checkpoint (stdin) once.
+    ScoreAcceptance {
+        #[arg(long)]
+        protocol: String,
+    },
     /// Declare an examiner-owned catalog episodic retrieval protocol.
     DeclareCatalogMemory {
         #[arg(long)]

@@ -105,3 +105,20 @@ fn only_a_supported_statement_makes_a_reply_right() {
     assert_eq!(judged(ReviewStatus::Uncertain), (false, false));
     assert_eq!(judged(ReviewStatus::Disputed), (false, false));
 }
+
+#[test]
+fn bindings_name_their_format_spec_and_tokenizer() {
+    use noetaryn_store::Digest;
+    let bpe = fit(&ChunkCounts::default(), FIRST_MERGE).unwrap();
+    let binding = |format: &str, tokenizer: Digest, spec: AcceptanceSpec| AcceptanceBinding {
+        protocol: AcceptanceProtocol { format: format.into(), format_version: 1, name: "stage8".into(), evaluator_sha256: Digest::of(b"e"),
+            checkpoint_sha256: Digest::of(b"c"), checkpoint_bytes: 1 << 20, tokenizer, scoring: crate::protocol::Scoring::Cuda,
+            context_tokens: 1024, max_total_positions: 1 << 28, spec },
+        tokenizer_spec_json: String::from_utf8(bpe.spec_bytes()).unwrap(), merges: bpe.merges_bytes() };
+    assert!(binding(ACCEPTANCE_FORMAT, bpe.digest(), spec(200)).validate().is_ok());
+    assert!(binding("noetaryn.other", bpe.digest(), spec(200)).validate().is_err());
+    assert!(binding(ACCEPTANCE_FORMAT, Digest::of(b"other"), spec(200)).validate().is_err());
+    let mut lax = spec(200);
+    lax.minimum_accuracy = 1.5;
+    assert!(binding(ACCEPTANCE_FORMAT, bpe.digest(), lax).validate().is_err());
+}

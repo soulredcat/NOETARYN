@@ -9,10 +9,10 @@ use std::path::Path;
 
 use noetaryn_eval::custody::{check_private_dir, ensure_dir, invalid, write_new, State};
 
-pub(super) const MAX_EXAM_BYTES: u64 = 64 << 20;
-pub(super) const MAX_FROZEN_BINDING_BYTES: u64 = 8 << 20;
+pub(in crate::cli) const MAX_EXAM_BYTES: u64 = 64 << 20;
+pub(in crate::cli) const MAX_FROZEN_BINDING_BYTES: u64 = 8 << 20;
 
-pub(super) fn private_input(dir: &Path, filename: &str, limit: u64) -> io::Result<Vec<u8>> {
+pub(in crate::cli) fn private_input(dir: &Path, filename: &str, limit: u64) -> io::Result<Vec<u8>> {
     check_private_dir(dir)?;
     let path = dir.join(filename);
     let metadata = fs::symlink_metadata(&path)?;
@@ -30,7 +30,7 @@ pub(super) fn private_input(dir: &Path, filename: &str, limit: u64) -> io::Resul
 /// Stage an examiner-provisioned immutable protocol after validation. A
 /// partially created directory can be recovered, but another protocol's
 /// files may never be adopted under the same name.
-pub(super) fn stage_binding(state: &State, name: &str, source: &str, filename: &str, limit: u64,
+pub(in crate::cli) fn stage_binding(state: &State, name: &str, source: &str, filename: &str, limit: u64,
                  validate: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let dir = state.protocol_dir(name)?;
     let path = dir.join(filename);
