@@ -689,3 +689,23 @@ Status: **completed; A4 and A5 passed, A1–A3 failed.** The first attempt stopp
 
 - **Failure analysis** (`acceptance-probe --replies`). Of the 6,690 questions about someone in memory, the asked statement was framed in all but 4. Wrong replies named the right person and a statement of another attribute: 568 university questions were answered with the major, 446 employer questions with the work city, 353 work-city questions with the birth city. Accuracy by held-out wording was 75–100% for wordings that share their words with a training wording and 0.8–5% for "Which university did NAME graduate from?", "Where did NAME hold a position?", "In which city was the workplace of NAME?" and "What was the specialization of NAME?". The training family had two wordings per attribute: the model learned the wordings, not the attributes. Round 2 is registered in [B1-GROUNDED-2.md](docs/experiments/b1/B1-GROUNDED-2.md).
 
+## E015 — B1 grounded conversation tuning, round 2 (b1-grounded-2)
+Pre-registered in [B1-GROUNDED-2.md](docs/experiments/b1/B1-GROUNDED-2.md) before its data was generated. Candidate-side measurement only; the independent evaluator has not scored it.
+
+Status: **completed; A4 and A5 passed, A1–A3 failed narrowly.** Binaries built at revision `ad83b9e`, one attempt.
+- **Data.** 40,000 sessions of generator `noetaryn-grounded-2` (twelve training wordings and six follow-ups per attribute), admitted with the B1 sources under `uka-1`: 26,178,250 records seen, 6,206,806 retained. Training pool `8cc61a54…` (6,198,849 documents; the 7,955 `b1` documents excluded by inheritance), clean against `b1` in the evaluator's signed check. Token manifest `2da9cc07…`, 5,368,978,729 tokens: 56,387 training dialogues in 36,097 packed windows.
+- **Run.** 9,025 steps from the E011 checkpoint, 1,402.8 seconds, 36,966,400 positions of which 10,287,275 supervised. Final checkpoint `46779596…`.
+- **R1.** Assistant validation (70 dialogues): 0.7331 bits per byte at the last step, against E011's 0.6966 on the same split. It rose to 0.7476 by step 4,000 and fell back only in part. Round 1's 0.6989 and E011's 0.7093 were measured on round 1's split, which holds other documents.
+- **General language.** On E010's 6,418-document internal general split (`validate-corpus`, FP32): 1.5885 bits per byte, against 0.9703 for E010 and 1.4590 for E011.
+- **Acceptance probe**, round 1's specification:
+
+| Class | Round 1 (9001) | Round 2, 9002 (primary) | Wilson 95% | Round 2, 9001 | Criterion |
+|---|---|---|---|---|---|
+| Grounded | 50.3% | 69.8% | 68.5–71.1% | 68.8% | fails (lower bound below 70%) |
+| Follow-up | 51.2% | 70.4% | 67.1–73.4% | 70.2% | fails |
+| Taught | 52.2% | 69.4% | 66.2–72.3% | 69.5% | fails |
+| Abstention | 94.3% | 97.2% | 96.4–97.8% | 96.9% | passes |
+| False claims on abstention turns | 1.1% | 0.21% | 0.09–0.50% | 0.26% | passes (upper bound at most 15%) |
+
+- **Failure analysis** (seed 9002 replies). Nine of the twelve held-out question wordings were answered right in 74.8–100% of grounded turns. Three were answered right in at most 5.3%: "Where did NAME hold a position?" (1.5%; answered with the work city), "What is the birthplace of NAME?" (2.4%; answered with the birth date) and "What was the specialization of NAME?" (5.3%; answered with another attribute); their follow-ups failed likewise. Each turns on a word that no training question holds. The wrong replies give the attribute of the training wording that looks most like the question: "What is the birth date of NAME?" for "birthplace", "Where did NAME have a job?" for "hold a position". By attribute over the three classes, birth date, university and work city questions were answered right in 79–100% of turns, birth city, major and employer questions in 45–53%.
+- **Reading.** The wider family removed most of round 1's failures, and what remains depends on knowing what a word means. Tuning moved general language further from the base (1.5885 against 0.9703), and that knowledge comes from pretraining. Round 3 ([B1-GROUNDED-3.md](docs/experiments/b1/B1-GROUNDED-3.md)) tests whether replaying general language during tuning keeps it.

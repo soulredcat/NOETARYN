@@ -25,3 +25,7 @@ Round 1 passed abstention and false claims but answered only half of the grounde
 - **R1.** Final assistant validation bits per byte reported beside E011's 0.7093 and round 1's 0.6989.
 
 A candidate that meets A1–A5 is the stage 8 candidate. Otherwise the outcome is reported with the class rates and the wording breakdown, and the next step is decided from them.
+
+## Outcome (2026-12-23)
+
+Recorded as EXPERIMENTS.md E015. Abstention and false claims passed (A4, A5). Grounded, follow-up and taught accuracy rose from about 50% to 69.8%, 70.4% and 69.4% on seed 9002 and failed A1–A3, the Wilson lower bounds being 68.5%, 67.1% and 66.2%. R1: 0.7331 against E011's 0.6966 on this round's split. Three held-out wordings, those whose key word no training question holds, failed in nearly every turn. General language on E010's split reached 1.5885 bits per byte. Round 3 (B1-GROUNDED-3.md) adds replay of general language.

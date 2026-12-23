@@ -67,3 +67,5 @@ B1 was never trained on framed turns: it rarely answers from the statements it i
 
 After one coverage of grounded conversations beside the human dialogue sets (EXPERIMENTS.md E014), the same seed gave grounded 50.3%, follow-up 51.2%, taught 52.2%, abstention 94.3% and false claims 1.1%: abstention and false claims pass, the other three classes fail. The asked statement was framed in all but 4 of 6,690 turns; the model chose the wrong attribute for held-out wordings whose words training never used. `acceptance-probe --replies FILE` writes every judged turn for such an analysis.
 
+With twelve training wordings per attribute (EXPERIMENTS.md E015), seed 9002 gave grounded 69.8%, follow-up 70.4%, taught 69.4%, abstention 97.2% and false claims 0.21%. The first three still fail, their Wilson lower bounds being 66–69%. Nine of the twelve held-out wordings were answered right in 74.8–100% of grounded turns; the three whose key word no training question holds ("birthplace", "specialization", "hold a position") in at most 5.3%.
+
