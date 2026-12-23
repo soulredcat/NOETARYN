@@ -79,6 +79,11 @@ pub(super) enum Cmd {
         checkpoint: PathBuf,
         #[arg(long)]
         cas: PathBuf,
+        /// Score this token manifest's split instead (same tokenizer).
+        #[arg(long)]
+        tokens: Option<Digest>,
+        #[arg(long, requires = "tokens", default_value_t = 1000)]
+        valid_per_million: u32,
         /// Score only assistant answer targets and bytes on the dialogue split.
         #[arg(long)]
         assistant_only: bool,

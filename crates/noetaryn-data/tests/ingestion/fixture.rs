@@ -107,6 +107,11 @@ pub async fn approve(db: &mut Catalog, staged: &Value) -> i64 {
 /// Publishes an admitted training pool of `bodies` and returns it with the
 /// provenance of its leaves.
 pub async fn training_pool(db: &mut Catalog, cas: &Arc<LocalCas>, bodies: &[Body]) -> (Digest, Vec<i64>) {
+    published_pool(db, cas, bodies, "train").await
+}
+
+/// An admitted pool of `bodies` with the given split, published directly.
+pub async fn published_pool(db: &mut Catalog, cas: &Arc<LocalCas>, bodies: &[Body], split: &str) -> (Digest, Vec<i64>) {
     let source_sha256 = Digest::of(b"reference fixture");
     let mut shards: Vec<(&str, Vec<u8>)> = vec![];
     for kind in ["articles", "dialogues"] {
@@ -136,7 +141,7 @@ pub async fn training_pool(db: &mut Catalog, cas: &Arc<LocalCas>, bodies: &[Body
         refs.push(ObjectRef { role: role.into(), sha256: receipt.digest, bytes: receipt.bytes });
         provenance.push(id);
     }
-    let attributes = BTreeMap::from([("encoding".to_string(), "utf8-jsonl".to_string()), ("split".into(), "train".into())]);
+    let attributes = BTreeMap::from([("encoding".to_string(), "utf8-jsonl".to_string()), ("split".into(), split.into())]);
     let encoded = Manifest::new(ManifestKind::Dataset, vec![], refs, attributes).unwrap().encode().unwrap();
     cas.put_bytes(&encoded.bytes).unwrap();
     db.publish(cas.clone(), &encoded, Verification::Full, 1).await.unwrap();

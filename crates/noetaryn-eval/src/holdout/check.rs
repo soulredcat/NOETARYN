@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Checking a training pool against the hold-out. The training pool must be
-//! derived from the held-out pool, or inherit the hold-out: a pool of the
-//! same sources that continues a model family's training records that it
-//! excludes exactly these identities. None of its documents may be a
+//! derived from the held-out pool, and none of its documents may be a
 //! held-out document, an exact copy of one, or a near duplicate under the
 //! ingestion policy (`noetaryn_text::dedup_policy`). Signatures are computed
 //! on every thread, one shard at a time.
@@ -15,7 +13,7 @@ use noetaryn_store::Digest;
 use noetaryn_text::{dedup_policy, Document, Index, PoolReader, Signature, StreamCounts};
 use serde::Serialize;
 
-use super::draw::{identities, require_split};
+use super::draw::require_split;
 use crate::custody::invalid;
 
 const EXAMPLES: usize = 10;
@@ -50,11 +48,8 @@ fn signatures(shard: &[Document], threads: usize) -> Vec<Signature> {
 pub fn check(input: impl BufRead, pool: &Digest, held: &[Document], threads: usize, scratch: &Path) -> io::Result<CheckSummary> {
     let reader = PoolReader::open(input).map_err(io::Error::other)?;
     require_split(&reader, "train")?;
-    let attribute = |k: &str| reader.manifest.attributes.get(k).map(String::as_str);
-    let inherited = attribute("held_out_inherited") == Some("true")
-        && attribute("held_out_identities_sha256") == Some(Digest::of(identities(held).as_bytes()).to_hex().as_str());
-    if !reader.manifest.parent_digests.contains(pool) && !inherited {
-        return Err(invalid(format!("training pool {} neither derives from the held-out pool {pool} nor inherits its hold-out", reader.root)));
+    if !reader.manifest.parent_digests.contains(pool) {
+        return Err(invalid(format!("training pool {} is not derived from the held-out pool {pool}", reader.root)));
     }
     let training_pool_sha256 = reader.root;
     let ids: HashSet<String> = held.iter().map(Document::id).collect();

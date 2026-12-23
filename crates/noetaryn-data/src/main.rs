@@ -65,10 +65,10 @@ enum CatalogAction {
         pool: Digest,
         #[arg(long)]
         held_out: PathBuf,
-        /// The identities are a model family's hold-out drawn on another pool
-        /// of the same sources; those this pool does not hold are recorded.
+        /// The identities are a model family's hold-out drawn on this unsplit
+        /// pool of the same sources: its documents and their copies are removed.
         #[arg(long)]
-        inherited: bool,
+        inherited: Option<Digest>,
     },
     /// Fit tokenizer v2 on a seeded sample of a training pool and publish it.
     FitTokenizer {

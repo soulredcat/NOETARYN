@@ -156,10 +156,10 @@ pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
         let bytes = fs::read(path)?;
         Ok((Digest::of(&bytes), load_frozen_checkpoint(&bytes)?))
     }).transpose()?;
-    let pinned = resumed.as_ref().and_then(|l| l.config.corpus).or_else(|| base.as_ref().and_then(|(_, l)| l.config.corpus));
-    if a.init_from.is_some() && pinned.is_none() {
-        return Err(invalid("base checkpoint must record its token manifest and validation split"));
-    }
+    // A resumed run keeps its corpus. A run initialized from a base may
+    // continue on another token manifest of the same tokenizer (checked
+    // below); its validation split is then that manifest's own.
+    let pinned = resumed.as_ref().and_then(|l| l.config.corpus);
     if pinned.is_some_and(|c| a.tokens != Some(c.token_manifest)) {
         return Err(invalid("use the checkpoint's original token manifest"));
     }
