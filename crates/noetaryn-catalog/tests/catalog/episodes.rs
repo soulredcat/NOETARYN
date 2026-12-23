@@ -177,27 +177,3 @@ async fn episodic_byte_ceiling_binds_attempts_and_stops_before_the_next_record()
     assert_eq!(after.scanned_bytes, total_bytes - first_bytes);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn derived_index_matches_scans_and_forgets_ended_access() {
-    let env = env_or_skip!();
-    let mut c = env.catalog().await;
-    let weights = env.put("checkpoint.safetensors", b"generated index checkpoint");
-    let ckpt = manifest(ManifestKind::Checkpoint, vec![], vec![weights.clone()]);
-    c.publish(env.store(), &ckpt, Verification::Full, JOBS).await.unwrap();
-    for name in ["alpha", "beta", "gamma"] {
-        let (path, _) = conversation(&env, weights.sha256, name, true);
-        c.register_episode(env.store(), path, ckpt.digest, approval(60), 4096, JOBS).await.unwrap();
-    }
-    let mut index = c.episode_index(env.store(), 10, 4096).await.unwrap();
-    assert_eq!(index.len(), 3);
-    let scan = c.search_episodes(env.store(), "fixture beta answer", 10, 3, 4096).await.unwrap().hits;
-    let indexed = c.search_episode_index(&index, "fixture beta answer", 3).await.unwrap();
-    assert_eq!(scan, indexed, "the index ranks exactly as the scan");
-    let revoked = indexed[0].episode;
-    c.revoke_episode(&revoked, "fixture owner", "fixture withdrawal").await.unwrap();
-    let after = c.search_episode_index(&index, "fixture beta answer", 3).await.unwrap();
-    assert!(after.iter().all(|hit| hit.episode != revoked), "ended access is never returned, even before pruning");
-    assert_eq!(c.prune_episode_index(&mut index).await.unwrap(), 1);
-    assert!(!index.mentions(&revoked));
-    assert_eq!(index.identity(), c.episode_index(env.store(), 10, 4096).await.unwrap().identity(), "pruning equals a rebuild");
-}

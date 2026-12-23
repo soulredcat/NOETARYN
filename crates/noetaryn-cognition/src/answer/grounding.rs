@@ -111,14 +111,21 @@ const FUNCTION_WORDS: [&str; 48] = [
 ];
 
 /// The words of `text` an index counts: all but function words.
-fn index_terms(text: &str) -> Vec<String> {
+pub(super) fn index_terms(text: &str) -> Vec<String> {
     word_list(text).into_iter().filter(|w| !FUNCTION_WORDS.contains(&w.as_str())).collect()
 }
 
-/// Entries with their word counts and lengths.
-#[derive(Debug, Clone)]
+/// The derived index of a memory: each entry with its length and distinct
+/// words, and the postings of every word, the entries holding it with their
+/// counts. It is built from admitted records, held in memory only and never
+/// stored, so the catalog stays the one authority; removing an entry removes
+/// every posting it contributed, so the index equals one built without it.
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextIndex<T: Indexed> {
-    entries: BTreeMap<T::Key, (T, BTreeMap<String, u64>, u64)>,
+    entries: BTreeMap<T::Key, (T, u64, Vec<String>)>,
+    postings: BTreeMap<String, BTreeMap<T::Key, u64>>,
+    /// The words of every entry.
+    words: u64,
 }
 
 pub type StatementIndex = TextIndex<Statement>;
@@ -126,22 +133,41 @@ pub type ExchangeIndex = TextIndex<Exchange>;
 
 impl<T: Indexed> Default for TextIndex<T> {
     fn default() -> Self {
-        Self { entries: BTreeMap::new() }
+        Self { entries: BTreeMap::new(), postings: BTreeMap::new(), words: 0 }
     }
 }
 
 impl<T: Indexed> TextIndex<T> {
+    /// Indexes `entry`, replacing an entry of the same key.
     pub fn insert(&mut self, entry: T) {
+        let key = entry.key();
+        self.remove(&key);
         let list = index_terms(&entry.indexed_text());
-        let mut counts = BTreeMap::new();
+        let mut counts: BTreeMap<String, u64> = BTreeMap::new();
         for w in &list {
             *counts.entry(w.clone()).or_insert(0) += 1;
         }
-        self.entries.insert(entry.key(), (entry, counts, list.len() as u64));
+        for (term, &count) in &counts {
+            self.postings.entry(term.clone()).or_default().insert(key.clone(), count);
+        }
+        self.words += list.len() as u64;
+        self.entries.insert(key, (entry, list.len() as u64, counts.into_keys().collect()));
     }
 
+    /// Removes the entry `key` and every posting it contributed; false if
+    /// it is absent.
     pub fn remove(&mut self, key: &T::Key) -> bool {
-        self.entries.remove(key).is_some()
+        let Some((_, length, terms)) = self.entries.remove(key) else { return false };
+        for term in terms {
+            if let Some(list) = self.postings.get_mut(&term) {
+                list.remove(key);
+                if list.is_empty() {
+                    self.postings.remove(&term);
+                }
+            }
+        }
+        self.words -= length;
+        true
     }
 
     pub fn len(&self) -> usize {
@@ -154,22 +180,22 @@ impl<T: Indexed> TextIndex<T> {
 
     /// The `top` entries sharing words other than function words with
     /// `query`, by BM25 with each query word counted once; equal scores are
-    /// ordered by key.
+    /// ordered by key. Each entry adds its words' contributions in the
+    /// words' order, so the scores equal a scan of every entry bit for bit.
     pub fn search(&self, query: &str, top: usize) -> Vec<(&T, f64)> {
         let mut terms = index_terms(query);
         terms.sort_unstable();
         terms.dedup();
         let n = self.entries.len() as f64;
-        let average = self.entries.values().map(|e| e.2 as f64).sum::<f64>() / n.max(1.0);
-        let df: Vec<u64> = terms.iter().map(|t| self.entries.values().filter(|e| e.1.contains_key(t)).count() as u64).collect();
-        let mut hits: Vec<(&T, f64)> = self
-            .entries
-            .values()
-            .filter_map(|(entry, counts, len)| {
-                let score: f64 = terms.iter().zip(&df).filter_map(|(t, &d)| counts.get(t).map(|&c| bm25(n, d, c, *len, average))).sum();
-                (score > 0.0).then_some((entry, score))
-            })
-            .collect();
+        let average = self.words as f64 / n.max(1.0);
+        let mut scores: BTreeMap<&T::Key, f64> = BTreeMap::new();
+        for term in &terms {
+            let Some(list) = self.postings.get(term) else { continue };
+            for (key, &count) in list {
+                *scores.entry(key).or_insert(0.0) += bm25(n, list.len() as u64, count, self.entries[key].1, average);
+            }
+        }
+        let mut hits: Vec<(&T, f64)> = scores.into_iter().map(|(key, score)| (&self.entries[key].0, score)).collect();
         hits.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.key().cmp(&b.0.key())));
         hits.truncate(top);
         hits

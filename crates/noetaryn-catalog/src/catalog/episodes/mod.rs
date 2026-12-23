@@ -3,7 +3,6 @@
 //! a separate bounded memory-access decision. No training rights are granted.
 
 mod access;
-mod index;
 mod registration;
 mod search;
 mod types;
