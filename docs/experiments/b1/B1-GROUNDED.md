@@ -20,6 +20,7 @@ The B1 dialogue checkpoint (EXPERIMENTS.md E011) fails every usability class whe
 - Validation at 1,000 per million of the tuning set; validation and checkpoints every 1,000 steps and at the last step.
 - **Superseded before training (2026-12-23).** Training pool `a72a6170…` removed the 7,955 `b1` documents the uka-1 pool holds by identity; a candidate-side screen with the evaluator's check found one exact and one near copy of `b1` dialogues among its other documents, and the trainer refused a base checkpoint on another token manifest. Neither pool nor run was used; the pool is rebuilt with copies removed, and the trainer now lets a run initialized from a base continue on another token manifest of the same tokenizer, validated on that manifest's split.
 - **Baseline.** The E011 checkpoint is scored on the tuning manifest's assistant validation split before tuning (`validate-corpus --tokens`), so R1 compares both checkpoints on one split.
+- **Recorded before training (2026-12-23).** Training pool `06906a7f…`: the uka-1 pool without the 7,955 `b1` documents it holds and 2 copies of `b1` documents (the other 484 `b1` identities were never admitted); the evaluator's signed check against `b1` found it clean. Token manifest `5ebf3cff…`: 53,950 training dialogues in 32,769 packed windows, 8,193 steps. E011 on its assistant validation split (68 dialogues): 0.7093 bits per assistant byte.
 
 ## Measurement
 
