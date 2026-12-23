@@ -531,6 +531,7 @@ dependencies = [
  "clap",
  "noetaryn-catalog",
  "noetaryn-cognition",
+ "noetaryn-eval",
  "noetaryn-learn",
  "noetaryn-store",
  "noetaryn-tokenizer",

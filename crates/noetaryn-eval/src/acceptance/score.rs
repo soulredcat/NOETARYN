@@ -86,8 +86,9 @@ pub fn score_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bpe,
             ids.push(ASSISTANT);
             ids
         }).collect();
-        if prompts.iter().any(|p| p.len() + spec.max_answer_tokens > ctx) {
-            return Err(invalid("a session does not fit the candidate's context"));
+        let longest = prompts.iter().map(Vec::len).max().unwrap_or(0) + spec.max_answer_tokens;
+        if longest > ctx {
+            return Err(invalid(format!("turn {} of a session needs {longest} tokens with its answer, beyond the candidate's context of {ctx}", k + 1)));
         }
         let replies = greedy(&prompts, spec.max_answer_tokens)?;
         if replies.len() != live.len() {

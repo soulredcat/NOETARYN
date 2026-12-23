@@ -18,6 +18,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Cmd {
+    /// Measure a checkpoint on the usability acceptance exam drawn from a
+    /// chosen seed (candidate-side; the independent evaluator decides).
+    AcceptanceProbe(commands::acceptance_probe::ProbeArgs),
     /// Converse with a checkpoint trained with tokenizer v2: each line read
     /// is a user turn, each line written the assistant's reply.
     Chat(commands::chat::ChatArgs),
@@ -29,6 +32,7 @@ enum Cmd {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().cmd {
+        Cmd::AcceptanceProbe(a) => commands::acceptance_probe::run(&a),
         Cmd::Chat(a) => commands::chat::run(&a),
         Cmd::InspectConversation(a) => commands::inspect_conversation::run(&a),
         Cmd::Recall(a) => commands::recall::run(&a),

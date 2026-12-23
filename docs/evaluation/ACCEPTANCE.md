@@ -46,3 +46,19 @@ The model learns to use the framing only if stage 11 trains on it. Its training 
 2. Generate grounded conversations in both wording families (`noetaryn-learn`, `corpus::gates::grounded`). Built: sessions over biography people held as statements, replayed through the shared retrieval and framing. The training family is written by `noetaryn-learn grounded-data` as a `generated` source of the data pipeline, which admits and tokenizes it like every source.
 3. Add the acceptance protocol to the evaluator, its exam drawn from the private seed and scored with the shared pipeline. Built in `noetaryn-eval` (`acceptance`): the drawn sessions, greedy decoding with the candidate's own replies in the history, the judgement of each reply and the decision; it decodes through the scorer interface both network families implement, so its protocol commands serve the active family (ADR-042).
 4. The owner installs the evaluator once with every exam section added before stage 8.
+
+## Candidate-side measurement
+
+`noetaryn acceptance-probe` draws the exam from a seed the researcher chooses, decodes it with a frozen checkpoint and judges it with the evaluator's library. It measures the chat pipeline from its first version (ADR-041) and decides nothing.
+
+On 2026-12-23 the B1 dialogue checkpoint (EXPERIMENTS.md E011) was measured with three-question sessions, the most its context of 1,024 tokens holds with eight retrieved statements per turn, seed 9001:
+
+| Class | Right | Turns | Wilson 95% |
+|---|---|---|---|
+| Grounded | 7.6% | 4,990 | 6.9–8.3% |
+| Follow-up | 4.7% | 802 | 3.5–6.4% |
+| Taught | 5.5% | 898 | 4.2–7.1% |
+| Abstention | 0.2% | 2,310 | 0.1–0.5% |
+| False claims on abstention turns | 14.2% | 2,310 | 12.8–15.7% |
+
+B1 was never trained on framed turns: it rarely answers from the statements it is given and almost never declines. Training on grounded conversations (`noetaryn-learn grounded-data`) is what the tests require.
