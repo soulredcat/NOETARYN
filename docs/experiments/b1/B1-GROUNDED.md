@@ -18,6 +18,7 @@ The B1 dialogue checkpoint (EXPERIMENTS.md E011) fails every usability class whe
 - Initialization: the E011 dialogue checkpoint, unchanged. AdamW moments and sampler reset.
 - The E011 shape, optimizer and schedule (context 1,024, batch 4, micro-batch 2, peak learning rate 3e-5 to 3e-6 with 500 warm-up steps, weight decay 0.1, clip 1.0), with one exception: the step count is one coverage of the tuning set's packed training windows, computed by `noetaryn-learn inspect-dialogue` before training and recorded with the run.
 - Validation at 1,000 per million of the tuning set; validation and checkpoints every 1,000 steps and at the last step.
+- **Recorded before training (2026-12-23).** Training pool `a72a6170…` (the uka-1 pool without the 7,955 `b1` documents it holds; the other 484 `b1` identities were never admitted), token manifest `19891aa7…` with 53,954 training dialogues in 32,772 packed windows: 8,193 steps.
 
 ## Measurement
 
