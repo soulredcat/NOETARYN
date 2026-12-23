@@ -23,7 +23,7 @@ fn config(steps: Steps) -> TrainConfig {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None, dialogue_packing: None,
+        dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     }
 }
 
@@ -234,7 +234,7 @@ fn packed_cpu_training_resumes_the_same_sample_stream() {
     let layout = Layout::new(cfg.model);
     let mut full = TrainState::fresh(&layout, cfg.seed);
     let mut part = full.clone();
-    let train_to = |state: &mut TrainState, stop_at| train(&cfg, &layout, &stream, &valid, state,
+    let train_to = |state: &mut TrainState, stop_at| train(&cfg, &layout, &stream, &valid, None, state,
         &mut ReferenceStepper::new(&cfg, &layout), 1, stop_at, None, |_| Ok(())).unwrap();
     let summary = train_to(&mut full, cfg.steps);
     assert_eq!(summary.tokens_trained, 4 * 2 * 16);
@@ -258,4 +258,65 @@ fn a_run_starts_only_with_room_for_its_checkpoints() {
     std::fs::write(&path, b"previous").unwrap();
     ensure_checkpoint_room(&path, parameters).unwrap();
     assert_eq!(ensure_checkpoint_room(&path, usize::MAX).unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+}
+
+#[test]
+fn replay_rows_train_general_text_and_resume_the_same_stream() {
+    use crate::compute::cpu::reference::ReferenceStepper;
+    use crate::evaluation::scoring::TokenDocs;
+    use crate::model::Layout;
+    use noetaryn_store::Digest;
+    use noetaryn_tokenizer::bpe::{ASSISTANT, BOS, END_OF_TURN, USER};
+    let mut cfg = config(Steps::Shared);
+    cfg.model.vocab = 300;
+    cfg.steps = 6;
+    cfg.warmup_steps = 1;
+    cfg.batch_sequences = 4;
+    cfg.eval_every = 3;
+    cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
+    cfg.tokenizer = Some(Digest::of(b"tokenizer"));
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.dialogue_base = Some(Digest::of(b"base"));
+    let packs_only = cfg;
+    cfg.replay_per_million = Some(0);
+    assert!(cfg.validate().is_err(), "a replay rate is positive");
+    cfg.replay_per_million = Some(500_000);
+    cfg.validate().unwrap();
+    let dialogues: Vec<Vec<u32>> = (0..12).map(|i| {
+        let mut doc = vec![BOS, USER, 10 + i, END_OF_TURN, ASSISTANT];
+        doc.extend(std::iter::repeat_n(30 + i, (i % 6 + 1) as usize));
+        doc.push(END_OF_TURN);
+        doc
+    }).collect();
+    let general: Vec<Vec<u32>> = (0..20u32).map(|i| (0..40).map(|t| 60 + (i * 7 + t) % 200).collect()).collect();
+    let (stream, replayed) = (TokenStream::pack(dialogues.clone(), cfg.seed), TokenStream::pack(general.clone(), cfg.seed));
+    let valid = TokenDocs { docs: vec![dialogues[0].clone()], bytes: 1 };
+    let general_valid = TokenDocs { docs: vec![general[0].clone()], bytes: 40 };
+    let replay = Some(Replay { stream: &replayed, valid: &general_valid });
+    let layout = Layout::new(cfg.model);
+    let run = |cfg: &TrainConfig, replay, state: &mut TrainState, stop_at| {
+        let mut general_records = 0;
+        let summary = train(cfg, &layout, &stream, &valid, replay, state, &mut ReferenceStepper::new(cfg, &layout), 1, stop_at, None, |e| {
+            general_records += usize::from(matches!(e, Event::Valid(v) if v.general_valid.is_some()));
+            Ok(())
+        });
+        summary.map(|s| (s, general_records))
+    };
+    let mut full = TrainState::fresh(&layout, cfg.seed);
+    let (summary, records) = run(&cfg, replay, &mut full, cfg.steps).unwrap();
+    assert!(summary.final_general_valid.is_some() && records == 2);
+    let mut plain = TrainState::fresh(&layout, cfg.seed);
+    let (without, records) = run(&packs_only, None, &mut plain, cfg.steps).unwrap();
+    assert!(without.final_general_valid.is_none() && records == 0);
+    assert_ne!(checkpoint_bytes(&cfg, &layout, &full).unwrap(), checkpoint_bytes(&packs_only, &layout, &plain).unwrap());
+    assert!(run(&cfg, None, &mut TrainState::fresh(&layout, cfg.seed), 1).is_err(), "a replay run needs its stream");
+    assert!(run(&packs_only, replay, &mut TrainState::fresh(&layout, cfg.seed), 1).is_err(), "and only a replay run takes one");
+
+    let mut part = TrainState::fresh(&layout, cfg.seed);
+    run(&cfg, replay, &mut part, 3).unwrap();
+    let bytes = checkpoint_bytes(&cfg, &layout, &part).unwrap();
+    let mut loaded = load_checkpoint(&bytes).unwrap();
+    assert_eq!(loaded.config.replay_per_million, Some(500_000));
+    run(&cfg, replay, &mut loaded.state, cfg.steps).unwrap();
+    assert_eq!(checkpoint_bytes(&cfg, &layout, &full).unwrap(), checkpoint_bytes(&cfg, &layout, &loaded.state).unwrap());
 }

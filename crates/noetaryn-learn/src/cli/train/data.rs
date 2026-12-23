@@ -17,6 +17,9 @@ use serde_json::{json, Value};
 pub(super) struct Data {
     pub(super) stream: TokenStream,
     pub(super) valid: TokenDocs,
+    /// The whole manifest's stream and validation documents, for a tuning
+    /// run that replays general language.
+    pub(super) replay: Option<(TokenStream, TokenDocs)>,
     pub(super) documents: usize,
     pub(super) vocab: usize,
     pub(super) tokenizer: Option<Digest>,
@@ -43,6 +46,7 @@ pub(super) fn synthetic(dir: &Path, control: bool, seed: u64) -> io::Result<Data
         documents: docs.len(),
         stream: TokenStream::pack(docs, seed),
         valid: TokenDocs::bytes_v1(&dataset::read_lines(&dir.join("english-valid.txt"))?),
+        replay: None,
         vocab: tokenizer::VOCAB_SIZE,
         tokenizer: None,
         record: json!({
@@ -67,7 +71,7 @@ pub(crate) fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool) -> io::Result<Data> {
+pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool, replay: bool) -> io::Result<Data> {
     require_corpus_admission(manifest)?;
     let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
     let c = if assistant_only {
@@ -75,6 +79,7 @@ pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed
     } else {
         tokens::load(&cas, manifest, valid_per_million, seed, threads)?
     };
+    let replay = replay.then(|| tokens::load(&cas, manifest, valid_per_million, seed, threads)).transpose()?.map(|g| (g.train, g.valid));
     let identity = c.tokenizer.digest();
     Ok(Data {
         record: json!({
@@ -83,7 +88,10 @@ pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed
             "valid_per_million": valid_per_million,
             "valid_documents": c.valid.docs.len(),
             "valid_bytes": c.valid.bytes,
+            "replay_stream_tokens": replay.as_ref().map(|(s, _)| s.len()),
+            "replay_valid_documents": replay.as_ref().map(|(_, v)| v.docs.len()),
         }),
+        replay,
         stream: c.train,
         valid: c.valid,
         documents: c.train_documents,

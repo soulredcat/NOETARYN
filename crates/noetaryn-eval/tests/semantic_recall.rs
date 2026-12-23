@@ -96,7 +96,7 @@ fn fixture_candidate(bpe: &Bpe) -> (Vec<u8>, Layout, TrainState) {
     let cfg = TrainConfig { model, seed: 1, steps: 1, batch_sequences: 1, lr: 0.001, min_lr: 0.0001,
         warmup_steps: 0, weight_decay: 0.1, beta1: 0.9, beta2: 0.95, eps: 1e-8, grad_clip: 1.0,
         log_every: 1, eval_every: 1, checkpoint_every: 1, tokenizer: Some(bpe.digest()), micro_batch: None,
-        validation_sequences: None, corpus: None, dialogue_base: None, dialogue_packing: None };
+        validation_sequences: None, corpus: None, dialogue_base: None, dialogue_packing: None, replay_per_million: None };
     let layout = Layout::new(model);
     let state = TrainState::fresh(&layout, cfg.seed);
     (checkpoint_bytes(&cfg, &layout, &state).unwrap(), layout, state)

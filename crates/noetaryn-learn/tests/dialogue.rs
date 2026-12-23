@@ -70,7 +70,7 @@ fn trained_fixture(tokens: Digest, identity: Digest, vocab: usize) -> (TrainConf
         seed: 4, steps: 1, batch_sequences: 2, lr: 0.001, min_lr: 0.0001, warmup_steps: 0,
         weight_decay: 0.1, beta1: 0.9, beta2: 0.95, eps: 1e-8, grad_clip: 1.0,
         log_every: 1, eval_every: 0, checkpoint_every: 1, tokenizer: Some(identity), micro_batch: Some(1), validation_sequences: None,
-        corpus: Some(CorpusInput { token_manifest: tokens, valid_per_million: 500_000 }), dialogue_base: None, dialogue_packing: None,
+        corpus: Some(CorpusInput { token_manifest: tokens, valid_per_million: 500_000 }), dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     };
     let layout = Layout::new(cfg.model);
     let mut state = TrainState::fresh(&layout, cfg.seed);

@@ -77,7 +77,7 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
     let valid_per_million = cfg.corpus.map_or(a.valid_per_million, |c| c.valid_per_million);
     let data = match (&a.data, &a.tokens, &a.cas) {
         (Some(dir), None, _) => synthetic(dir, a.control, cfg.seed)?,
-        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, cfg.seed, threads_or_default(a.threads), false)?,
+        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, cfg.seed, threads_or_default(a.threads), false, false)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
     if resumed.is_none() {

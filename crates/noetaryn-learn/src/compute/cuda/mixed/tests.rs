@@ -133,7 +133,7 @@ fn config(steps: u64) -> TrainConfig {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None, dialogue_packing: None,
+        dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     }
 }
 
@@ -147,7 +147,7 @@ fn run(cfg: &TrainConfig, state: &mut TrainState, stepper: &mut dyn Stepper, sto
     let layout = Layout::new(cfg.model);
     let valid = TokenDocs::bytes_v1(&["the cat 3 sleeps.".to_owned()]);
     let mut losses = Vec::new();
-    train(cfg, &layout, &corpus(), &valid, state, stepper, 2, stop_at, ckpt, |e| {
+    train(cfg, &layout, &corpus(), &valid, None, state, stepper, 2, stop_at, ckpt, |e| {
         if let Event::Step(s) = e {
             losses.push(s.loss);
         }

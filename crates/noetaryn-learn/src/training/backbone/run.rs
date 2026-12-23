@@ -97,7 +97,7 @@ pub fn train_backbone(
             if !metrics.bits_per_byte.is_finite() {
                 return Err(invalid_data("nonfinite validation metric"));
             }
-            on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone() }))?;
+            on_event(&Event::Valid(ValidRecord { step, english_valid: metrics.clone(), general_valid: None }))?;
             final_valid = Some(metrics);
         }
         if let Some(path) = checkpoint.filter(|_| due(cfg.checkpoint_every)) {

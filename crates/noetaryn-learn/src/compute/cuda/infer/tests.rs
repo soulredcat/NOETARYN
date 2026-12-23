@@ -40,11 +40,11 @@ fn trained_on(model: ModelConfig, docs: Vec<Vec<u32>>) -> (Layout, Vec<f32>) {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None, dialogue_packing: None,
+        dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     };
     let layout = Layout::new(model);
     let mut state = TrainState::fresh(&layout, cfg.seed);
-    train(&cfg, &layout, &TokenStream::pack(docs, 5), &TokenDocs::default(), &mut state, &mut ReferenceStepper::new(&cfg, &layout), 2, u64::MAX, None, |_| Ok(())).unwrap();
+    train(&cfg, &layout, &TokenStream::pack(docs, 5), &TokenDocs::default(), None, &mut state, &mut ReferenceStepper::new(&cfg, &layout), 2, u64::MAX, None, |_| Ok(())).unwrap();
     (layout, state.params)
 }
 

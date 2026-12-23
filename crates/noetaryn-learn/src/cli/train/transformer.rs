@@ -46,6 +46,11 @@ pub(in crate::cli) struct TrainArgs {
     /// Pack independent assistant windows into shared physical rows.
     #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
     pub(super) pack_dialogue: bool,
+    /// Rows per million of each packed tuning batch drawn from the whole
+    /// token manifest with every next token a target, so tuning replays
+    /// general language.
+    #[arg(long, requires = "pack_dialogue")]
+    pub(super) replay_per_million: Option<u32>,
     /// Start a new optimizer from a trained local base checkpoint.
     #[arg(long, requires = "assistant_only", conflicts_with = "resume")]
     pub(super) init_from: Option<PathBuf>,
@@ -128,6 +133,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, v
         corpus: a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million }),
         dialogue_base,
         dialogue_packing: a.pack_dialogue.then_some(DialoguePacking::BestFitV1),
+        replay_per_million: a.replay_per_million,
     };
     cfg.validate().map_err(|e| invalid(&e))?;
     let layout = Layout::new(cfg.model);
@@ -167,10 +173,11 @@ pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
         return Err(invalid("use the checkpoint's original token manifest"));
     }
     let valid_per_million = pinned.map_or(a.valid_per_million, |c| c.valid_per_million);
+    let replay = resumed.as_ref().map_or(a.replay_per_million, |l| l.config.replay_per_million).is_some();
     let data = match (&a.data, &a.tokens, &a.cas) {
         (Some(dir), None, _) => synthetic(dir, a.control, seed)?,
         (None, Some(_), _) if a.control => return Err(invalid("a token manifest has no control shard")),
-        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, seed, threads, assistant_only)?,
+        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, seed, threads, assistant_only, replay)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
     let (cfg, layout, mut state) = match resumed {
@@ -205,7 +212,8 @@ pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
     let mut log = fs::OpenOptions::new().create(true).append(true).open(a.out.join("log.jsonl"))?;
     let mut stderr = io::stderr();
     let stop_at = a.stop_at.unwrap_or(u64::MAX);
-    let summary = training::train(&cfg, &layout, &data.stream, &data.valid, &mut state, &mut backend, threads, stop_at, Some(&ckpt), |e| {
+    let summary = training::train(&cfg, &layout, &data.stream, &data.valid,
+        data.replay.as_ref().map(|(stream, valid)| training::Replay { stream, valid }), &mut state, &mut backend, threads, stop_at, Some(&ckpt), |e| {
         emit(&mut log, e)?;
         emit(&mut stderr, e)
     })?;

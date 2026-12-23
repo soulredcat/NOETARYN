@@ -36,6 +36,7 @@ pub(super) fn config(model: ModelConfig, seed: u64, batch: usize, steps: u64, mo
         corpus: mode.packed.then(|| CorpusInput { token_manifest: Digest::of(b"generated diagnostic corpus"), valid_per_million: 1000 }),
         dialogue_base: mode.packed.then(|| Digest::of(b"generated diagnostic base")),
         dialogue_packing: mode.packed.then_some(DialoguePacking::BestFitV1),
+        replay_per_million: None,
     }
 }
 

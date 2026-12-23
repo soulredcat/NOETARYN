@@ -117,7 +117,7 @@ pub struct LoadedCheckpoint {
 }
 
 fn format_version(cfg: &TrainConfig) -> &'static str {
-    if cfg.dialogue_packing.is_some() { "4" } else if cfg.corpus.is_some() { "3" } else if cfg.model.steps.is_shared() { "1" } else { "2" }
+    if cfg.replay_per_million.is_some() { "5" } else if cfg.dialogue_packing.is_some() { "4" } else if cfg.corpus.is_some() { "3" } else if cfg.model.steps.is_shared() { "1" } else { "2" }
 }
 
 pub(super) fn bad(msg: impl Into<String>) -> io::Error {
@@ -171,7 +171,7 @@ fn read_checkpoint(bytes: &[u8], optimizer: bool) -> io::Result<CheckpointParts>
     let st = Safetensors::parse(bytes).map_err(|e| bad(e.to_string()))?;
     let meta = |k: &str| st.metadata.get(k).cloned().ok_or_else(|| bad(format!("checkpoint lacks metadata {k}")));
     let version = meta("format_version")?;
-    if meta("format")? != CHECKPOINT_FORMAT || !["1", "2", "3", "4"].contains(&version.as_str()) {
+    if meta("format")? != CHECKPOINT_FORMAT || !["1", "2", "3", "4", "5"].contains(&version.as_str()) {
         return Err(bad("not a noetaryn.g1-checkpoint v1, v2, v3 or v4"));
     }
     let config: TrainConfig = serde_json::from_str(&meta("train_config")?).map_err(|e| bad(e.to_string()))?;

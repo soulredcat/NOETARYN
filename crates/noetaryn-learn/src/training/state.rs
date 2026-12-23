@@ -65,6 +65,11 @@ pub struct TrainConfig {
     /// Absent for the one-window-per-row sampler of earlier checkpoints.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialogue_packing: Option<DialoguePacking>,
+    /// Rows per million of a packed tuning batch drawn from the whole token
+    /// manifest with every next token a target: replay of general language,
+    /// so tuning does not overwrite it. Absent, every row is a pack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_per_million: Option<u32>,
 }
 
 impl TrainConfig {
@@ -102,6 +107,9 @@ impl TrainConfig {
         }
         if self.dialogue_packing.is_some() && (self.dialogue_base.is_none() || !self.model.steps.is_shared() || u32::try_from(self.model.ctx).is_err()) {
             return Err("packed dialogue requires a shared-step base and supported context".into());
+        }
+        if self.replay_per_million.is_some_and(|r| self.dialogue_packing.is_none() || !(1..1_000_000).contains(&r)) {
+            return Err("replay needs packed dialogue and a rate in 1..1000000 per million".into());
         }
         Ok(())
     }
@@ -175,6 +183,9 @@ pub struct StepRecord {
 pub struct ValidRecord {
     pub step: u64,
     pub english_valid: LanguageMetrics,
+    /// Every document of the validation split, in a run with replay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub general_valid: Option<LanguageMetrics>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -203,6 +214,8 @@ pub struct TrainSummary {
     pub backend: String,
     pub final_train_loss: f64,
     pub final_valid: Option<LanguageMetrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_general_valid: Option<LanguageMetrics>,
 }
 
 /// One optimizer step: the batch gradient of the mean next-token NLL,

@@ -72,7 +72,7 @@ fn fixture(dir: &Path, tokenizer: bool) -> (Bpe, Layout, Vec<f32>) {
         micro_batch: None,
         validation_sequences: None,
         corpus: None,
-        dialogue_base: None, dialogue_packing: None,
+        dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     };
     let layout = Layout::new(model);
     let state = TrainState::fresh(&layout, 3);
