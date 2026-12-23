@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::training_questions;
 use crate::support::rng::Rng;
 
 /// The attributes of a person, in biography order.
@@ -211,34 +212,28 @@ pub fn employer_record(rng: &mut Rng, world: &BioWorld, e: usize, held_out: bool
     }
 }
 
-/// A question of `attribute` and its answer.
+/// A question of `attribute` and its answer: one of many wordings in the
+/// training family, one of two in the held-out family.
 pub fn question(rng: &mut Rng, world: &BioWorld, p: &Person, attribute: Attribute, held_out: bool) -> (String, String) {
     let n = p.name();
-    let q = match (attribute, template(rng, held_out)) {
-        (Attribute::BirthDate, 0) => format!("What is the birth date of {n}?"),
-        (Attribute::BirthDate, 1) => format!("When was {n} born?"),
-        (Attribute::BirthDate, 2) => format!("On what date was {n} born?"),
-        (Attribute::BirthDate, _) => format!("What day is the birthday of {n}?"),
-        (Attribute::BirthCity, 0) => format!("Which city was {n} born in?"),
-        (Attribute::BirthCity, 1) => format!("Where was {n} born?"),
-        (Attribute::BirthCity, 2) => format!("What is the birthplace of {n}?"),
-        (Attribute::BirthCity, _) => format!("In which city did {n} grow up?"),
-        (Attribute::University, 0) => format!("Which university did {n} study at?"),
-        (Attribute::University, 1) => format!("Where did {n} receive an education?"),
-        (Attribute::University, 2) => format!("Which university did {n} graduate from?"),
-        (Attribute::University, _) => format!("What university did {n} attend?"),
-        (Attribute::Major, 0) => format!("What did {n} major in?"),
-        (Attribute::Major, 1) => format!("In which field did {n} complete a degree?"),
-        (Attribute::Major, 2) => format!("What field did {n} study?"),
-        (Attribute::Major, _) => format!("What was the specialization of {n}?"),
-        (Attribute::Employer, 0) => format!("Which company did {n} work for?"),
-        (Attribute::Employer, 1) => format!("Who employed {n}?"),
-        (Attribute::Employer, 2) => format!("What was the employer of {n}?"),
-        (Attribute::Employer, _) => format!("Where did {n} hold a position?"),
-        (Attribute::EmployerCity, 0) => format!("Which city did {n} work in?"),
-        (Attribute::EmployerCity, 1) => format!("Where did {n} have a job?"),
-        (Attribute::EmployerCity, 2) => format!("In which city was the workplace of {n}?"),
-        (Attribute::EmployerCity, _) => format!("To which city did {n} go to work?"),
+    let q = if held_out {
+        match (attribute, template(rng, true)) {
+            (Attribute::BirthDate, 2) => format!("On what date was {n} born?"),
+            (Attribute::BirthDate, _) => format!("What day is the birthday of {n}?"),
+            (Attribute::BirthCity, 2) => format!("What is the birthplace of {n}?"),
+            (Attribute::BirthCity, _) => format!("In which city did {n} grow up?"),
+            (Attribute::University, 2) => format!("Which university did {n} graduate from?"),
+            (Attribute::University, _) => format!("What university did {n} attend?"),
+            (Attribute::Major, 2) => format!("What field did {n} study?"),
+            (Attribute::Major, _) => format!("What was the specialization of {n}?"),
+            (Attribute::Employer, 2) => format!("What was the employer of {n}?"),
+            (Attribute::Employer, _) => format!("Where did {n} hold a position?"),
+            (Attribute::EmployerCity, 2) => format!("In which city was the workplace of {n}?"),
+            (Attribute::EmployerCity, _) => format!("To which city did {n} go to work?"),
+        }
+    } else {
+        let forms = training_questions(attribute);
+        forms[rng.index(forms.len())].replace("{n}", &n)
     };
     (q, p.value(world, attribute))
 }

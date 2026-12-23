@@ -24,7 +24,7 @@ fn biographies_state_every_attribute_once() {
         for a in ATTRIBUTES {
             assert!(bio.contains(&p.value(&world, a)), "{a:?}: {bio}");
             let (q, answer) = question(&mut rng, &world, p, a, wording.held_out);
-            assert!(q.contains(&p.name()) && q.ends_with('?') && answer == p.value(&world, a));
+            assert!(q.contains(&p.name()) && (q.ends_with('?') || q.ends_with('.')) && answer == p.value(&world, a));
         }
         assert_eq!(bio.matches(&p.name()).count() == ATTRIBUTES.len(), wording.full_name || p.first == p.last, "{bio}");
     }
@@ -293,4 +293,65 @@ fn grounded_sessions_frame_the_fact_each_question_needs() {
         }
     }
     assert!(questions[0].is_disjoint(&questions[1]), "training and held-out wordings never mix");
+}
+
+/// The held-out sessions of seed 77 before the training family's wordings
+/// grew; the exam must not change when the training family does.
+const HELD_OUT_SESSIONS: &str = "151d38bdc01e367a926aee74a0179fe994d8bd134e271118846c132f3a8e897a";
+
+#[test]
+fn held_out_sessions_are_unchanged_by_the_training_family() {
+    let mut rng = Rng::stream(77, "held-out-pin");
+    let world = bio_world(&mut rng);
+    let cfg = SessionConfig { known: 4, absent: 4, questions: 3, held_out: true };
+    let mut taken = BTreeSet::new();
+    let sessions: Vec<Session> = (0..200).map(|_| {
+        let known = people_of(&mut rng, &world, 4, true, &mut taken);
+        let absent = people_of(&mut rng, &world, 4, true, &mut taken);
+        session(&mut rng, &world, &known, &absent, &cfg)
+    }).collect();
+    let digest = noetaryn_store::Digest::of(&serde_json::to_vec(&sessions).unwrap()).to_hex();
+    assert_eq!(digest, HELD_OUT_SESSIONS);
+}
+
+/// Lowercase words of a wording, without its `{n}` slot and without the
+/// possessive ending.
+fn wording_words(text: &str) -> BTreeSet<String> {
+    text.replace("{n}", " ").split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty() && *w != "s").map(|w| w.trim_end_matches("'s").to_lowercase()).collect()
+}
+
+#[test]
+fn training_wordings_never_use_the_held_out_words() {
+    let mut rng = Rng::stream(5, "wordings");
+    let world = bio_world(&mut rng);
+    let p = people(&mut rng, &world, 1, &mut BTreeSet::new()).remove(0);
+    let name = p.name();
+    let mut held_out = BTreeSet::new();
+    for a in ATTRIBUTES {
+        for _ in 0..64 {
+            held_out.insert(question(&mut rng, &world, &p, a, true).0.replace(&name, "{n}"));
+        }
+    }
+    let cfg = SessionConfig { known: 2, absent: 1, questions: 6, held_out: true };
+    for _ in 0..400 {
+        let s = session(&mut rng, &world, std::slice::from_ref(&p), std::slice::from_ref(&p), &cfg);
+        s.events.iter().filter_map(|e| match e { Event::Ask { class: TurnClass::FollowUp, question, .. } => Some(question.clone()), _ => None }).for_each(|q| { held_out.insert(q); });
+    }
+    assert_eq!(held_out.len(), 2 * 2 * ATTRIBUTES.len(), "two held-out questions and follow-ups per attribute");
+    let held_out_words: BTreeSet<String> = held_out.iter().flat_map(|h| wording_words(h)).collect();
+    // Each base form comes from a held-out wording; the rest are inflections.
+    let bases = ["day", "birthday", "birthplace", "grow", "graduate", "attend", "specialization", "employer", "hold", "position", "workplace", "go"];
+    assert!(bases.iter().all(|w| HELD_OUT_WORDS.contains(w) && held_out_words.contains(*w)), "{held_out_words:?}");
+    for a in ATTRIBUTES {
+        let forms: Vec<&str> = training_questions(a).iter().chain(training_follow_ups(a)).copied().collect();
+        assert_eq!(forms.iter().collect::<BTreeSet<_>>().len(), forms.len(), "{a:?}: distinct wordings");
+        for (i, form) in forms.iter().enumerate() {
+            let words = wording_words(form);
+            assert!(HELD_OUT_WORDS.iter().all(|w| !words.contains(*w)), "{form} uses a held-out word");
+            assert!(held_out.iter().all(|h| wording_words(h) != words), "{form} rewords a held-out wording");
+            let follow = i >= training_questions(a).len();
+            assert_eq!(noetaryn_cognition::answer::refers_back(form), follow, "{form}: only follow-ups refer back");
+            assert_eq!(form.contains("{n}"), !follow, "{form}");
+        }
+    }
 }

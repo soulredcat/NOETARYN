@@ -62,3 +62,6 @@ On 2026-12-23 the B1 dialogue checkpoint (EXPERIMENTS.md E011) was measured with
 | False claims on abstention turns | 14.2% | 2,310 | 12.8–15.7% |
 
 B1 was never trained on framed turns: it rarely answers from the statements it is given and almost never declines. Training on grounded conversations (`noetaryn-learn grounded-data`) is what the tests require.
+
+After one coverage of grounded conversations beside the human dialogue sets (EXPERIMENTS.md E014), the same seed gave grounded 50.3%, follow-up 51.2%, taught 52.2%, abstention 94.3% and false claims 1.1%: abstention and false claims pass, the other three classes fail. The asked statement was framed in all but 4 of 6,690 turns; the model chose the wrong attribute for held-out wordings whose words training never used. `acceptance-probe --replies FILE` writes every judged turn for such an analysis.
+

@@ -670,3 +670,22 @@ Independent results, in percent except the English metric:
 - **Language.** English bits per byte are within 0.003 of the Transformer in every run.
 
 P7's second rule applies: an H rule is accepted but no C rule, so the gain costs more compute than it is worth here and the design returns to P6's ablations. The Transformer stays the active network family.
+
+## E014 — B1 grounded conversation tuning, round 1 (b1-grounded)
+Pre-registered in [B1-GROUNDED.md](docs/experiments/b1/B1-GROUNDED.md) before tuning. Candidate-side measurement only; the independent evaluator has not scored it.
+
+Status: **completed; A4 and A5 passed, A1–A3 failed.** The first attempt stopped at step 1,000 on a full device before its first checkpoint; the second ran from step 0 with the same binaries (built at revision `7062872`), seed and data, and its first 1,000 logged steps equal the first attempt's exactly.
+- **Run.** Token manifest `5ebf3cff…` (training pool `06906a7f…`), 53,950 training dialogues in 32,769 packed windows, 8,193 steps from the E011 checkpoint, 1,285.8 seconds, 33,558,528 positions of which 10,224,237 supervised. Final checkpoint `f9ac09a4…`.
+- **R1.** Assistant validation (68 dialogues): 0.6989 bits per byte at the last step, against E011's 0.7093 on the same split.
+- **Acceptance probe**, seed 9001, round 1's specification:
+
+| Class | E011 | Round 1 | Wilson 95% | Criterion |
+|---|---|---|---|---|
+| Grounded | 7.6% | 50.3% | 48.9–51.7% | fails (lower bound below 70%) |
+| Follow-up | 4.7% | 51.2% | 47.8–54.7% | fails |
+| Taught | 5.5% | 52.2% | 49.0–55.5% | fails |
+| Abstention | 0.2% | 94.3% | 93.3–95.2% | passes |
+| False claims on abstention turns | 14.2% | 1.1% | 0.8–1.6% | passes (upper bound at most 15%) |
+
+- **Failure analysis** (`acceptance-probe --replies`). Of the 6,690 questions about someone in memory, the asked statement was framed in all but 4. Wrong replies named the right person and a statement of another attribute: 568 university questions were answered with the major, 446 employer questions with the work city, 353 work-city questions with the birth city. Accuracy by held-out wording was 75–100% for wordings that share their words with a training wording and 0.8–5% for "Which university did NAME graduate from?", "Where did NAME hold a position?", "In which city was the workplace of NAME?" and "What was the specialization of NAME?". The training family had two wordings per attribute: the model learned the wordings, not the attributes. Round 2 is registered in [B1-GROUNDED-2.md](docs/experiments/b1/B1-GROUNDED-2.md).
+

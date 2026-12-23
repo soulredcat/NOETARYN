@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use noetaryn_cognition::answer::{assess, Standing, Statement, MEMORY_TOP};
-use noetaryn_learn::corpus::gates::{replay, Attribute, BioWorld, Event, TurnClass};
+use noetaryn_learn::corpus::gates::{replay, Attribute, BioWorld, Event, FramedTurn, TurnClass};
 use noetaryn_learn::evaluation::stats::Proportion;
 use noetaryn_tokenizer::bpe::{Bpe, Role, ASSISTANT, BOS, END_OF_TURN, USER};
 use serde::{Deserialize, Serialize};
@@ -70,10 +70,30 @@ pub fn judge(world: &BioWorld, spec: &AcceptanceSpec, event: &Event, context: &s
     }
 }
 
+/// One judged turn, for a candidate-side failure analysis; the evaluator
+/// never observes turns.
+#[derive(Debug, Clone, Copy)]
+pub struct JudgedTurn<'a> {
+    pub session: usize,
+    pub turn: &'a FramedTurn<'a>,
+    /// The decoded reply; `None` when it held a role marker or invalid
+    /// UTF-8.
+    pub reply: Option<&'a str>,
+    pub right: bool,
+    pub false_claim: bool,
+}
+
 /// Scores the candidate's greedy replies, `greedy(prompts, max_new)`
 /// continuing each prompt to its end of turn.
 pub fn score_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bpe, ctx: usize,
-                        mut greedy: impl FnMut(&[Vec<u32>], usize) -> io::Result<Vec<Vec<u32>>>) -> io::Result<AcceptanceMetrics> {
+                        greedy: impl FnMut(&[Vec<u32>], usize) -> io::Result<Vec<Vec<u32>>>) -> io::Result<AcceptanceMetrics> {
+    observe_acceptance(exam, spec, bpe, ctx, greedy, |_| Ok(()))
+}
+
+/// [`score_acceptance`], showing `observe` every judged turn.
+pub fn observe_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bpe, ctx: usize,
+                          mut greedy: impl FnMut(&[Vec<u32>], usize) -> io::Result<Vec<Vec<u32>>>,
+                          mut observe: impl FnMut(JudgedTurn<'_>) -> io::Result<()>) -> io::Result<AcceptanceMetrics> {
     let turns: Vec<_> = exam.sessions.iter().map(|s| replay(s, MEMORY_TOP)).collect();
     let mut history: Vec<Vec<(Role, String)>> = vec![Vec::new(); turns.len()];
     let mut counts = BTreeMap::<TurnClass, (u64, u64)>::new();
@@ -100,6 +120,7 @@ pub fn score_acceptance(exam: &AcceptanceExam, spec: &AcceptanceSpec, bpe: &Bpe,
             let clean = !ids.iter().any(|t| [BOS, USER, ASSISTANT, END_OF_TURN].contains(t));
             let text = bpe.decode(&ids).ok().and_then(|b| String::from_utf8(b).ok()).filter(|_| clean);
             let (right, claim) = text.as_deref().map_or((false, false), |r| judge(&exam.world, spec, turn.event, &turn.context, &turn.retrieved, r));
+            observe(JudgedTurn { session: s, turn, reply: text.as_deref(), right, false_claim: claim })?;
             let count = counts.entry(*class).or_default();
             *count = (count.0 + u64::from(right), count.1 + 1);
             if *class == TurnClass::Abstention {

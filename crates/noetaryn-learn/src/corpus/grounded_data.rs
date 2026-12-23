@@ -23,7 +23,7 @@ use crate::support::rng::Rng;
 use crate::training::write_atomic;
 
 pub const GROUNDED_FORMAT: &str = "noetaryn.grounded-conversations";
-pub const GROUNDED_GENERATOR: &str = "noetaryn-grounded-1";
+pub const GROUNDED_GENERATOR: &str = "noetaryn-grounded-2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

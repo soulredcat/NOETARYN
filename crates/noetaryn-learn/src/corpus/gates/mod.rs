@@ -18,7 +18,8 @@
 //! * Puzzles that need search: mazes with a long, unique shortest path and
 //!   Sudoku puzzles beyond singles, for the working-state gate.
 //! * Grounded conversations over biographies held as statements in memory,
-//!   for the conversation pipeline's training and acceptance tests.
+//!   for the conversation pipeline's training and acceptance tests, with
+//!   the training family's many question wordings.
 
 mod biography;
 mod grounded;
@@ -31,6 +32,7 @@ mod recall;
 mod tests;
 mod tracking;
 mod turns;
+mod wordings;
 
 pub use biography::*;
 pub use grounded::*;
@@ -41,3 +43,4 @@ pub use puzzles::*;
 pub use recall::*;
 pub use tracking::*;
 pub use turns::*;
+pub use wordings::*;

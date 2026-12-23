@@ -16,7 +16,7 @@ use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
 use super::biography::{sentence, template};
-use super::{people, Attribute, BioWorld, Person, ATTRIBUTES};
+use super::{people, training_follow_ups, Attribute, BioWorld, Person, ATTRIBUTES};
 use crate::support::rng::Rng;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -85,31 +85,25 @@ pub fn people_of(rng: &mut Rng, world: &BioWorld, count: usize, held_out: bool, 
     out
 }
 
-/// A follow-up asking `attribute` of the person the previous question named.
+/// A follow-up asking `attribute` of the person the previous question
+/// named: one of many wordings in the training family, one of two in the
+/// held-out family.
 fn follow_up(rng: &mut Rng, attribute: Attribute, held_out: bool) -> &'static str {
-    match (attribute, template(rng, held_out)) {
-        (Attribute::BirthDate, 0) => "And when were they born?",
-        (Attribute::BirthDate, 1) => "And what is their birth date?",
+    if !held_out {
+        let forms = training_follow_ups(attribute);
+        return forms[rng.index(forms.len())];
+    }
+    match (attribute, template(rng, true)) {
         (Attribute::BirthDate, 2) => "And on what date were they born?",
         (Attribute::BirthDate, _) => "And what day is their birthday?",
-        (Attribute::BirthCity, 0) => "And where were they born?",
-        (Attribute::BirthCity, 1) => "And which city were they born in?",
         (Attribute::BirthCity, 2) => "And what is their birthplace?",
         (Attribute::BirthCity, _) => "And in which city did they grow up?",
-        (Attribute::University, 0) => "And which university did they study at?",
-        (Attribute::University, 1) => "And where did they receive an education?",
         (Attribute::University, 2) => "And which university did they graduate from?",
         (Attribute::University, _) => "And what university did they attend?",
-        (Attribute::Major, 0) => "And what did they major in?",
-        (Attribute::Major, 1) => "And in which field did they complete a degree?",
         (Attribute::Major, 2) => "And what field did they study?",
         (Attribute::Major, _) => "And what was their specialization?",
-        (Attribute::Employer, 0) => "And which company did they work for?",
-        (Attribute::Employer, 1) => "And who employed them?",
         (Attribute::Employer, 2) => "And what was their employer?",
         (Attribute::Employer, _) => "And where did they hold a position?",
-        (Attribute::EmployerCity, 0) => "And which city did they work in?",
-        (Attribute::EmployerCity, 1) => "And where did they have a job?",
         (Attribute::EmployerCity, 2) => "And in which city was their workplace?",
         (Attribute::EmployerCity, _) => "And to which city did they go to work?",
     }

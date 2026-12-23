@@ -32,3 +32,7 @@ Candidate-side, with `noetaryn acceptance-probe` on the final checkpoint: seed 9
 - **R1 (retention).** Final validation bits per assistant byte are reported beside E011's; the B1 conversation protocol measures conversational retention independently.
 
 A candidate that meets A1–A5 is the stage 8 candidate: the independent evaluator then scores it with `score-acceptance` after the owner installs the protocol. If any of A1–A5 fails, the outcome is reported with the class rates, and the next step is decided from them.
+
+## Outcome (2026-12-23)
+
+Completed on the second attempt; recorded as EXPERIMENTS.md E014. Abstention and false claims passed (A4, A5); grounded, follow-up and taught accuracy failed (A1–A3) at about 50%. Round 2 (B1-GROUNDED-2.md) widens the training family's question wordings.
