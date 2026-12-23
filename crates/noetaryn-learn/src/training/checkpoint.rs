@@ -13,6 +13,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use noetaryn_store::formats::safetensors::{self, Dtype, Safetensors, TensorRef};
+use noetaryn_store::platform::sys::available_bytes;
 
 use crate::model::{Layout, TensorSpec};
 use crate::support::rng::Rng;
@@ -75,6 +76,31 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     fs::rename(&tmp, path)?;
     fs::File::open(dir)?.sync_all()
+}
+
+/// Fails before training when the checkpoint directory cannot hold the run's
+/// checkpoints. A new checkpoint is written beside the previous one, which is
+/// removed only by the rename, so a run without a checkpoint needs room for
+/// two.
+pub fn ensure_checkpoint_room(path: &Path, parameters: usize) -> io::Result<()> {
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let copies = if path.exists() { 1 } else { 2 };
+    let needed = checkpoint_room(parameters, copies);
+    let available = available_bytes(dir)?;
+    if available < needed {
+        return Err(io::Error::new(
+            io::ErrorKind::StorageFull,
+            format!("{} has {available} bytes free; the run's checkpoints need {needed}", dir.display()),
+        ));
+    }
+    Ok(())
+}
+
+/// Weights and two optimizer moments per parameter as FP32, with room for the
+/// header and the run's records.
+fn checkpoint_room(parameters: usize, copies: u64) -> u64 {
+    const RECORDS: u64 = 64 << 20;
+    (parameters as u64).saturating_mul(12).saturating_mul(copies).saturating_add(RECORDS)
 }
 
 pub fn save_checkpoint(path: &Path, cfg: &TrainConfig, layout: &Layout, state: &TrainState) -> io::Result<String> {

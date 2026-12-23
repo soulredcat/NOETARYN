@@ -11,7 +11,7 @@ use noetaryn_learn::compute::cuda::blas;
 use noetaryn_learn::compute::cuda::mixed::MixedStepper;
 use noetaryn_learn::corpus::dataset::emit;
 use noetaryn_learn::model::{Layout, ModelConfig};
-use noetaryn_learn::training::{self, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, DialoguePacking, FrozenCheckpoint, Stepper, TrainConfig, TrainState};
+use noetaryn_learn::training::{self, ensure_checkpoint_room, load_checkpoint, load_frozen_checkpoint, peak_rss_bytes, CorpusInput, DialoguePacking, FrozenCheckpoint, Stepper, TrainConfig, TrainState};
 use noetaryn_learn::build_features;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
@@ -180,6 +180,7 @@ pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
     if cfg.model.vocab != data.vocab || cfg.tokenizer != data.tokenizer {
         return Err(invalid("the checkpoint was trained with another tokenizer than the data's"));
     }
+    ensure_checkpoint_room(&ckpt, layout.total)?;
     let mut backend = MixedStepper::new(&cfg, &layout, &state, a.cuda_device)?;
     backend.prepare_validation()?;
     let mut run = json!({

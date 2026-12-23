@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Thin wrappers over mature POSIX/Linux system calls used by the CAS:
-//! `renameat2(RENAME_NOREPLACE)`, `flock`, `posix_fadvise`, `getrusage` and
-//! `/proc/self/io`. All `unsafe` code of the crate lives in this module.
+//! `renameat2(RENAME_NOREPLACE)`, `flock`, `posix_fadvise`, `statvfs`,
+//! `getrusage` and `/proc/self/io`. All `unsafe` code of the crate lives in this module.
 
 use std::ffi::CString;
 use std::fs::File;
@@ -98,6 +98,21 @@ pub fn fadvise(file: &File, advice: Advice) {
     let _ = unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, adv) };
 }
 
+/// Bytes an unprivileged process can still write to the filesystem that holds
+/// `path`.
+pub fn available_bytes(path: &Path) -> io::Result<u64> {
+    let c = c_path(path)?;
+    let mut fs = MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: `c` is NUL-terminated and `fs` points to writable memory large
+    // enough for `statvfs`.
+    if unsafe { libc::statvfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: statvfs succeeded and initialized the structure.
+    let fs = unsafe { fs.assume_init() };
+    Ok(fs.f_bavail.saturating_mul(fs.f_frsize))
+}
+
 /// Process resource usage as reported by the kernel.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
 pub struct ResourceUsage {
@@ -171,6 +186,13 @@ mod tests {
         assert!(!try_flock(&f3, LockMode::Exclusive).unwrap());
         drop((f1, f2));
         assert!(try_flock(&f3, LockMode::Exclusive).unwrap());
+    }
+
+    #[test]
+    fn available_bytes_reads_the_filesystem_of_a_path() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(available_bytes(dir.path()).unwrap() > 0);
+        assert_eq!(available_bytes(&dir.path().join("absent")).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

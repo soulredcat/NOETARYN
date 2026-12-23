@@ -245,3 +245,17 @@ fn packed_cpu_training_resumes_the_same_sample_stream() {
     train_to(&mut loaded.state, cfg.steps);
     assert_eq!(checkpoint_bytes(&cfg, &layout, &full).unwrap(), checkpoint_bytes(&cfg, &layout, &loaded.state).unwrap());
 }
+
+#[test]
+fn a_run_starts_only_with_room_for_its_checkpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("checkpoint.safetensors");
+    ensure_checkpoint_room(&path, 1).unwrap();
+    let available = noetaryn_store::platform::sys::available_bytes(dir.path()).unwrap();
+    let parameters = usize::try_from(available / 12 * 2 / 3).unwrap();
+    // Two thirds of the free bytes hold one checkpoint but not two.
+    assert_eq!(ensure_checkpoint_room(&path, parameters).unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+    std::fs::write(&path, b"previous").unwrap();
+    ensure_checkpoint_room(&path, parameters).unwrap();
+    assert_eq!(ensure_checkpoint_room(&path, usize::MAX).unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+}

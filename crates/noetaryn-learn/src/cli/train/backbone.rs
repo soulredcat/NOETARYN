@@ -13,7 +13,7 @@ use noetaryn_learn::build_features;
 use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::dataset::emit;
 use noetaryn_learn::training::backbone::{load_backbone_checkpoint, train_backbone, BackboneTrainConfig};
-use noetaryn_learn::training::{peak_rss_bytes, CorpusInput, TrainState};
+use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, CorpusInput, TrainState};
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -96,6 +96,7 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
             (layout, state)
         }
     };
+    ensure_checkpoint_room(&ckpt, layout.parameters())?;
     let mut stepper = BackboneStepper::new(a.cuda_device, &layout, cfg.optimizer, cfg.objective, cfg.micro_batch, &state)?;
     let mut run = json!({
         "format": "noetaryn.backbone-training-run",
