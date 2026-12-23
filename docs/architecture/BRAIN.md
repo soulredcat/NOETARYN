@@ -235,12 +235,14 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Replaced when a gate passes.** Explicit routing (it stays as the safety envelope); bounded traversal; any retrieval or routing path that loses its gate is removed in the same change (M5).
 
 ## Build order
-Phase 1 (stage 7): the systems the first running AI needs (ADR-040).
-1. Envelope version 2 and the working state, on the qualified backbone.
-2. The neural-memory tournament (L2), including HOPE and the plasticity candidates; then test-time adaptation (L3).
-3. Learned episodic retrieval, neural-symbolic semantic memory, learned associations and skill vectors.
+Phase 1 (stage 7): the systems the first running AI needs (ADR-040), integrated before anything new is added (ADR-041). Each integrates the simplest mechanism that passes its gate.
+1. Envelope version 2 and the working state, on the qualified backbone: its own recurrent state unless WS1 beats it.
+2. `noetaryn chat` end to end: question, retrieval over admitted knowledge, the model, verification, and an answer with its confidence. Every later system is improved inside it.
+3. Retrieval over episodic records and semantic memory built from admitted claims.
 4. Knowledge verification with the evidence engine and contradiction handling, which need semantic memory. With it, metacognition's calibrated confidence and abstention, from the dimensions available without the world model.
-5. Adaptive curriculum, continual learning and consolidation, which need verification, calibrated confidence, episodic memory and the admission engine of stage 6.
+5. Continual learning and consolidation: knowledge extended through the admission engine of stage 6, retrieval and verification, without retraining the model.
+
+Deferred from Phase 1's critical path (ADR-041): the neural-memory tournament (L2) and test-time adaptation (L3). A neural memory enters only if the integrated Brain shows a measured need, as one candidate through its gate.
 
 Phase 2 (stage 12), on the same interfaces:
 
