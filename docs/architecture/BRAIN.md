@@ -251,6 +251,17 @@ Phase 2 (stage 12), on the same interfaces:
 8. Adaptive cognitive routing, which needs metacognition and systems to route between. Explicit routing stays the safety envelope.
 9. Autonomous planning by subgoals, on the world model's hierarchy and the router.
 
+## Conversation pipeline (stage 7)
+Every user turn passes through one pipeline, so the systems are integrated and tested together from the first version (ADR-041):
+1. **Retrieval.** The turn, with the user turn it follows up, queries the admitted semantic statements by BM25 over an index derived from them, and the approved episodes by the lexical index of episodic retrieval.
+2. **Grounding.** The retrieved statements enter the prompt with their review status, within the context budget of reviewed memory.
+3. **Generation.** The language model replies within its token and time limits.
+4. **Verification.** A question holding one arithmetic expression is answered by the exact engine, and a reply that contradicts the exact value is replaced by it. Any other reply takes the strongest review among the retrieved statements it is grounded in, or is marked unverified.
+5. **The answer.** The reply, its standing and its sources reach the user.
+6. **Learning.** A fact the user gives the Brain to keep becomes a semantic record citing the conversation. The admission engine of stage 6 decides it inside the catalog's transaction, and it is retrievable at the next turn without retraining.
+
+Built: the statement index of step 1 and the verification of step 4 (`answer` in `noetaryn-cognition`).
+
 ## Stage 7 Entry Gate (2026-12-23)
 - **Dependencies.** Stage 3 passed on 2026-12-22. Stage 4 passed for every Phase 1 component on 2026-12-23: docs/research holds, for each, the publications checked at their sources, limitations, alternatives, original candidates with predictions and refutation conditions, and the Innovation Gate protocol. Stage 4 continues for the Phase 2 components before stage 12.
 - **Question.** Which mechanisms give the Phase 1 capabilities — a working state across turns, neural memory, test-time adaptation, learned retrieval, verification with calibrated confidence, and continual learning — better than the components they would replace and the strongest alternatives, at matched budgets?

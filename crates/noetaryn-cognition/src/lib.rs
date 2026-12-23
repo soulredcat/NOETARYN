@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Cognitive communication, representations and bounded conversation memory.
+//! Cognitive communication, representations, bounded conversation memory
+//! and the standing of replies.
+pub mod answer;
 
 pub mod conversation;
 pub mod message;

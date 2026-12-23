@@ -44,7 +44,7 @@ pub struct RetrievalHit {
     pub matched_terms: usize,
 }
 
-fn words(text: &str, mut visit: impl FnMut(&str)) {
+pub(crate) fn words(text: &str, mut visit: impl FnMut(&str)) {
     let mut word = String::new();
     for character in text.chars() {
         if character.is_alphanumeric() {
@@ -151,7 +151,7 @@ fn verified_words(record: Digest, reader: impl BufRead, max_line_bytes: usize, m
 
 /// One term's BM25 contribution: `n` documents of `average` words, `df` of
 /// them containing the term, `count` times in this one of `words` words.
-fn bm25(n: f64, df: u64, count: u64, words: u64, average: f64) -> f64 {
+pub(crate) fn bm25(n: f64, df: u64, count: u64, words: u64, average: f64) -> f64 {
     let normalizer = K1 * (1.0 - B + B * words as f64 / average);
     let tf = count as f64;
     let idf = (1.0 + (n - df as f64 + 0.5) / (df as f64 + 0.5)).ln();

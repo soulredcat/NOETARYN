@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 noetaryn-store.workspace = true
 noetaryn-tokenizer.workspace = true
+noetaryn-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

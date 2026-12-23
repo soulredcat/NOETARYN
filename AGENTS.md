@@ -316,6 +316,7 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `crates/noetaryn-eval/src/cli/` | Evaluator commands, candidates of either architecture family, declared synthetic, conversation and memory protocols, held-out pools, signed logs, verification |
 | `crates/noetaryn-cognition/` | Crate: versioned cognitive communication and conversation memory interfaces |
 | `crates/noetaryn-cognition/src/` | Representation messages, explicit routing, bounded working context, complete reviewed-record context assembly, lexical retrieval and its derived index, reviewed source identities, semantic and procedural records |
+| `crates/noetaryn-cognition/src/answer/` | A reply's standing: exact arithmetic, statement retrieval and grounding |
 | `crates/noetaryn-cognition/src/conversation/` | Typed local conversation records and streaming integrity inspection |
 | `crates/noetaryn-cognition/tests/` | CPU tests of cognitive message, context and record contracts |
 | `db/` | Database definitions |

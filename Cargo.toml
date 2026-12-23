@@ -35,6 +35,7 @@ noetaryn-text = { path = "crates/noetaryn-text" }
 noetaryn-cognition = { path = "crates/noetaryn-cognition" }
 noetaryn-admission = { path = "crates/noetaryn-admission" }
 noetaryn-random = { path = "crates/noetaryn-random" }
+noetaryn-verify = { path = "crates/noetaryn-verify" }
 sha2 = "0.11"
 libc = "0.2.191"
 # Read-only mappings of verified CAS objects (token shards read by training).
