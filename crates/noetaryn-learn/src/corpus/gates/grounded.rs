@@ -13,6 +13,7 @@
 use noetaryn_cognition::answer::{frame, retrieve, Statement, StatementIndex};
 use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 use serde::{Deserialize, Serialize};
 
 use super::biography::{sentence, template};
@@ -159,7 +160,7 @@ pub fn session(rng: &mut Rng, world: &BioWorld, known: &[Person], absent: &[Pers
 /// The statement of a fact, with an identity derived from it.
 pub fn statement((subject, relation, object): &(String, String, String)) -> Statement {
     let manifest = Digest::of(format!("{subject}\0{relation}\0{object}").as_bytes());
-    Statement { manifest, status: ReviewStatus::Supported, subject: subject.clone(), relation: relation.clone(), object: object.clone() }
+    Statement { manifest, status: ReviewStatus::Supported, subject: subject.clone(), relation: relation.clone(), object: object.clone(), validity: Interval::ALWAYS }
 }
 
 /// A question as the pipeline handles it.
@@ -185,7 +186,8 @@ pub fn replay(session: &Session, top: usize) -> Vec<FramedTurn<'_>> {
         match event {
             Event::Learn { subject, relation, object } => index.insert(statement(&(subject.clone(), relation.clone(), object.clone()))),
             Event::Ask { question, .. } => {
-                let retrieved = retrieve(&index, question, previous, top);
+                // Sessions are timeless: every statement holds at every time.
+                let retrieved = retrieve(&index, question, previous, top, 0);
                 let context = previous.map_or_else(|| question.clone(), |p| format!("{p}\n{question}"));
                 out.push(FramedTurn { text: frame(question, &retrieved, None), context, retrieved: retrieved.into_iter().cloned().collect(), event });
                 previous = Some(question);

@@ -15,6 +15,7 @@ use noetaryn_learn::model::{generate_greedy, Layout, ModelConfig, Steps, Workspa
 use noetaryn_learn::training::{save_checkpoint, TrainConfig, TrainState};
 use noetaryn_store::{CasOptions, Digest, LocalCas, ObjectStore};
 use noetaryn_tokenizer::bpe::{fit, Bpe, ChunkCounts, ASSISTANT, BOS, END_OF_TURN, FIRST_MERGE, USER};
+use noetaryn_verify::time::Interval;
 
 use super::*;
 
@@ -99,7 +100,7 @@ fn args(dir: &Path, checkpoint: &str, record: Option<&str>) -> ChatArgs {
 }
 
 fn statement(subject: &str, object: &str, status: ReviewStatus) -> Statement {
-    Statement { manifest: Digest::of(subject.as_bytes()), status, subject: subject.into(), relation: "home_city".into(), object: object.into() }
+    Statement { manifest: Digest::of(subject.as_bytes()), status, subject: subject.into(), relation: "home_city".into(), object: object.into(), validity: Interval::ALWAYS }
 }
 
 fn memory(statements: &[Statement]) -> Memory {
@@ -120,8 +121,8 @@ fn turns_are_framed_with_retrieved_statements_and_exact_values() {
     let framed = frame("what is my cat called", &[], Some(&earlier));
     assert_eq!(framed, format!("Memory:\nEarlier conversation:\nUser: my cat is Miso\nAssistant: {}\nQuestion:\nwhat is my cat called", "é".repeat(160)));
     let m = memory(&[ada.clone(), statement("Alan Turing", "Wilmslow", ReviewStatus::Disputed)]);
-    assert_eq!(m.retrieve("Where does Ada Lovelace live?", None)[0], &ada);
-    assert_eq!(m.retrieve("And where does she live?", Some("Tell me about Ada Lovelace"))[0], &ada, "a follow-up finds its subject in the turn before");
+    assert_eq!(m.retrieve("Where does Ada Lovelace live?", None, 0)[0], &ada);
+    assert_eq!(m.retrieve("And where does she live?", Some("Tell me about Ada Lovelace"), 0)[0], &ada, "a follow-up finds its subject in the turn before");
 }
 
 #[test]
@@ -220,7 +221,7 @@ fn taught_facts_pass_admission_and_join_the_memory() {
     let conflict = teach_line("/learn Ada Lovelace | birth year | 1816", 1);
     assert!(conflict.starts_with("# not learned: ") && conflict.contains("conflicts with active claims"), "{conflict}");
     assert_eq!(teach_line("/learn two | parts", 1), "# not learned: write /learn subject | relation | object");
-    let hits = memory.retrieve("What is the birth year of Ada Lovelace?", None);
+    let hits = memory.retrieve("What is the birth year of Ada Lovelace?", None, now as i64);
     assert_eq!((hits.len(), hits[0].object.as_str(), hits[0].status), (1, "1815", ReviewStatus::Supported));
     assert!(teach(None, &mut memory, "/learn a | b | c", Ok(["a", "b", "c"]), 1).contains("--learn-as"));
     let reloaded = runtime.block_on(async {

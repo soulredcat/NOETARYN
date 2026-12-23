@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 
 use crate::conversation::{visit_record, RecordTurn};
 use crate::retrieval::{bm25, words};
@@ -30,6 +31,8 @@ pub struct Statement {
     pub subject: String,
     pub relation: String,
     pub object: String,
+    /// When the statement holds, in Unix milliseconds.
+    pub validity: Interval,
 }
 
 impl Statement {
@@ -182,16 +185,19 @@ pub fn refers_back(question: &str) -> bool {
     word_list(question).iter().any(|w| BACK_REFERENCES.contains(&w.as_str()))
 }
 
-/// The `top` statements framed for a question. A question that refers back
-/// is ranked together with the user turn it follows, where its subject is
-/// named; any other question is ranked alone, so the turn before cannot
-/// dilute a question that names its own subject.
-pub fn retrieve<'a>(index: &'a StatementIndex, question: &str, previous: Option<&str>, top: usize) -> Vec<&'a Statement> {
+/// The `top` statements framed for a question asked at time `at`, among
+/// those that hold then: a statement whose validity has ended or not yet
+/// begun is not what memory holds at `at`, so the turn is answered, or
+/// declined, without it. A question that refers back is ranked together
+/// with the user turn it follows, where its subject is named; any other
+/// question is ranked alone, so the turn before cannot dilute a question
+/// that names its own subject.
+pub fn retrieve<'a>(index: &'a StatementIndex, question: &str, previous: Option<&str>, top: usize, at: i64) -> Vec<&'a Statement> {
     let query = match previous {
         Some(p) if refers_back(question) => format!("{p}\n{question}"),
         _ => question.to_owned(),
     };
-    index.search(&query, top).into_iter().map(|(s, _)| s).collect()
+    index.search(&query, usize::MAX).into_iter().map(|(s, _)| s).filter(|s| s.validity.contains(at)).take(top).collect()
 }
 
 /// Whether `reply` states what `s` records about a subject `context`

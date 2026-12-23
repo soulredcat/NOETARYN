@@ -16,6 +16,7 @@ noetaryn-learn.workspace = true
 noetaryn-store.workspace = true
 noetaryn-tokenizer.workspace = true
 noetaryn-cognition.workspace = true
+noetaryn-verify.workspace = true
 noetaryn-catalog.workspace = true
 noetaryn-eval.workspace = true
 tokio.workspace = true

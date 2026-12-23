@@ -17,6 +17,9 @@ pub struct Interval {
 }
 
 impl Interval {
+    /// Every time point.
+    pub const ALWAYS: Self = Self { start: i64::MIN, end: None };
+
     /// `None` unless `start < end`.
     pub fn new(start: i64, end: Option<i64>) -> Option<Self> {
         match end {
@@ -33,6 +36,27 @@ impl Interval {
     /// The first time point after the interval, if bounded.
     pub fn end(&self) -> Option<i64> {
         self.end
+    }
+
+    /// The validity of a claim stored as optional bounds in Unix
+    /// milliseconds, an absent start being unbounded below. `None` if a
+    /// bound is beyond the time points or the interval is empty.
+    pub fn of_unix_ms(from: Option<u64>, until: Option<u64>) -> Option<Self> {
+        let point = |ms: u64| i64::try_from(ms).ok();
+        let start = match from {
+            Some(ms) => point(ms)?,
+            None => i64::MIN,
+        };
+        let end = match until {
+            Some(ms) => Some(point(ms)?),
+            None => None,
+        };
+        Self::new(start, end)
+    }
+
+    /// True if the time point `t` lies in the interval.
+    pub fn contains(&self, t: i64) -> bool {
+        self.start <= t && before_end(t, self.end)
     }
 
     /// True if the two intervals share a time point.

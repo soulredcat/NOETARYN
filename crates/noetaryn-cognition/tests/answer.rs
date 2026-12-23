@@ -2,11 +2,12 @@
 //! The standing of replies: exact arithmetic, statement retrieval and
 //! grounding.
 
-use noetaryn_cognition::answer::{arithmetic, assess, exchanges, grounded, render, stated_value, ExchangeIndex, Standing, Statement, StatementIndex};
+use noetaryn_cognition::answer::{arithmetic, assess, exchanges, grounded, render, retrieve, stated_value, ExchangeIndex, Standing, Statement, StatementIndex};
 use noetaryn_cognition::conversation::{Limits, RecordHeader, RecordTurn, Sampling, Stop};
 use noetaryn_cognition::reviewed::ReviewStatus;
 use noetaryn_store::Digest;
 use noetaryn_verify::arith::Undecided;
+use noetaryn_verify::time::Interval;
 
 fn value(question: &str) -> Option<String> {
     arithmetic(question).map(|a| a.value.map(|v| render(&v)).unwrap_or_else(|e| format!("{e:?}")))
@@ -43,7 +44,30 @@ fn replies_state_their_last_value() {
 }
 
 fn statement(name: &str, status: ReviewStatus, subject: &str, relation: &str, object: &str) -> Statement {
-    Statement { manifest: Digest::of(name.as_bytes()), status, subject: subject.into(), relation: relation.into(), object: object.into() }
+    Statement { manifest: Digest::of(name.as_bytes()), status, subject: subject.into(), relation: relation.into(), object: object.into(), validity: Interval::ALWAYS }
+}
+
+#[test]
+fn a_question_is_answered_from_what_holds_when_it_is_asked() {
+    let held = |name: &str, object: &str, from: Option<u64>, until: Option<u64>| Statement {
+        validity: Interval::of_unix_ms(from, until).unwrap(),
+        ..statement(name, ReviewStatus::Supported, "Ada Vosa", "employer", object)
+    };
+    let mut index = StatementIndex::default();
+    for s in [held("old", "Kestrel Works", None, Some(1_000)), held("now", "Harbor Labs", Some(1_000), None), held("next", "Mira Systems", Some(5_000), None)] {
+        index.insert(s);
+    }
+    let held_at = |top: usize, at: i64| {
+        let mut objects: Vec<&str> = retrieve(&index, "Where does Ada Vosa work?", None, top, at).iter().map(|s| s.object.as_str()).collect();
+        objects.sort_unstable();
+        objects
+    };
+    assert_eq!(held_at(4, 999), ["Kestrel Works"]);
+    assert_eq!(held_at(4, 1_000), ["Harbor Labs"], "validity is half-open");
+    assert_eq!(held_at(4, 6_000), ["Harbor Labs", "Mira Systems"]);
+    // The bound counts statements that hold, whatever ranks above them.
+    assert_eq!(held_at(1, 999), ["Kestrel Works"]);
+    assert_eq!(held_at(1, 3_000), ["Harbor Labs"]);
 }
 
 #[test]

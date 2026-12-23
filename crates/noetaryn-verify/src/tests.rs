@@ -166,6 +166,32 @@ fn allen_relations_match_their_endpoint_definitions() {
 }
 
 #[test]
+fn containment_overlap_and_stored_bounds_match_their_definitions() {
+    let mut all = Vec::new();
+    for s in -2..4 {
+        all.extend((s + 1..5).map(|e| Interval::new(s, Some(e)).unwrap()));
+        all.push(Interval::new(s, None).unwrap());
+    }
+    all.push(Interval::new(i64::MIN, Some(1)).unwrap());
+    for a in &all {
+        for t in -4..8 {
+            assert_eq!(a.contains(t), a.start() <= t && a.end().is_none_or(|e| t < e), "{a:?} {t}");
+        }
+        for b in &all {
+            // Every interval here starts below 4 and holds a point below 8.
+            assert_eq!(a.overlaps(b), (-4..8).any(|t| a.contains(t) && b.contains(t)), "{a:?} {b:?}");
+        }
+    }
+    assert_eq!(Interval::of_unix_ms(None, None), Some(Interval::ALWAYS));
+    assert!(all.iter().all(|a| a.overlaps(&Interval::ALWAYS)) && Interval::ALWAYS.contains(i64::MIN));
+    assert_eq!(Interval::of_unix_ms(None, Some(0)), Interval::new(i64::MIN, Some(0)));
+    assert_eq!(Interval::of_unix_ms(Some(5), Some(9)), Interval::new(5, Some(9)));
+    assert_eq!(Interval::of_unix_ms(Some(9), Some(9)), None);
+    assert_eq!(Interval::of_unix_ms(Some(u64::MAX), None), None);
+    assert_eq!(Interval::of_unix_ms(None, Some(u64::MAX)), None);
+}
+
+#[test]
 fn temporal_standing_separates_conflict_succession_and_context() {
     let at = |scope: &str, s, e| Validity { scope: scope.to_string(), interval: Interval::new(s, e).unwrap() };
     assert_eq!(compare(&at("x", 0, Some(10)), &at("x", 5, None), false).0, Standing::Contradiction);

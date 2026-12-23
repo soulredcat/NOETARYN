@@ -3,6 +3,7 @@
 //! signals, the claim index and memory admission.
 
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 
 use crate::text::sentences;
 use crate::*;
@@ -155,7 +156,7 @@ fn memory_claims_reject_duplicates_and_quarantine_conflicts() {
     let d = |s: &str| Digest::of(s.as_bytes());
     let claim = |object: &str, from: Option<u64>, until: Option<u64>| MemoryClaim {
         subject: d("s"), relation: d("r"), object: d(object), scope: d("scope"),
-        valid_from_unix_ms: from, valid_until_unix_ms: until, supersedes: None, form: ObjectForm::of(object),
+        validity: Interval::of_unix_ms(from, until).unwrap(), supersedes: None, form: ObjectForm::of(object),
     };
     let active = [KnownClaim { manifest: d("m1"), claim: claim("12 people", Some(0), Some(100)) }];
     let decide = |c: &MemoryClaim, text: &str| assess_memory(&policy, d("p"), text, c, &active);

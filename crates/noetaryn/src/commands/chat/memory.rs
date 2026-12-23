@@ -26,9 +26,10 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// The statements framed for `question`, which follows `previous`.
-    pub fn retrieve(&self, question: &str, previous: Option<&str>) -> Vec<&Statement> {
-        retrieve(&self.index, question, previous, self.top)
+    /// The statements framed for `question`, which follows `previous`,
+    /// among those that hold at `at` (Unix milliseconds).
+    pub fn retrieve(&self, question: &str, previous: Option<&str>, at: i64) -> Vec<&Statement> {
+        retrieve(&self.index, question, previous, self.top, at)
     }
 
     /// The earlier exchange ranked first for `query`.
@@ -36,7 +37,8 @@ impl Memory {
         self.exchanges.search(query, 1).first().map(|(e, _)| *e)
     }
 
-    /// Every active, readable and current statement of the catalog.
+    /// Every active, readable statement of the catalog that no later claim
+    /// supersedes, with the validity its record states.
     pub async fn load(catalog: &mut Catalog, cas: Arc<dyn ObjectStore>, top: usize) -> io::Result<Self> {
         let mut index = StatementIndex::default();
         let mut after = None;
@@ -47,7 +49,8 @@ impl Memory {
             for info in page.into_iter().filter(|i| i.active && i.readable && i.superseded_by.is_none()) {
                 let bytes = catalog.read_semantic(Arc::clone(&cas), &info.manifest).await.map_err(io::Error::other)?;
                 let record = SemanticRecord::parse(&bytes)?;
-                index.insert(Statement { manifest: info.manifest, status: info.review_status, subject: record.subject, relation: record.relation, object: record.object });
+                let validity = record.validity()?;
+                index.insert(Statement { manifest: info.manifest, status: info.review_status, subject: record.subject, relation: record.relation, object: record.object, validity });
             }
         }
         let mut recalled = ExchangeIndex::default();

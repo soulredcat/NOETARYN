@@ -220,7 +220,7 @@ L0 and L1 exist in the backbone design. L2 and L3 are filled by the winners of t
 - **Stage 4 research.** [VERIFICATION](../research/VERIFICATION.md): the publications, their limitations, three original candidates and the gate protocol on a generated claim world.
 - **Exact engines (stage 7, `crates/noetaryn-verify`).** Each verdict carries a certificate that an independent checker replays from the claim alone; a case outside an engine's domain or budget is unknown, never a guess.
   - Arithmetic: rationals in lowest terms with checked 128-bit operations; a claim's trace records every operation.
-  - Time: half-open validity intervals and Allen's thirteen relations, which separate a contradiction (two values at one time in one scope) from a succession and from a different context.
+  - Time: half-open validity intervals and Allen's thirteen relations, which separate a contradiction (two values at one time in one scope) from a succession and from a different context. Memory admission compares validities through it, and the chat frames only the statements that hold at the turn's time.
   - Argumentation: the grounded labelling of the attack graph (Dung, 1995), whose undecided claims are the disputed ones.
   - Propositional logic: a deterministic Tseitin encoding and a DPLL search that answers with a countermodel or a tree-resolution refutation.
   - Rule bases in the style of ProofWriter: function-free rules over the theory's constants, under the closed world (negation as failure over stratified predicates) or the open world (true, false, unknown or inconsistent). Every derived literal keeps a derivation of least depth, so the gate's split by proof depth is exact.
@@ -253,7 +253,7 @@ Phase 2 (stage 12), on the same interfaces:
 
 ## Conversation pipeline (stage 7)
 Every user turn passes through one pipeline, so the systems are integrated and tested together from the first version (ADR-041):
-1. **Retrieval.** The turn queries the admitted semantic statements and the exchanges of approved episodes by BM25 over indexes derived from them, function words left out. A turn that refers back with a third-person pronoun is ranked together with the user turn before it, where its subject is named; any other turn is ranked alone.
+1. **Retrieval.** The turn queries the admitted semantic statements and the exchanges of approved episodes by BM25 over indexes derived from them, function words left out. Only statements whose validity holds at the turn's time are framed: one that has ended, or not yet begun, is not what memory holds then, so the turn is declined rather than answered with it. A turn that refers back with a third-person pronoun is ranked together with the user turn before it, where its subject is named; any other turn is ranked alone.
 2. **Grounding.** The retrieved statements enter the prompt with their review status, within the context budget of reviewed memory.
 3. **Generation.** The language model replies within its token and time limits.
 4. **Verification.** A question holding one arithmetic expression is answered by the exact engine, and a reply that contradicts the exact value is replaced by it. Any other reply takes the strongest review among the retrieved statements it is grounded in, or is marked unverified.

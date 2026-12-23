@@ -113,7 +113,8 @@ fn normal_recall_routes_verified_records_and_rechecks_access() {
             evidence: "explicit generated episode review".into(), retain_until_unix_ms: now + 600_000 }, 4096, 2).await.unwrap().episode;
         let source = MemorySource { manifest: episode.manifest, object: episode.record };
         let first = claim(source, now, "project", "lab");
-        let second = claim(source, now, "lab", "violet");
+        // The second claim held until a moment ago.
+        let second = SemanticRecord { valid_until_unix_ms: Some(now - 1), ..claim(source, now, "lab", "violet") };
         let path = root.join("claim.json");
         fs::write(&path, first.canonical_bytes().unwrap()).unwrap();
         let first_info = catalog.register_semantic(store.clone(), path.clone(), approval(ReviewStatus::Supported, now), 2).await.unwrap().claim;
@@ -128,9 +129,12 @@ fn normal_recall_routes_verified_records_and_rechecks_access() {
         (episode, first, first_info, second, second_info, procedure, procedure_info)
     });
     let mut reader = runtime.block_on(Catalog::open_read_only(&spec)).unwrap();
-    // The chat's memory holds both current statements with their reviews.
+    // The chat's memory holds both statements with their reviews, and retrieves
+    // the second only while it held.
     let memory = runtime.block_on(crate::commands::chat::Memory::load(&mut reader, store.clone(), 4)).unwrap();
-    let hits = memory.retrieve("fixture project lab", None);
+    let hits = memory.retrieve("fixture project lab", None, now as i64);
+    assert_eq!(hits.len(), 1, "a statement whose validity ended is not retrieved");
+    assert_eq!(memory.retrieve("fixture project lab", None, now as i64 - 2).len(), 2);
     assert_eq!((memory.index.len(), memory.exchanges.len()), (2, 1));
     assert_eq!(memory.recall("what was the project schedule").map(|e| (e.episode, e.assistant.as_str())), Some((episode.manifest, "reviewed meeting observation")));
     assert_eq!((hits[0].manifest, hits[0].status, hits[0].object.as_str()), (first_info.manifest, ReviewStatus::Supported, "lab"));

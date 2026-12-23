@@ -19,6 +19,7 @@ use noetaryn_cognition::answer::Statement;
 use noetaryn_cognition::reviewed::{MemorySource, ReviewStatus};
 use noetaryn_cognition::semantic::{SemanticRecord, SEMANTIC_FORMAT};
 use noetaryn_store::{Digest, LocalCas, Manifest, ManifestKind, ObjectRef, ObjectStore};
+use noetaryn_verify::time::Interval;
 use tokio::runtime::Runtime;
 
 use super::unix_ms;
@@ -103,6 +104,7 @@ impl Learner {
         if !claim.active {
             return Err(io::Error::other("the fact was registered but is not active"));
         }
-        Ok(Statement { manifest: claim.manifest, status: claim.review_status, subject: subject.into(), relation: relation.into(), object: object.into() })
+        // Taught without bounds, the fact holds at every time.
+        Ok(Statement { manifest: claim.manifest, status: claim.review_status, subject: subject.into(), relation: relation.into(), object: object.into(), validity: Interval::ALWAYS })
     }
 }

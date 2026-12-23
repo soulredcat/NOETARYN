@@ -8,6 +8,7 @@
 //! values. The claim a record supersedes is neither.
 
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 use serde::Serialize;
 
 use crate::claims::{fold, MASK};
@@ -40,9 +41,8 @@ pub struct MemoryClaim {
     pub relation: Digest,
     pub object: Digest,
     pub scope: Digest,
-    /// Half-open validity in Unix milliseconds; `None` is unbounded.
-    pub valid_from_unix_ms: Option<u64>,
-    pub valid_until_unix_ms: Option<u64>,
+    /// Half-open validity in Unix milliseconds.
+    pub validity: Interval,
     pub supersedes: Option<Digest>,
     /// The object label's numeric form, if it has one.
     pub form: Option<ObjectForm>,
@@ -64,14 +64,6 @@ pub struct MemoryDecision {
     pub conflicts_with: Vec<Digest>,
 }
 
-fn overlaps(a: &MemoryClaim, b: &MemoryClaim) -> bool {
-    let before = |from: Option<u64>, until: Option<u64>| match (from, until) {
-        (Some(from), Some(until)) => from < until,
-        _ => true,
-    };
-    before(a.valid_from_unix_ms, b.valid_until_unix_ms) && before(b.valid_from_unix_ms, a.valid_until_unix_ms)
-}
-
 /// Decides `claim`, whose record text is `text`, against the `active` claims.
 pub fn assess_memory(policy: &Policy, policy_digest: Digest, text: &str, claim: &MemoryClaim, active: &[KnownClaim]) -> MemoryDecision {
     let mut reasons = Vec::new();
@@ -86,7 +78,7 @@ pub fn assess_memory(policy: &Policy, policy_digest: Digest, text: &str, claim: 
     for known in active {
         let k = &known.claim;
         let comparable = (k.subject, k.relation, k.scope) == (claim.subject, claim.relation, claim.scope);
-        if !comparable || claim.supersedes == Some(known.manifest) || !overlaps(k, claim) {
+        if !comparable || claim.supersedes == Some(known.manifest) || !k.validity.overlaps(&claim.validity) {
             continue;
         }
         if k.object == claim.object {

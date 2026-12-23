@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use noetaryn_admission::{assess_memory, KnownClaim, MemoryClaim, ObjectForm, Policy, Verdict};
 use noetaryn_cognition::semantic::{SemanticIdentities, SemanticRecord};
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 use tokio_postgres::{GenericClient, Transaction};
 
 use crate::catalog::{parse_digest, ReviewStatus};
@@ -24,17 +25,20 @@ use super::types::{semantic_error, SemanticAdmission};
 /// Comparable claims beyond this bound make the scope too broad to decide.
 const MAX_COMPARED: i64 = 1_000;
 
-fn claim(identity: &SemanticIdentities, record: &SemanticRecord) -> MemoryClaim {
-    MemoryClaim {
+fn validity(from: Option<u64>, until: Option<u64>) -> Result<Interval, CatalogError> {
+    Interval::of_unix_ms(from, until).ok_or_else(|| semantic_error("a claim's validity is not a non-empty interval"))
+}
+
+fn claim(identity: &SemanticIdentities, record: &SemanticRecord) -> Result<MemoryClaim, CatalogError> {
+    Ok(MemoryClaim {
         subject: identity.subject,
         relation: identity.relation,
         object: identity.object,
         scope: identity.scope,
-        valid_from_unix_ms: record.valid_from_unix_ms,
-        valid_until_unix_ms: record.valid_until_unix_ms,
+        validity: validity(record.valid_from_unix_ms, record.valid_until_unix_ms)?,
         supersedes: record.supersedes,
         form: ObjectForm::of(&record.object),
-    }
+    })
 }
 
 fn hex(value: u64) -> String {
@@ -61,16 +65,16 @@ pub(super) async fn admit(tx: &Transaction<'_>, manifest: Digest, record: &Seman
     }
     let candidates: Vec<_> = infos(tx, rows).await?.into_iter().filter(|c| c.active).collect();
     let recorded = forms(tx, &candidates.iter().map(|c| c.manifest.to_hex()).collect::<Vec<_>>()).await?;
-    let active: Vec<KnownClaim> = candidates.into_iter().map(|c| KnownClaim {
+    let active = candidates.into_iter().map(|c| Ok(KnownClaim {
         manifest: c.manifest,
         claim: MemoryClaim { subject: c.subject, relation: c.relation, object: c.object, scope: c.scope,
-            valid_from_unix_ms: c.valid_from_unix_ms, valid_until_unix_ms: c.valid_until_unix_ms, supersedes: c.supersedes,
+            validity: validity(c.valid_from_unix_ms, c.valid_until_unix_ms)?, supersedes: c.supersedes,
             form: recorded.get(&c.manifest.to_hex()).copied() },
-    }).collect();
+    })).collect::<Result<Vec<_>, CatalogError>>()?;
     let policy = Policy::uka1();
     let digest = policy.digest().map_err(|e| semantic_error(e.to_string()))?;
     let text = [&record.subject, &record.relation, &record.object, &record.context].map(String::as_str).join("\n");
-    let claim = claim(identity, record);
+    let claim = claim(identity, record)?;
     let decision = assess_memory(&policy, digest, &text, &claim, &active);
     let verdict = match decision.verdict {
         Verdict::Rejected => {

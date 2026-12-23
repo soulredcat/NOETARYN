@@ -6,6 +6,7 @@ use std::io;
 
 use noetaryn_store::identity::canonical;
 use noetaryn_store::Digest;
+use noetaryn_verify::time::Interval;
 use serde::{Deserialize, Serialize};
 
 use crate::reviewed::{check_sources, check_text, identified, invalid};
@@ -57,6 +58,11 @@ impl SemanticRecord {
         record.sources.sort_unstable();
         record.validate()?;
         Ok(record)
+    }
+
+    /// The half-open interval over which the statement holds.
+    pub fn validity(&self) -> io::Result<Interval> {
+        Interval::of_unix_ms(self.valid_from_unix_ms, self.valid_until_unix_ms).ok_or_else(|| invalid("invalid semantic validity interval"))
     }
 
     fn validate(&self) -> io::Result<()> {

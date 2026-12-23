@@ -17,6 +17,7 @@ noetaryn-store.workspace = true
 noetaryn-tokenizer.workspace = true
 noetaryn-catalog.workspace = true
 noetaryn-cognition.workspace = true
+noetaryn-verify.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
