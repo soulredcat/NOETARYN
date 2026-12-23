@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::claims::claims;
+use crate::claims::{claims, Claim};
 use crate::knowledge::Knowledge;
 use crate::policy::Policy;
 use crate::reference::Reference;
@@ -58,6 +58,14 @@ pub struct Decision {
     pub claims: ClaimReport,
 }
 
+/// A unit's measurements before its decision (`Engine::analyze`).
+#[derive(Debug, Clone)]
+pub struct Analysis {
+    reasons: Vec<String>,
+    signals: Signals,
+    found: Vec<Claim>,
+}
+
 #[derive(Debug)]
 pub struct Engine {
     policy: Policy,
@@ -81,11 +89,10 @@ impl Engine {
         self.knowledge.len()
     }
 
-    /// Decides the next unit. Units are numbered in decision order, so the
-    /// same units in the same order always receive the same decisions.
-    pub fn decide(&mut self, unit: &Unit) -> Result<Decision> {
-        let id = self.units;
-        self.units = self.units.checked_add(1).ok_or("admission unit capacity exceeded")?;
+    /// The measurements of `unit` that depend only on the policy and the
+    /// reference: its rule failures, signals and claims. Computing them
+    /// apart, in any order or in parallel, changes no decision.
+    pub fn analyze(&self, unit: &Unit) -> Result<Analysis> {
         let thresholds = self.reference.thresholds(unit.kind)?;
         let mut reasons = Vec::new();
         if unit.text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) {
@@ -102,9 +109,18 @@ impl Engine {
         if self.policy.phrases.iter().any(|p| lower.contains(p.as_str())) {
             reasons.push("phrase".into());
         }
+        Ok(Analysis { reasons, signals, found: claims(&self.reference, &self.policy.claims, unit.text) })
+    }
+
+    /// Decides the next unit from its analysis, against the claims admitted
+    /// so far. Units are numbered in decision order, so the same units in
+    /// the same order always receive the same decisions.
+    pub fn commit(&mut self, origin: u32, analysis: Analysis) -> Result<Decision> {
+        let id = self.units;
+        self.units = self.units.checked_add(1).ok_or("admission unit capacity exceeded")?;
+        let Analysis { mut reasons, signals, found } = analysis;
         let rules = &self.policy.claims;
-        let found = claims(&self.reference, rules, unit.text);
-        let lookup = self.knowledge.lookup(rules, &found, id, unit.origin);
+        let lookup = self.knowledge.lookup(rules, &found, id, origin);
         let n = found.len() as u32;
         if n >= rules.min_claims && 1000 * u64::from(lookup.novel) < u64::from(rules.novelty_per_mille) * u64::from(n) {
             reasons.push("redundant".into());
@@ -120,7 +136,7 @@ impl Engine {
             reasons.push("conflict".into());
         }
         if verdict == Verdict::Approved {
-            self.knowledge.admit(rules, &found, id, unit.origin);
+            self.knowledge.admit(rules, &found, id, origin);
         }
         Ok(Decision {
             unit: id,
@@ -136,5 +152,11 @@ impl Engine {
                 first_match: lookup.first_match,
             },
         })
+    }
+
+    /// Decides the next unit: its analysis, then its decision.
+    pub fn decide(&mut self, unit: &Unit) -> Result<Decision> {
+        let analysis = self.analyze(unit)?;
+        self.commit(unit.origin, analysis)
     }
 }

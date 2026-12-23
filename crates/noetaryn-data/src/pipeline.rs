@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use noetaryn_admission::{ClaimReport, Engine, Kind as UnitKind, Signals, Unit, Verdict};
+use rayon::prelude::*;
 use noetaryn_store::{Digest, Encoding, LocalCas, ObjectRef, ObjectStore};
 use noetaryn_text::{Document, Index};
 use serde::Serialize;
@@ -19,6 +20,10 @@ use crate::source::{Kind, Plan, Result};
 use crate::{dialogue, wiki};
 
 pub(crate) const SHARD: usize = 8 << 20;
+/// Items measured together: the admission engine analyzes a batch in
+/// parallel, then decides every item in source order, so the decisions are
+/// those of one unit at a time.
+const BATCH: usize = 4096;
 
 #[derive(Default, Serialize)]
 pub(crate) struct Audit {
@@ -114,49 +119,65 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<
             "dialogues"
         });
         let mut ledger = Buffer::new("decisions");
-        let mut push = |item: Item| {
-            if pool.audit.seen > 0 && pool.audit.seen.is_multiple_of(100_000) {
-                eprintln!("ingest: {} records processed, {} retained, scratch {} bytes, {:.1} seconds",
-                    pool.audit.seen, pool.audit.retained, index.scratch_bytes(), started.elapsed().as_secs_f64());
-            }
-            pool.audit.seen += 1;
-            if pool.audit.seen > plan.max_records {
-                return Err("record budget exceeded".into());
-            }
-            let key = item.key.as_str();
-            let mut row = Ledger { source_sha256, key, verdict: Verdict::Rejected, reasons: &[], content_sha256: None,
-                duplicate_of: None, signals: None, claims: None, first_match: None };
-            let reasons = match item.outcome {
-                Err(reason) => vec![reason.into()],
-                Ok((body, sig)) => {
-                    let content_sha256 = sig.digest;
-                    row.content_sha256 = Some(content_sha256);
-                    if let Some((kind, parent)) = index.find(&sig)? {
-                        row.duplicate_of = Some(parent);
-                        vec![kind.into()]
-                    } else {
-                        let kind = if body.is_dialogue() { UnitKind::Dialogue } else { UnitKind::Article };
-                        let decision = engine.decide(&Unit { kind, text: &body.text(), origin: u32::try_from(origin)? })?;
-                        decided.push(content_sha256);
-                        (row.verdict, row.signals, row.claims) = (decision.verdict, Some(decision.signals), Some(decision.claims));
-                        row.first_match = decision.claims.first_match.map(|unit| decided[unit as usize]);
-                        if decision.verdict == Verdict::Approved {
-                            index.insert(sig)?;
-                            pool.audit.retained += 1;
-                            included.append(cas, &mut pool, origin, Document { source_sha256, key: key.to_owned(), content_sha256, body })?;
-                        }
-                        decision.reasons
-                    }
+        let unit_origin = u32::try_from(origin)?;
+        let mut batch: Vec<Item> = Vec::with_capacity(BATCH);
+        let mut decide = |items: &mut Vec<Item>| -> Result<()> {
+            let shared: &Engine = engine;
+            let analyses: Vec<_> = items.par_iter().map(|item| item.outcome.as_ref().ok().map(|(body, _)| {
+                let kind = if body.is_dialogue() { UnitKind::Dialogue } else { UnitKind::Article };
+                shared.analyze(&Unit { kind, text: &body.text(), origin: unit_origin })
+            })).collect();
+            for (item, analysis) in items.drain(..).zip(analyses) {
+                if pool.audit.seen > 0 && pool.audit.seen.is_multiple_of(100_000) {
+                    eprintln!("ingest: {} records processed, {} retained, scratch {} bytes, {:.1} seconds",
+                        pool.audit.seen, pool.audit.retained, index.scratch_bytes(), started.elapsed().as_secs_f64());
                 }
-            };
-            match row.verdict {
-                Verdict::Approved => {}
-                Verdict::Quarantined => pool.audit.quarantined += 1,
-                Verdict::Rejected => pool.audit.rejected += 1,
+                pool.audit.seen += 1;
+                if pool.audit.seen > plan.max_records {
+                    return Err("record budget exceeded".into());
+                }
+                let key = item.key.as_str();
+                let mut row = Ledger { source_sha256, key, verdict: Verdict::Rejected, reasons: &[], content_sha256: None,
+                    duplicate_of: None, signals: None, claims: None, first_match: None };
+                let reasons = match item.outcome {
+                    Err(reason) => vec![reason.into()],
+                    Ok((body, sig)) => {
+                        let content_sha256 = sig.digest;
+                        row.content_sha256 = Some(content_sha256);
+                        if let Some((kind, parent)) = index.find(&sig)? {
+                            row.duplicate_of = Some(parent);
+                            vec![kind.into()]
+                        } else {
+                            let decision = engine.commit(unit_origin, analysis.ok_or("an admissible item has no analysis")??)?;
+                            decided.push(content_sha256);
+                            (row.verdict, row.signals, row.claims) = (decision.verdict, Some(decision.signals), Some(decision.claims));
+                            row.first_match = decision.claims.first_match.map(|unit| decided[unit as usize]);
+                            if decision.verdict == Verdict::Approved {
+                                index.insert(sig)?;
+                                pool.audit.retained += 1;
+                                included.append(cas, &mut pool, origin, Document { source_sha256, key: key.to_owned(), content_sha256, body })?;
+                            }
+                            decision.reasons
+                        }
+                    }
+                };
+                match row.verdict {
+                    Verdict::Approved => {}
+                    Verdict::Quarantined => pool.audit.quarantined += 1,
+                    Verdict::Rejected => pool.audit.rejected += 1,
+                }
+                reasons.iter().for_each(|r| *pool.audit.reasons.entry(r.clone()).or_default() += 1);
+                row.reasons = &reasons;
+                ledger.append(cas, &mut pool, origin, row)?;
             }
-            reasons.iter().for_each(|r| *pool.audit.reasons.entry(r.clone()).or_default() += 1);
-            row.reasons = &reasons;
-            ledger.append(cas, &mut pool, origin, row)
+            Ok(())
+        };
+        let mut push = |item: Item| -> Result<()> {
+            batch.push(item);
+            if batch.len() == BATCH {
+                decide(&mut batch)?;
+            }
+            Ok(())
         };
         if let Some(idx) = &source.index {
             wiki::read(
@@ -169,6 +190,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<
         } else {
             dialogue::read(source.kind, input, &mut budget, &mut push)?;
         }
+        decide(&mut batch)?;
         included.flush(cas, &mut pool, origin)?;
         ledger.flush(cas, &mut pool, origin)?;
     }
