@@ -37,6 +37,9 @@ pub(crate) enum Kind {
     Oasst1,
     Oasst2,
     Dolly,
+    /// Conversations NOETARYN's own generators wrote from private seeds,
+    /// one `{"id", "turns"}` object per line.
+    Generated,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,7 +100,7 @@ impl Plan {
             let license = match source.kind {
                 Kind::Wikipedia => "CC-BY-SA-4.0 AND GFDL",
                 Kind::Dolly => "CC-BY-SA-3.0",
-                Kind::Oasst1 | Kind::Oasst2 => "Apache-2.0",
+                Kind::Oasst1 | Kind::Oasst2 | Kind::Generated => "Apache-2.0",
             };
             if source.license != license
                 || source.attribution.trim().is_empty()

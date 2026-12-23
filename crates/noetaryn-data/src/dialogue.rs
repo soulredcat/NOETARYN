@@ -82,7 +82,28 @@ struct Dolly {
     response: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Generated {
+    id: String,
+    turns: Vec<Turn>,
+}
+
+/// A generated conversation: user and assistant turns alternate from the
+/// user's, end with the assistant's and are nonempty.
+fn generated(s: &str) -> Result<Item> {
+    let g: Generated = serde_json::from_str(s)?;
+    let roles_alternate = g.turns.iter().enumerate().all(|(i, t)| t.role == ["user", "assistant"][i % 2] && !t.text.trim().is_empty());
+    if g.id.trim().is_empty() || g.turns.len() < 2 || !g.turns.len().is_multiple_of(2) || !roles_alternate {
+        return Ok(Item::reject(g.id, "incomplete"));
+    }
+    Ok(Item::new(g.id, Body::Dialogue { turns: g.turns }))
+}
+
 pub(crate) fn parse(kind: Kind, row: usize, s: &str) -> Result<Vec<Item>> {
+    if kind == Kind::Generated {
+        return Ok(vec![generated(s)?]);
+    }
     if kind == Kind::Dolly {
         let d: Dolly = serde_json::from_str(s)?;
         let key = row.to_string();
@@ -117,7 +138,7 @@ pub(crate) fn read(
     mut push: impl FnMut(Item) -> Result<()>,
 ) -> Result<()> {
     let reader: Box<dyn Read> = match kind {
-        Kind::Dolly => input,
+        Kind::Dolly | Kind::Generated => input,
         _ => Box::new(MultiGzDecoder::new(input)),
     };
     let mut reader = BufReader::with_capacity(128 << 10, reader);

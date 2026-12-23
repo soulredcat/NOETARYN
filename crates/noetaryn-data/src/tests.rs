@@ -48,3 +48,20 @@ fn dialogue_readers_refuse_partial_and_oversize_input() {
     let mut budget = 10;
     assert!(dialogue::read(Kind::Dolly, input, &mut budget, |_| Ok(())).is_err());
 }
+
+#[test]
+fn generated_conversations_alternate_from_the_user_to_the_assistant() {
+    let line = |turns: serde_json::Value| json!({"id": "g1", "turns": turns}).to_string();
+    let good = line(json!([{"role": "user", "text": "Where was Ada born?"}, {"role": "assistant", "text": "In Velm."}]));
+    let items = dialogue::parse(Kind::Generated, 1, &good).unwrap();
+    assert!(matches!(&items[..], [item] if item.key == "g1" && item.outcome.is_ok()));
+    for bad in [
+        json!([{"role": "assistant", "text": "In Velm."}, {"role": "user", "text": "Where?"}]),
+        json!([{"role": "user", "text": "Where was Ada born?"}]),
+        json!([{"role": "user", "text": "Where?"}, {"role": "assistant", "text": " "}]),
+    ] {
+        let items = dialogue::parse(Kind::Generated, 1, &line(bad)).unwrap();
+        assert!(matches!(&items[..], [item] if matches!(item.outcome, Err("incomplete"))));
+    }
+    assert!(dialogue::parse(Kind::Generated, 1, r#"{"id": "g1", "turns": [], "extra": 1}"#).is_err());
+}

@@ -62,7 +62,7 @@ Adaptation loses on exact recall of one item at long range (TTT-E2E) and against
 - **Refuted if** the gain does not depend on m, the ledger keeps less than half of the gain, or updates off scores as well as updates on.
 
 ## Innovation Gate protocol
-The gate conventions of BRAIN.md apply. The host is the qualified backbone with the L2 winner, or without L2 if none qualified.
+The gate conventions of BRAIN.md apply. The host is the active network family (ADR-042), with the L2 winner if one qualified.
 
 **Benchmarks.**
 - Needles at 4K–16K with multiple keys, queries and values, and a controlled number m of near-duplicate distractors, to test the log T dilution.

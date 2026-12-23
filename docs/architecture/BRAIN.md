@@ -269,7 +269,7 @@ Built: steps 1 to 6. `noetaryn chat` loads the catalog's current admitted statem
 - **Success criteria.** For each component, the decision rule of its Innovation Gate protocol in docs/research, with thresholds and margins fixed in its pre-registration after a disclosed pilot and never changed afterwards (M8). A component whose arms all fail is not added, and the finding is recorded.
 - **Budgets.** Parameters matched within ±2%, equal training tokens and FLOPs per token within each gate; three seeds per arm; the host at R5's shape for the first gates; one device.
 - **Evaluation.** The independent evaluator holds every exam seed and scores every gate. The exam generators the gates need are added to it in one batch, so its replacement stays a single owner step (ADR-039).
-- **Order.** Foundations that do not depend on the host come first: the exact engines and the claim world of verification, the derived indexes and the deletion audit of retrieval, and the streams of continual learning. The host-dependent systems follow the build order above once R5 decides the host.
+- **Order.** Foundations that do not depend on the host come first: the exact engines and the claim world of verification, the derived indexes and the deletion audit of retrieval, and the streams of continual learning. The host-dependent systems follow the build order above on the Transformer family, active after R5 (ADR-042).
 - **Exit Gate.** Every Phase 1 component qualified or recorded as not added, its Validation Gate passed, the evaluator's scores recorded, and every superseded implementation removed (M5).
 
 ## Self-improvement (stages 13 and 14)

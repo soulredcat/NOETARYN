@@ -85,7 +85,7 @@ Results that bear on the design:
 - **Refuted if** the unprojected state does not degrade, r ≥ 8 costs more than 3 points, or WS3 loses to resetting and re-reading at matched FLOPs.
 
 ## Innovation Gate protocol
-The gate conventions of BRAIN.md apply. The host is the qualified backbone.
+The gate conventions of BRAIN.md apply. The host is the active network family (ADR-042); WS1's recurrent variant needs the backbone.
 
 **Benchmarks.**
 - BABILong qa1–qa5 (arXiv:2406.10149) in a turn variant: facts spread over 4 to 16 turns, the query in the last, a window of one turn. BABILong's small published baselines are pretrained, so from-scratch results are compared only among the arms here.

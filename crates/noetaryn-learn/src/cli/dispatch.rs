@@ -14,6 +14,7 @@ use noetaryn_learn::model::Steps;
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::corpus::dataset::{self, Exam};
 use noetaryn_learn::corpus::gate_data::{self, GateSeeds};
+use noetaryn_learn::corpus::grounded_data::{self, GroundedSeed};
 use noetaryn_learn::evaluation::candidate::{Candidate, BACKBONE_DEVICE_SEQUENCES};
 use noetaryn_learn::evaluation::scoring::{evaluate, majority};
 use noetaryn_learn::model::{Layout, ModelConfig};
@@ -32,6 +33,11 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         Cmd::GateData { seeds, config, out } => {
             let seeds: GateSeeds = read_json(&seeds)?;
             let record = gate_data::write_working_state(&read_json(&config)?, seeds.train, seeds.control, &out)?;
+            println!("{}", serde_json::to_string_pretty(&record.files).map_err(io::Error::other)?);
+        }
+        Cmd::GroundedData { seed, config, out } => {
+            let seed: GroundedSeed = read_json(&seed)?;
+            let record = grounded_data::write_grounded(&read_json(&config)?, seed.train, &out)?;
             println!("{}", serde_json::to_string_pretty(&record.files).map_err(io::Error::other)?);
         }
         Cmd::Generate { seeds, config, train_out, exam_out } => {

@@ -54,3 +54,37 @@ fn gate_datasets_open_with_their_digests() {
     fs::write(dir.path().join("english-valid.txt"), valid.replacen('a', "b", 1)).unwrap();
     assert!(open(dir.path()).is_err());
 }
+
+#[test]
+fn grounded_sources_hold_framed_training_conversations() {
+    use super::gates::{held_out_name, DECLINE};
+    use super::grounded_data::{write_grounded, GroundedData};
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let c = GroundedData { sessions: 20, questions: 10, known: 4, absent: 4 };
+    let record = write_grounded(&c, 11, dir).unwrap();
+    let text = fs::read_to_string(dir.join("conversations.jsonl")).unwrap();
+    assert_eq!(record.files["conversations.jsonl"].bytes, text.len() as u64);
+    assert_eq!(write_grounded(&c, 11, dir).unwrap(), record, "the seed fixes the source");
+    let (mut declined, mut answered) = (0, 0);
+    for line in text.lines() {
+        let v: serde_json::Value = serde_json::from_str(line).unwrap();
+        let turns = v["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), 2 * c.questions);
+        for pair in turns.chunks(2) {
+            let (user, reply) = (pair[0]["text"].as_str().unwrap(), pair[1]["text"].as_str().unwrap());
+            assert_eq!((pair[0]["role"].as_str(), pair[1]["role"].as_str()), (Some("user"), Some("assistant")));
+            if DECLINE.contains(&reply) {
+                declined += 1;
+            } else {
+                answered += 1;
+                assert!(user.starts_with("Memory:\n"), "an answered question is framed with memory: {user}");
+            }
+            for line in user.lines().filter(|l| l.ends_with("(review=supported)")) {
+                let name = line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+                assert!(!held_out_name(&name), "training sessions use training names only: {name}");
+            }
+        }
+    }
+    assert!(declined > 0 && answered > declined, "{declined} declined, {answered} answered");
+}

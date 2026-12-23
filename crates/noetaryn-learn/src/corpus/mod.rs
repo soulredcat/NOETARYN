@@ -7,6 +7,7 @@
 pub mod dataset;
 pub mod gate_data;
 pub mod gates;
+pub mod grounded_data;
 pub mod synth;
 #[cfg(test)]
 mod tests;

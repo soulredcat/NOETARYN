@@ -42,6 +42,17 @@ pub(super) enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Generate grounded conversations for language training.
+    GroundedData {
+        /// JSON file {"train"} with a u64 seed (keep private).
+        #[arg(long)]
+        seed: PathBuf,
+        /// JSON GroundedData.
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Train a model on the GPU from random initialization (or resume a checkpoint).
     Train(TrainArgs),
     /// Verify every tensor of a local training checkpoint and report its identity.

@@ -71,7 +71,7 @@ Results that bear on the design:
 - **Refuted if** either bound fails.
 
 ## Innovation Gate protocol
-The gate conventions of BRAIN.md apply. The host is the qualified backbone; records live in the catalog.
+The gate conventions of BRAIN.md apply. The host is the active network family (ADR-042); records live in the catalog.
 
 **Benchmarks.**
 - Synthetic biographies (arXiv:2309.14316), with more records than the host's parametric capacity of about 2 bits per parameter (arXiv:2404.05405), so the host must use L5.
