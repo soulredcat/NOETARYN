@@ -17,7 +17,7 @@ use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::data::{corpus, invalid, synthetic, Data};
+use super::data::{corpus, corpus_input, invalid, synthetic, Data};
 
 #[derive(Args, Debug)]
 pub(in crate::cli) struct TrainArgs {
@@ -30,6 +30,12 @@ pub(in crate::cli) struct TrainArgs {
     pub(super) tokens: Option<Digest>,
     #[arg(long)]
     pub(super) cas: Option<PathBuf>,
+    /// Branches of the token manifest's knowledge tree to read, as
+    /// FACET=VALUE[,VALUE], such as form=article or kind=wikipedia,dolly;
+    /// repeat for more facets. Default: the whole tree. A resumed run
+    /// keeps its own.
+    #[arg(long = "select", value_name = "FACET=VALUES", requires = "tokens")]
+    pub(super) select: Vec<String>,
     /// Documents of the token manifest held out for validation, per million.
     #[arg(long, default_value_t = 1000)]
     pub(super) valid_per_million: u32,
@@ -100,7 +106,7 @@ pub(in crate::cli) struct TrainArgs {
 /// A new run, or one initialized from a trained base of the data's tokenizer.
 /// The base may itself be tuned: `dialogue_base` names its digest, and the
 /// base records its own, so the chain stays traceable.
-fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, valid_per_million: u32) -> io::Result<(TrainConfig, Layout, TrainState)> {
+fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, corpus: Option<CorpusInput>) -> io::Result<(TrainConfig, Layout, TrainState)> {
     let (model, dialogue_base) = if let Some((digest, loaded)) = &base {
         if loaded.step == 0 || loaded.config.tokenizer != data.tokenizer
             || loaded.config.model.vocab != data.vocab
@@ -130,7 +136,7 @@ fn fresh(a: &TrainArgs, data: &Data, base: Option<(Digest, FrozenCheckpoint)>, v
         tokenizer: data.tokenizer,
         micro_batch: a.micro_batch,
         validation_sequences: a.validation_sequences,
-        corpus: a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million }),
+        corpus,
         dialogue_base,
         dialogue_packing: a.pack_dialogue.then_some(DialoguePacking::BestFitV1),
         replay_per_million: a.replay_per_million,
@@ -168,21 +174,18 @@ pub(in crate::cli) fn run_train(a: TrainArgs) -> io::Result<()> {
     // A resumed run keeps its corpus. A run initialized from a base may
     // continue on another token manifest of the same tokenizer (checked
     // below); its validation split is then that manifest's own.
-    let pinned = resumed.as_ref().and_then(|l| l.config.corpus);
-    if pinned.is_some_and(|c| a.tokens != Some(c.token_manifest)) {
-        return Err(invalid("use the checkpoint's original token manifest"));
-    }
-    let valid_per_million = pinned.map_or(a.valid_per_million, |c| c.valid_per_million);
+    let pinned = resumed.as_ref().and_then(|l| l.config.corpus.as_ref());
+    let input = corpus_input(pinned, a.tokens, &a.select, a.valid_per_million)?;
     let replay = resumed.as_ref().map_or(a.replay_per_million, |l| l.config.replay_per_million).is_some();
-    let data = match (&a.data, &a.tokens, &a.cas) {
+    let data = match (&a.data, &input, &a.cas) {
         (Some(dir), None, _) => synthetic(dir, a.control, seed)?,
         (None, Some(_), _) if a.control => return Err(invalid("a token manifest has no control shard")),
-        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, seed, threads, assistant_only, replay)?,
+        (None, Some(input), Some(cas)) => corpus(cas, input, seed, threads, assistant_only, replay)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
     let (cfg, layout, mut state) = match resumed {
         Some(loaded) => (loaded.config, loaded.layout, loaded.state),
-        None => fresh(&a, &data, base, valid_per_million)?,
+        None => fresh(&a, &data, base, input)?,
     };
     if cfg.model.vocab != data.vocab || cfg.tokenizer != data.tokenizer {
         return Err(invalid("the checkpoint was trained with another tokenizer than the data's"));

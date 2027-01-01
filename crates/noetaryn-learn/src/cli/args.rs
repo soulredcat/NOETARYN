@@ -66,6 +66,9 @@ pub(super) enum Cmd {
         tokens: Digest,
         #[arg(long)]
         cas: PathBuf,
+        /// Branches of the knowledge tree, as in `train --select`.
+        #[arg(long = "select", value_name = "FACET=VALUES")]
+        select: Vec<String>,
         #[arg(long, default_value_t = 1024)]
         ctx: usize,
         #[arg(long, default_value_t = 1000)]
@@ -82,6 +85,9 @@ pub(super) enum Cmd {
         /// Score this token manifest's split instead (same tokenizer).
         #[arg(long)]
         tokens: Option<Digest>,
+        /// Branches of that manifest's knowledge tree, as in `train --select`.
+        #[arg(long = "select", value_name = "FACET=VALUES", requires = "tokens")]
+        select: Vec<String>,
         #[arg(long, requires = "tokens", default_value_t = 1000)]
         valid_per_million: u32,
         /// Score only assistant answer targets and bytes on the dialogue split.

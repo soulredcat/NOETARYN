@@ -13,12 +13,12 @@ use noetaryn_learn::build_features;
 use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::dataset::emit;
 use noetaryn_learn::training::backbone::{load_backbone_checkpoint, train_backbone, BackboneTrainConfig};
-use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, CorpusInput, TrainState};
+use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, TrainState};
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::data::{corpus, invalid, synthetic};
+use super::data::{corpus, corpus_input, invalid, synthetic};
 
 #[derive(Args, Debug)]
 pub(in crate::cli) struct BackboneTrainArgs {
@@ -35,6 +35,12 @@ pub(in crate::cli) struct BackboneTrainArgs {
     pub(super) tokens: Option<Digest>,
     #[arg(long)]
     pub(super) cas: Option<PathBuf>,
+    /// Branches of the token manifest's knowledge tree to read, as
+    /// FACET=VALUE[,VALUE], such as form=article or kind=wikipedia,dolly;
+    /// repeat for more facets. Default: the whole tree. A resumed run
+    /// keeps its own.
+    #[arg(long = "select", value_name = "FACET=VALUES", requires = "tokens")]
+    pub(super) select: Vec<String>,
     /// Train on the label-shuffled control shard of `--data` instead of the
     /// real one.
     #[arg(long, requires = "data")]
@@ -68,21 +74,22 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
         (None, Some(_)) => return Err(invalid("the output directory holds a run: continue it with --resume")),
         (None, None) => return Err(invalid("give --config or --resume")),
     };
-    if resumed.is_some() && cfg.corpus.map(|c| c.token_manifest) != a.tokens {
-        return Err(invalid("use the run's own token manifest"));
-    }
     if resumed.is_none() && (cfg.tokenizer.is_some() || cfg.corpus.is_some()) {
         return Err(invalid("a new run's configuration names no data: the data arguments pin it"));
     }
-    let valid_per_million = cfg.corpus.map_or(a.valid_per_million, |c| c.valid_per_million);
-    let data = match (&a.data, &a.tokens, &a.cas) {
+    let pinned = resumed.as_ref().and(cfg.corpus.as_ref());
+    if resumed.is_some() && pinned.is_none() && a.tokens.is_some() {
+        return Err(invalid("use the run's own synthetic data"));
+    }
+    let input = corpus_input(pinned, a.tokens, &a.select, a.valid_per_million)?;
+    let data = match (&a.data, &input, &a.cas) {
         (Some(dir), None, _) => synthetic(dir, a.control, cfg.seed)?,
-        (None, Some(manifest), Some(cas)) => corpus(cas, manifest, valid_per_million, cfg.seed, threads_or_default(a.threads), false, false)?,
+        (None, Some(input), Some(cas)) => corpus(cas, input, cfg.seed, threads_or_default(a.threads), false, false)?,
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
     if resumed.is_none() {
         cfg.tokenizer = data.tokenizer;
-        cfg.corpus = a.tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million });
+        cfg.corpus = input;
     }
     if cfg.backbone.vocab != data.vocab || cfg.tokenizer != data.tokenizer {
         return Err(invalid("the run's vocabulary or tokenizer differs from the data's"));

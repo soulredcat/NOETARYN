@@ -181,7 +181,7 @@ pub(in crate::cli) fn score(state: &State, name: &str, role: &str, label: &str) 
     let candidate_bytes = bytes.len();
     drop(bytes);
     let cfg = &loaded.config;
-    if cfg.tokenizer != Some(p.tokenizer) || cfg.corpus.is_none_or(|c| c.token_manifest != p.token_manifest || c.valid_per_million != p.valid_per_million)
+    if cfg.tokenizer != Some(p.tokenizer) || cfg.corpus.as_ref().is_none_or(|c| c.token_manifest != p.token_manifest || !c.selection.is_all() || c.valid_per_million != p.valid_per_million)
         || cfg.model != r.model || cfg.steps != r.training_steps || loaded.step != r.training_steps
     {
         return Err(invalid("candidate does not match the declared corpus, tokenizer, shape or completed training steps"));

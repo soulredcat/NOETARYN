@@ -6,9 +6,12 @@
 
 pub(crate) mod catalog;
 mod fit;
+mod place;
 pub(crate) mod pool;
 mod shards;
 mod split;
+#[cfg(test)]
+mod tests;
 
 pub use fit::{fit_tokenizer, FitOptions};
 pub use shards::tokenize;

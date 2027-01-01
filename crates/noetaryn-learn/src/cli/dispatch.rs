@@ -23,6 +23,7 @@ use noetaryn_learn::evaluation::stats::Spread;
 use noetaryn_learn::corpus::synth::{Corpus, SplitSeeds};
 use noetaryn_learn::training::backbone::BackboneTrainConfig;
 use noetaryn_learn::training::{load_frozen_checkpoint, CorpusInput};
+use noetaryn_store::formats::tree::Selection;
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
@@ -70,12 +71,14 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
                 "parameters": ck.layout.total, "tokenizer": ck.config.tokenizer, "corpus": ck.config.corpus});
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
-        Cmd::InspectDialogue { tokens, cas, ctx, valid_per_million, threads } => {
-            let report = inspect_dialogue::run(tokens, &cas, ctx, valid_per_million, threads_or_default(threads))?;
+        Cmd::InspectDialogue { tokens, cas, select, ctx, valid_per_million, threads } => {
+            let selection = Selection::parse(&select).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+            let report = inspect_dialogue::run(tokens, &selection, &cas, ctx, valid_per_million, threads_or_default(threads))?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }
-        Cmd::ValidateCorpus { checkpoint, cas, tokens, valid_per_million, assistant_only, threads, device } => {
-            let other = tokens.map(|token_manifest| CorpusInput { token_manifest, valid_per_million });
+        Cmd::ValidateCorpus { checkpoint, cas, tokens, select, valid_per_million, assistant_only, threads, device } => {
+            let selection = Selection::parse(&select).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+            let other = tokens.map(|token_manifest| CorpusInput { token_manifest, selection, valid_per_million });
             let report = validate_corpus::run(&checkpoint, &cas, other, assistant_only, threads_or_default(threads), device)?;
             println!("{}", serde_json::to_string_pretty(&report).map_err(io::Error::other)?);
         }

@@ -3,6 +3,7 @@
 
 use std::io::{self};
 
+use noetaryn_store::formats::tree::Selection;
 use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
@@ -13,10 +14,13 @@ use crate::model::{Layout, ModelConfig};
 use super::StepBatch;
 use crate::support::rng::Rng;
 
-/// The immutable token-manifest input and validation split of a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The immutable token-manifest input of a run: the manifest, the branches
+/// of its knowledge tree the run reads, and the validation split.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CorpusInput {
     pub token_manifest: Digest,
+    pub selection: Selection,
     pub valid_per_million: u32,
 }
 
@@ -25,7 +29,7 @@ pub struct CorpusInput {
 #[serde(rename_all = "snake_case")]
 pub enum DialoguePacking { BestFitV1 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrainConfig {
     pub model: ModelConfig,
     pub seed: u64,
@@ -96,12 +100,12 @@ impl TrainConfig {
         if !self.model.steps.is_shared() && self.tokenizer.is_some() {
             return Err("isolated trace steps read the bytes of tokenizer v1".into());
         }
-        if self.corpus.is_some_and(|c| self.tokenizer.is_none() || c.valid_per_million > 1_000_000) {
+        if self.corpus.as_ref().is_some_and(|c| self.tokenizer.is_none() || c.valid_per_million > 1_000_000) {
             return Err("a corpus input requires tokenizer v2 and a valid split rate".into());
         }
         if self.dialogue_base.is_some()
             && (self.model.vocab <= noetaryn_tokenizer::bpe::END_OF_TURN as usize
-                || self.corpus.is_none_or(|c| !(1..1_000_000).contains(&c.valid_per_million)))
+                || self.corpus.as_ref().is_none_or(|c| !(1..1_000_000).contains(&c.valid_per_million)))
         {
             return Err("dialogue tuning requires tokenizer v2 and a nonempty validation split".into());
         }

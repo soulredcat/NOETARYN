@@ -23,11 +23,12 @@ pub(super) fn run(checkpoint: &Path, cas: &Path, other: Option<CorpusInput>, ass
     let frozen = load_frozen_checkpoint(&bytes)?;
     drop(bytes);
     let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
-    let input = other.or(frozen.config.corpus).ok_or_else(|| invalid("checkpoint has no pinned token corpus"))?;
+    let pinned = other.is_none();
+    let input = other.or_else(|| frozen.config.corpus.clone()).ok_or_else(|| invalid("checkpoint has no pinned token corpus"))?;
     super::train::require_corpus_admission(&input.token_manifest)?;
     let store = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
     let load = if assistant_only { tokens::load_dialogue } else { tokens::load };
-    let corpus = load(&store, &input.token_manifest, input.valid_per_million, frozen.config.seed, threads)?;
+    let corpus = load(&store, &input.token_manifest, &input.selection, input.valid_per_million, frozen.config.seed, threads)?;
     if Some(corpus.tokenizer.digest()) != frozen.config.tokenizer || corpus.tokenizer.vocab_size() as usize != frozen.layout.config.vocab {
         return Err(invalid("checkpoint and corpus tokenizers differ"));
     }
@@ -49,7 +50,7 @@ pub(super) fn run(checkpoint: &Path, cas: &Path, other: Option<CorpusInput>, ass
     }
     Ok(json!({"format": "noetaryn.internal-corpus-validation", "format_version": 1,
         "checkpoint_sha256": digest, "step": frozen.step, "parameters": frozen.layout.total,
-        "tokenizer": frozen.config.tokenizer, "corpus": input, "pinned": other.is_none(), "assistant_only": assistant_only,
+        "tokenizer": frozen.config.tokenizer, "corpus": input, "pinned": pinned, "assistant_only": assistant_only,
         "scoring": "cuda_fp32", "validation_sequences": 1, "metrics": metrics,
         "seconds": started.elapsed().as_secs_f64(), "peak_rss_bytes": peak_rss_bytes()}))
 }

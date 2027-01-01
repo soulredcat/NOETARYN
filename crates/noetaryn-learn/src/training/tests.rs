@@ -109,7 +109,7 @@ fn frozen_corpus_checkpoint_retains_weights_and_lineage() {
     let mut cfg = config(Steps::Shared);
     cfg.model.vocab = 262;
     cfg.tokenizer = Some(noetaryn_store::Digest::of(b"tokenizer v2"));
-    cfg.corpus = Some(CorpusInput { token_manifest: noetaryn_store::Digest::of(b"token manifest"), valid_per_million: 1000 });
+    cfg.corpus = Some(CorpusInput { token_manifest: noetaryn_store::Digest::of(b"token manifest"), selection: Default::default(), valid_per_million: 1000 });
     let layout = crate::model::Layout::new(cfg.model);
     let mut state = TrainState::fresh(&layout, cfg.seed);
     state.step = 7;
@@ -189,12 +189,12 @@ fn packed_dialogue_matches_separate_windows_and_masks_every_seam() {
 fn packing_checkpoint_binds_the_sampler_version() {
     use noetaryn_store::Digest;
     let mut cfg = config(Steps::Shared);
-    assert!(serde_json::to_value(cfg).unwrap().get("dialogue_packing").is_none());
+    assert!(serde_json::to_value(&cfg).unwrap().get("dialogue_packing").is_none());
     cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
     assert!(cfg.validate().is_err(), "only dialogue tuning may use packing");
     cfg.model.vocab = 300;
     cfg.tokenizer = Some(Digest::of(b"tokenizer"));
-    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), selection: Default::default(), valid_per_million: 1000 });
     cfg.dialogue_base = Some(Digest::of(b"base"));
     let layout = crate::model::Layout::new(cfg.model);
     let fresh = TrainState::fresh(&layout, cfg.seed);
@@ -220,7 +220,7 @@ fn packed_cpu_training_resumes_the_same_sample_stream() {
     cfg.batch_sequences = 2;
     cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
     cfg.tokenizer = Some(Digest::of(b"tokenizer"));
-    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), selection: Default::default(), valid_per_million: 1000 });
     cfg.dialogue_base = Some(Digest::of(b"base"));
     cfg.validate().unwrap();
     let docs: Vec<Vec<u32>> = (0..12).map(|i| {
@@ -275,9 +275,9 @@ fn replay_rows_train_general_text_and_resume_the_same_stream() {
     cfg.eval_every = 3;
     cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
     cfg.tokenizer = Some(Digest::of(b"tokenizer"));
-    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), valid_per_million: 1000 });
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"tokens"), selection: Default::default(), valid_per_million: 1000 });
     cfg.dialogue_base = Some(Digest::of(b"base"));
-    let packs_only = cfg;
+    let packs_only = cfg.clone();
     cfg.replay_per_million = Some(0);
     assert!(cfg.validate().is_err(), "a replay rate is positive");
     cfg.replay_per_million = Some(500_000);

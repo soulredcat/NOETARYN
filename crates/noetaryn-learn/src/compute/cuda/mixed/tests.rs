@@ -278,7 +278,7 @@ fn packed_dialogue_gradients_and_graph_match_the_cpu_oracle() {
     cfg.micro_batch = Some(1);
     cfg.dialogue_packing = Some(DialoguePacking::BestFitV1);
     cfg.tokenizer = Some(Digest::of(b"generated tokenizer"));
-    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"generated corpus"), valid_per_million: 1000 });
+    cfg.corpus = Some(CorpusInput { token_manifest: Digest::of(b"generated corpus"), selection: Default::default(), valid_per_million: 1000 });
     cfg.dialogue_base = Some(Digest::of(b"generated base"));
     cfg.validate().unwrap();
     let layout = Layout::new(cfg.model);

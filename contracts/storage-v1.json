@@ -55,6 +55,26 @@
       "object_sha256"
     ]
   },
+  "knowledge_tree": {
+    "format_version": "noetaryn.tree/1",
+    "encoding": "JSON Lines of RFC 8785 canonical node records, in strict pre-order",
+    "node_fields": [
+      "path",
+      "first",
+      "own",
+      "total"
+    ],
+    "counts": [
+      "shards",
+      "documents",
+      "tokens",
+      "bytes"
+    ],
+    "facet": "name=value, name matching [a-z][a-z0-9_]* up to 64 bytes, value non-empty and trimmed, up to 256 bytes, without control characters, '=' or ','",
+    "storage": "leading leaves of role tree, each at most 8388608 bytes and ending with a newline, followed by the shards in tree order",
+    "ranges": "every subtree owns one contiguous range of shards",
+    "selection": "facet alternatives joined by ',', facets of different names all required, a facet anywhere on a node's path selects it"
+  },
   "checkpoint": {
     "weights": "safetensors",
     "shards": "manifest",

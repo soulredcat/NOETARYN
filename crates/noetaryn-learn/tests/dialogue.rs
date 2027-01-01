@@ -16,6 +16,7 @@ use noetaryn_learn::corpus::tokens::TOKENS_FORMAT;
 use noetaryn_learn::model::{Layout, ModelConfig, Steps};
 use noetaryn_learn::training::{load_checkpoint, save_checkpoint, CorpusInput, DialoguePacking, TrainConfig, TrainState};
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
+use noetaryn_store::formats::tree::{store_chunks, TreeBuilder, TREE_FORMAT};
 use noetaryn_store::{CasOptions, Digest, LocalCas, Manifest, ManifestKind, ObjectRef, ObjectStore};
 use noetaryn_tokenizer::bpe::{fit, ChunkCounts, Role};
 
@@ -49,16 +50,28 @@ async fn token_manifest(db: &mut Catalog, cas: &Arc<LocalCas>) -> (Digest, Diges
     let parent = tokenizer.digest;
     let mut enc = bpe.encoder();
     let mut shard = TokenShardWriter::new(Vec::new(), bpe.digest(), bpe.vocab_size()).unwrap();
+    let mut count = 0;
     for i in 0..40 {
         let answer = format!("{} {i}.", "An answer".repeat(i % 8 + 1));
         let tokens = enc.dialogue([(Role::User, "A question."), (Role::Assistant, answer.as_str())]);
         shard.push_document(&tokens).unwrap();
+        count += tokens.len() as u64;
     }
+    let mut tree = TreeBuilder::new();
+    let path = ["form=dialogue", "kind=generated"].iter().map(|f| f.parse().unwrap()).collect();
+    tree.place(path, stored(cas, "dialogues", &shard.finish().unwrap()), 40, count).unwrap();
+    let (tree, shards) = tree.finish().unwrap();
     let mut attributes = attributes;
-    attributes.insert("format".into(), TOKENS_FORMAT.into());
-    let tokens = Manifest::new(ManifestKind::Tokens, vec![pool.digest, parent], vec![
-        stored(cas, "dialogues", &shard.finish().unwrap()),
-    ], attributes).unwrap().encode().unwrap();
+    attributes.extend([
+        ("format".to_string(), TOKENS_FORMAT.to_string()),
+        ("documents".into(), "40".into()),
+        ("tokens".into(), count.to_string()),
+        ("tree.format".into(), TREE_FORMAT.into()),
+        ("tree.nodes".into(), tree.nodes().len().to_string()),
+        ("tree.depth".into(), tree.depth().to_string()),
+    ]);
+    let leaves = store_chunks(cas.as_ref(), &tree).unwrap().into_iter().chain(shards).collect();
+    let tokens = Manifest::new(ManifestKind::Tokens, vec![pool.digest, parent], leaves, attributes).unwrap().encode().unwrap();
     for r in &tokens.manifest.object_references { approve(db, cas, r.sha256).await; }
     db.publish(cas.clone(), &tokens, Verification::Full, 2).await.unwrap();
     (tokens.digest, bpe.digest(), bpe.vocab_size() as usize, provenance)
@@ -70,7 +83,7 @@ fn trained_fixture(tokens: Digest, identity: Digest, vocab: usize) -> (TrainConf
         seed: 4, steps: 1, batch_sequences: 2, lr: 0.001, min_lr: 0.0001, warmup_steps: 0,
         weight_decay: 0.1, beta1: 0.9, beta2: 0.95, eps: 1e-8, grad_clip: 1.0,
         log_every: 1, eval_every: 0, checkpoint_every: 1, tokenizer: Some(identity), micro_batch: Some(1), validation_sequences: None,
-        corpus: Some(CorpusInput { token_manifest: tokens, valid_per_million: 500_000 }), dialogue_base: None, dialogue_packing: None, replay_per_million: None,
+        corpus: Some(CorpusInput { token_manifest: tokens, selection: Default::default(), valid_per_million: 500_000 }), dialogue_base: None, dialogue_packing: None, replay_per_million: None,
     };
     let layout = Layout::new(cfg.model);
     let mut state = TrainState::fresh(&layout, cfg.seed);
@@ -136,8 +149,8 @@ async fn dialogue_training_uses_the_base_and_resumes_bitwise() {
     assert_eq!(part.state.step, 2);
     assert_eq!(part.config.model, cfg.model);
     assert_eq!(part.config.dialogue_base.unwrap().to_hex(), base_digest);
-    assert_eq!(part.config.corpus.unwrap().token_manifest, tokens);
-    assert_eq!(part.config.corpus.unwrap().valid_per_million, 500_000);
+    assert_eq!(part.config.corpus.as_ref().unwrap().token_manifest, tokens);
+    assert_eq!(part.config.corpus.as_ref().unwrap().valid_per_million, 500_000);
     assert!(part.state.params != state.params, "fine-tuning did not update base parameters");
     assert!(part.state.m.iter().all(|v| v.abs() < 0.5), "base optimizer moments were reset");
     assert!(!train(&pg, &root, Digest::of(b"another manifest"), &resumed, &["--resume"]).status.success());

@@ -3,6 +3,7 @@
 
 use noetaryn_learn::model::{ModelConfig, Slot};
 use noetaryn_learn::support::rng::Rng;
+use noetaryn_store::formats::tree::Selection;
 use noetaryn_learn::training::{CorpusInput, DialoguePacking, StepBatch, TrainConfig, IGNORE_TARGET};
 use noetaryn_store::Digest;
 
@@ -33,7 +34,7 @@ pub(super) fn config(model: ModelConfig, seed: u64, batch: usize, steps: u64, mo
         tokenizer: mode.packed.then(|| Digest::of(b"generated diagnostic tokenizer")),
         micro_batch: None,
         validation_sequences: mode.validation_sequences,
-        corpus: mode.packed.then(|| CorpusInput { token_manifest: Digest::of(b"generated diagnostic corpus"), valid_per_million: 1000 }),
+        corpus: mode.packed.then(|| CorpusInput { token_manifest: Digest::of(b"generated diagnostic corpus"), selection: Selection::default(), valid_per_million: 1000 }),
         dialogue_base: mode.packed.then(|| Digest::of(b"generated diagnostic base")),
         dialogue_packing: mode.packed.then_some(DialoguePacking::BestFitV1),
         replay_per_million: None,

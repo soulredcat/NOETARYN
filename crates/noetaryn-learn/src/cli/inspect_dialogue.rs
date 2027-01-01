@@ -9,6 +9,7 @@ use std::time::Instant;
 use noetaryn_learn::corpus::tokens::{assistant_windows, load_dialogue};
 use noetaryn_learn::evaluation::scoring::Window;
 use noetaryn_learn::training::PackedDialogue;
+use noetaryn_store::formats::tree::Selection;
 use noetaryn_store::{Digest, LocalCas};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -42,7 +43,7 @@ pub(super) fn totals(ctx: usize, windows: &[Window]) -> io::Result<WindowTotals>
     Ok(totals)
 }
 
-pub(super) fn run(manifest: Digest, cas: &Path, ctx: usize, valid_per_million: u32, threads: usize) -> io::Result<Value> {
+pub(super) fn run(manifest: Digest, selection: &Selection, cas: &Path, ctx: usize, valid_per_million: u32, threads: usize) -> io::Result<Value> {
     if ctx == 0 || ctx == usize::MAX || !(1..1_000_000).contains(&valid_per_million) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "dialogue accounting needs a positive context and a nonempty validation split"));
     }
@@ -50,12 +51,12 @@ pub(super) fn run(manifest: Digest, cas: &Path, ctx: usize, valid_per_million: u
     super::train::require_corpus_admission(&manifest)?;
     let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
     // Document order affects the offsets, never these aggregate counts.
-    let corpus = load_dialogue(&cas, &manifest, valid_per_million, 0, threads)?;
+    let corpus = load_dialogue(&cas, &manifest, selection, valid_per_million, 0, threads)?;
     let training = corpus.train.dialogue_windows(ctx)?;
     let validation = corpus.valid.docs.iter().map(|doc| assistant_windows(doc, ctx))
         .collect::<io::Result<Vec<_>>>()?.into_iter().flatten().collect::<Vec<_>>();
     Ok(json!({"format": "noetaryn.dialogue-window-accounting", "format_version": 1,
-        "token_manifest": manifest, "tokenizer": corpus.tokenizer.digest(), "context": ctx,
+        "token_manifest": manifest, "branches": corpus.branches, "tokenizer": corpus.tokenizer.digest(), "context": ctx,
         "valid_per_million": valid_per_million, "training_documents": corpus.train_documents,
         "training_stream_tokens": corpus.train.len(), "training_windows": totals(ctx, &training)?,
         "training_packed_windows": PackedDialogue::new(training, ctx)?.totals()?,

@@ -65,7 +65,8 @@ removed folder loses its row.
 | `crates/noetaryn-store/src/cas/` | Content-addressed object store: errors, outcomes, reports and the backend-neutral trait |
 | `crates/noetaryn-store/src/cas/local/` | The POSIX object store: open and recover, streaming ingest, seekable Zstandard frames, physical transfer, scan and fsck, verified reads, legal erasure |
 | `crates/noetaryn-store/src/manifest/` | Manifests: types and validation, codec, segmented trees |
-| `crates/noetaryn-store/src/formats/` | Deterministic file formats: Safetensors weights and token shards |
+| `crates/noetaryn-store/src/formats/` | Deterministic file formats: Safetensors weights, token shards and the knowledge tree |
+| `crates/noetaryn-store/src/formats/tree/` | The knowledge tree of token shards: facet paths, pre-order node records with their counts, building, validation, storage as leaves and branch selection |
 | `crates/noetaryn-store/src/platform/` | Operating-system primitives and thread-parallel helpers |
 | `crates/noetaryn-store/tests/` | Integration and crash-recovery tests of the object store |
 | `crates/noetaryn-catalog/` | Crate: PostgreSQL metadata authority |

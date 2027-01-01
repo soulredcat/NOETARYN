@@ -11,6 +11,7 @@ The production data path uses immutable content-addressed objects plus a transac
 | Analytical corpus | Parquet/Arrow | schema version; stable field meanings; DuckDB read-only analytics, not concurrent catalog |
 | Dedup index | Rust streaming exact hash + MinHash-LSH candidate index | exact verification; independently validate near-duplicate precision/recall; no silent deletion |
 | Token shards | fixed versioned binary little-endian u16/u32 | tokenizer digest, dtype, token count, bounds, document offsets; mmap immutable shards |
+| Knowledge tree | `noetaryn.tree/1`: canonical JSON Lines in CAS, the leading `tree` leaves of a token manifest | pre-order nodes with facet paths; own and subtree counts of shards, documents, tokens and bytes; each subtree owns a contiguous range of shards; no depth or breadth limit |
 | Neural artifacts | Safetensors shards + manifest | tensor name, dtype, shape, shard digest; optimizer/RNG state typed and versioned separately |
 | Operational DB | PostgreSQL | migrations, role separation, WAL, consistent backup, restore drills |
 

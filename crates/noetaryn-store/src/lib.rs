@@ -10,8 +10,8 @@
 //!   implementation with streaming bounded-memory ingest, atomic no-replace
 //!   publication, verification, quarantine and crash recovery.
 //!
-//! * [`formats`]: deterministic checkpoint-weight and
-//!   token-shard formats (storage contract v1).
+//! * [`formats`]: deterministic checkpoint-weight and token-shard formats and
+//!   the knowledge tree that places every token shard (storage contract v1).
 //!
 //! * [`platform`]: operating-system primitives and thread-parallel helpers.
 //!

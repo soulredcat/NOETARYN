@@ -8,6 +8,7 @@ use noetaryn_catalog::database::testcluster::TestCluster;
 use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus};
 use noetaryn_data::{fit_reference, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, ReferenceOptions};
 use noetaryn_store::formats::tokenshard::TokenShard;
+use noetaryn_store::formats::tree::load_tree;
 use noetaryn_store::platform::parallel::available_jobs;
 use noetaryn_store::{Digest, LocalCas, ObjectStore};
 use noetaryn_text::{write_pool, Body, Document, PoolReader};
@@ -85,8 +86,18 @@ async fn training_pool_tokenizer_and_token_shards() {
     assert_ne!(family, train);
     assert_eq!(tokenize(&mut db, cas.clone(), family, tokenizer, 1).await.unwrap()["documents"], 2);
     let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
+    // Every document was placed automatically at form, kind and source,
+    // and its source is one of the pool's reviewed raw manifests.
+    let (tree, shards) = load_tree(cas.as_ref(), leaves(&cas, &root)).unwrap();
+    assert_eq!((tree.root().total.documents, tree.depth(), &tokens["tree"]["depth"]), (2, 3, &json!(3)));
+    let sources: Vec<String> = manifest(&cas, &unsplit).attributes.into_iter().filter(|(k, _)| k.starts_with("source.")).map(|(_, v)| v).collect();
+    for node in tree.nodes().iter().filter(|n| n.own.shards > 0) {
+        let names: Vec<&str> = node.path.iter().map(|f| f.name()).collect();
+        assert_eq!(names, ["form", "kind", "source"]);
+        assert!(sources.iter().any(|s| s == node.path[2].value()), "a source of the pool");
+    }
     let mut text = String::new();
-    for r in leaves(&cas, &root) {
+    for r in shards {
         let bytes = cas.read_small(&r.sha256, 8 << 20).unwrap();
         let shard = TokenShard::parse(&bytes).unwrap();
         assert_eq!((shard.tokenizer, shard.vocab_size), (bpe.digest(), bpe.vocab_size()));

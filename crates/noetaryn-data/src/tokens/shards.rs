@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Token shards of a training pool: one u16 token shard per document shard,
-//! bound to the tokenizer's identity. Every document is decoded again and
-//! compared with its text before it is written, so a shard holds only
-//! lossless encodings.
+//! Token shards of a training pool, bound to the tokenizer's identity and
+//! placed in a knowledge tree (place.rs): every document is placed at its
+//! path automatically, and every shard holds documents of one path. Every
+//! document is decoded again and compared with its text before it is
+//! written, so a shard holds only lossless encodings.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use noetaryn_catalog::{Catalog, Verification};
-use noetaryn_store::formats::tokenshard::TokenShardWriter;
+use noetaryn_store::formats::tree::{store_chunks, Facet, Tree, TREE_FORMAT};
 use noetaryn_store::platform::parallel::available_jobs;
 use noetaryn_store::{Digest, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
 use noetaryn_text::Body;
@@ -18,10 +18,11 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::catalog::{derive, require_admitted};
+use super::place::{Placer, Shelves, BUFFER_BYTES, SHARD_TOKENS};
 use super::pool;
 use crate::source::Result;
 
-const TRANSFORM: &str = "noetaryn.b1.tokens/1";
+const TRANSFORM: &str = "noetaryn.b1.tokens/2";
 const MAX_TOKENIZER_PART: u64 = 1 << 20;
 
 fn load(cas: &LocalCas, tokenizer: &Digest, pool: &Digest) -> Result<Bpe> {
@@ -52,10 +53,11 @@ fn same_holdout(cas: &LocalCas, a: &Digest, b: &Digest) -> Result<bool> {
     Ok(matches!((held(a)?, held(b)?), (Some(x), Some(y)) if x == y))
 }
 
-fn encode(cas: &LocalCas, bpe: &Bpe, identity: Digest, shard: &ObjectRef) -> Result<(ObjectRef, u64, u64)> {
+/// The documents of one pool shard, each with its path and its tokens,
+/// in pool order. Every document is decoded again and compared with its text.
+fn encode(cas: &LocalCas, bpe: &Bpe, placer: &Placer, shard: &ObjectRef) -> Result<Vec<(Vec<Facet>, Vec<u32>)>> {
     let mut enc = bpe.encoder();
-    let mut writer = TokenShardWriter::new(Vec::new(), identity, bpe.vocab_size())?;
-    let (mut documents, mut tokens) = (0, 0);
+    let mut out = Vec::new();
     for record in pool::records(cas, shard)? {
         let ids = match &record.body {
             Body::Article { text } => enc.document(text),
@@ -67,65 +69,79 @@ fn encode(cas: &LocalCas, bpe: &Bpe, identity: Digest, shard: &ObjectRef) -> Res
         if bpe.decode(&ids)? != record.body.texts().concat().as_bytes() {
             return Err(format!("document {} does not decode to its text", record.key).into());
         }
-        writer.push_document(&ids)?;
-        documents += 1;
-        tokens += ids.len() as u64;
+        out.push((placer.place(&record)?, ids));
     }
-    let receipt = cas.put_bytes(&writer.finish()?)?;
-    Ok((ObjectRef { role: shard.role.clone(), sha256: receipt.digest, bytes: receipt.bytes }, documents, tokens))
+    Ok(out)
 }
 
-/// Encodes every document of the pool and publishes a segmented token
-/// manifest whose parents are the pool and the tokenizer manifest.
+/// Encodes the pool's shards `jobs` at a time and shelves their documents
+/// in pool order, so the shards and the tree depend only on the pool.
+fn shelve(cas: &LocalCas, bpe: &Bpe, placer: &Placer, shards: &[ObjectRef], jobs: usize) -> Result<(Tree, Vec<ObjectRef>)> {
+    let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
+    let mut shelves = Shelves::new(cas, bpe.digest(), bpe.vocab_size(), SHARD_TOKENS, BUFFER_BYTES);
+    eprintln!("tokenize: encoding {} document shards", shards.len());
+    for (index, batch) in shards.chunks(jobs).enumerate() {
+        let encoded: Vec<_> = workers.install(|| batch.par_iter().map(|s| encode(cas, bpe, placer, s)).collect::<Result<_>>())?;
+        for (path, ids) in encoded.into_iter().flatten() {
+            shelves.push(path, &ids)?;
+        }
+        let (before, done) = (index * jobs, index * jobs + batch.len());
+        if done / 100 != before / 100 || done == shards.len() {
+            eprintln!("tokenize: encoded {done} of {} shards", shards.len());
+        }
+    }
+    shelves.finish()
+}
+
+/// Encodes every document of the pool, places it in the knowledge tree and
+/// publishes a segmented token manifest whose parents are the pool and the
+/// tokenizer manifest. Its leaves are the tree's node chunks, then the
+/// token shards in tree order.
 pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokenizer: Digest, jobs: usize) -> Result<Value> {
     if jobs == 0 || jobs > available_jobs() {
         return Err("jobs must fit the available CPU allocation".into());
     }
     let store = cas.clone();
     require_admitted(db, &[pool, tokenizer]).await?;
-    let (bpe, shards) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (identity, tree, shards, chunks) = tokio::task::spawn_blocking(move || -> Result<_> {
         let bpe = load(&store, &tokenizer, &pool)?;
-        Ok((bpe, pool::shards(&store, &pool, "train")?))
+        let placer = Placer::from_lineage(&store, &pool)?;
+        let (tree, shards) = shelve(&store, &bpe, &placer, &pool::shards(&store, &pool, "train")?, jobs)?;
+        let chunks = store_chunks(store.as_ref(), &tree)?;
+        Ok((bpe.digest(), tree, shards, chunks))
     })
     .await??;
-    let (store, identity) = (cas.clone(), bpe.digest());
-    let encoded = tokio::task::spawn_blocking(move || -> Result<Vec<(ObjectRef, u64, u64)>> {
-        let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
-        eprintln!("tokenize: encoding {} document shards", shards.len());
-        let completed = AtomicUsize::new(0);
-        workers.install(|| shards.par_iter().map(|s| {
-            let encoded = encode(&store, &bpe, identity, s)?;
-            let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
-            if done.is_multiple_of(100) || done == shards.len() {
-                eprintln!("tokenize: encoded {done} of {} shards", shards.len());
-            }
-            Ok(encoded)
-        }).collect())
-    })
-    .await??;
-    let (documents, tokens) = encoded.iter().fold((0, 0), |(d, t), e| (d + e.1, t + e.2));
+    let total = tree.root().total;
     let attributes = BTreeMap::from([
         ("format".to_string(), TRANSFORM.to_string()),
         ("tokenizer".into(), identity.to_hex()),
-        ("documents".into(), documents.to_string()),
-        ("tokens".into(), tokens.to_string()),
+        ("documents".into(), total.documents.to_string()),
+        ("tokens".into(), total.tokens.to_string()),
+        ("tree.format".into(), TREE_FORMAT.into()),
+        ("tree.nodes".into(), tree.nodes().len().to_string()),
+        ("tree.depth".into(), tree.depth().to_string()),
     ]);
-    let mut tree = SegmentedBuilder::new(ManifestKind::Tokens, vec![pool, tokenizer], attributes)?;
+    let mut builder = SegmentedBuilder::new(ManifestKind::Tokens, vec![pool, tokenizer], attributes)?;
     let mut put = |doc: EncodedManifest| -> Result<()> {
         cas.put_bytes(&doc.bytes)?;
         Ok(())
     };
-    for (r, _, _) in &encoded {
-        tree.push(r.clone(), &mut put)?;
+    for r in chunks.iter().chain(&shards) {
+        builder.push(r.clone(), &mut put)?;
     }
-    let root = cas.put_bytes(&tree.finish(&mut put)?.bytes)?.digest;
-    let objects: Vec<Digest> = encoded.iter().map(|e| e.0.sha256).collect();
+    let root = cas.put_bytes(&builder.finish(&mut put)?.bytes)?.digest;
+    let objects: Vec<Digest> = chunks.iter().chain(&shards).map(|r| r.sha256).collect();
     derive(db, &cas, &objects, pool, TRANSFORM).await?;
     require_admitted(db, &[pool, tokenizer]).await?;
     eprintln!("tokenize: publishing verified token manifest");
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
+    let branches: Vec<Value> = tree.nodes().iter().filter(|n| (1..=2).contains(&n.path.len())).map(|n| json!({
+        "path": n.path.iter().map(ToString::to_string).collect::<Vec<_>>(), "shards": n.total.shards,
+        "documents": n.total.documents, "tokens": n.total.tokens,
+    })).collect();
     Ok(json!({
-        "manifest": root, "tokenizer": identity, "shards": encoded.len(), "documents": documents, "tokens": tokens,
+        "manifest": root, "tokenizer": identity, "shards": shards.len(), "documents": total.documents, "tokens": total.tokens,
+        "tree": {"nodes": tree.nodes().len(), "depth": tree.depth(), "chunks": chunks.len(), "branches": branches},
         "newly_published": receipt.newly_published, "jobs": jobs,
     }))
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The data of a training run: a synthetic dataset (tokenizer v1) or a
-//! published token manifest (tokenizer v2) whose catalog admission is
-//! checked first.
+//! The data of a training run: a synthetic dataset (tokenizer v1) or the
+//! selected branches of a published token manifest (tokenizer v2) whose
+//! catalog admission is checked first.
 
 use std::io;
 use std::path::Path;
@@ -9,7 +9,8 @@ use std::path::Path;
 use noetaryn_catalog::{Catalog, ConnectionSpec};
 use noetaryn_learn::corpus::{dataset, gate_data, tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
-use noetaryn_learn::training::TokenStream;
+use noetaryn_learn::training::{CorpusInput, TokenStream};
+use noetaryn_store::formats::tree::Selection;
 use noetaryn_store::{Digest, LocalCas};
 use serde_json::{json, Value};
 
@@ -71,20 +72,34 @@ pub(crate) fn require_corpus_admission(manifest: &Digest) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn corpus(cas: &Path, manifest: &Digest, valid_per_million: u32, seed: u64, threads: usize, assistant_only: bool, replay: bool) -> io::Result<Data> {
+/// The token input of a run: a resumed run's own, which its arguments
+/// may repeat but not change, or a new run's from its arguments.
+pub(super) fn corpus_input(pinned: Option<&CorpusInput>, tokens: Option<Digest>, select: &[String], valid_per_million: u32) -> io::Result<Option<CorpusInput>> {
+    let selection = Selection::parse(select).map_err(|e| invalid(&e.to_string()))?;
+    match pinned {
+        Some(p) if tokens != Some(p.token_manifest) => Err(invalid("use the run's own token manifest")),
+        Some(p) if !select.is_empty() && selection != p.selection => Err(invalid("use the run's own branch selection")),
+        Some(p) => Ok(Some(p.clone())),
+        None => Ok(tokens.map(|token_manifest| CorpusInput { token_manifest, selection, valid_per_million })),
+    }
+}
+
+pub(super) fn corpus(cas: &Path, input: &CorpusInput, seed: u64, threads: usize, assistant_only: bool, replay: bool) -> io::Result<Data> {
+    let (manifest, selection, valid_per_million) = (&input.token_manifest, &input.selection, input.valid_per_million);
     require_corpus_admission(manifest)?;
     let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
     let c = if assistant_only {
-        tokens::load_dialogue(&cas, manifest, valid_per_million, seed, threads)?
+        tokens::load_dialogue(&cas, manifest, selection, valid_per_million, seed, threads)?
     } else {
-        tokens::load(&cas, manifest, valid_per_million, seed, threads)?
+        tokens::load(&cas, manifest, selection, valid_per_million, seed, threads)?
     };
-    let replay = replay.then(|| tokens::load(&cas, manifest, valid_per_million, seed, threads)).transpose()?.map(|g| (g.train, g.valid));
+    let replay = replay.then(|| tokens::load(&cas, manifest, selection, valid_per_million, seed, threads)).transpose()?.map(|g| (g.train, g.valid));
     let identity = c.tokenizer.digest();
     Ok(Data {
         record: json!({
             "token_manifest": manifest.to_hex(),
             "tokenizer": identity.to_hex(),
+            "branches": c.branches,
             "valid_per_million": valid_per_million,
             "valid_documents": c.valid.docs.len(),
             "valid_bytes": c.valid.bytes,
