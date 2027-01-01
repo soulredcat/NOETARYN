@@ -56,7 +56,7 @@ impl BackboneEngine {
         let (x, b) = (self.x, &self.batch);
         self.load(windows, targets)?;
         self.dev.write(halt.exit.ptr, &vec![-1i32; x.rows])?;
-        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x, params, grads: 0, meta: &self.meta }, Some(halt))?;
+        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x, params, grads: 0, meta: &self.meta, recur: &self.recur }, Some(halt))?;
         let args = [A::P(b.logits.ptr), A::P(b.lambda.ptr), A::P(halt.exit.ptr), A::P(b.target.ptr), int(x.rows), int(x.vocab), int(self.outer.len()), A::F(halt.threshold), A::P(halt.readout.ptr)];
         self.dev.rows("exit_readout", x.rows, &args)?;
         let exits = self.dev.stream.clone_dtoh(&halt.exit._slice).map_err(err)?;

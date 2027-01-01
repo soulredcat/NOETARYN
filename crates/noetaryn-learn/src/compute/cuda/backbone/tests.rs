@@ -45,13 +45,11 @@ fn engine_gradient_matches_the_reference() {
     }
 }
 
-/// The recurrence's scan over several segments: its adjoint recomputes
-/// each from the stored states, traces continue from branch tokens in
-/// earlier segments, the last segment is partial, the head's key channels
-/// fill two lanes per column with padding channels, and its value columns
-/// spread over a full block and a partial one with padding lanes.
+/// The recurrence over several chunks in the whole engine: trace steps in
+/// later chunks continue from a branch token in the first, the last chunk
+/// is partial, and the value columns spread over full and partial blocks.
 #[test]
-fn the_scan_spans_segments() {
+fn the_recurrence_spans_chunks() {
     let _lock = device_lock();
     if libraries_present().is_err() {
         eprintln!("SKIPPED: CUDA libraries not present");
@@ -60,9 +58,75 @@ fn the_scan_spans_segments() {
     for steps in [Steps::Shared, Steps::Isolated] {
         let layout = shaped(steps, 40, DeltaShape { heads: 2, key_dim: 12, value_dim: 70, conv: 3 });
         let mut params = layout.init(6);
-        layout.perturb(&mut params, &mut Rng::stream(6, "scan-test"), 0.1);
+        layout.perturb(&mut params, &mut Rng::stream(6, "chunk-span-test"), 0.1);
         let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 3, 11).unwrap();
         assert!(report.passed, "{steps:?}: {report:?}");
+    }
+}
+
+/// Chains of two sequences of 40 rows (chunks of 16, 16 and 8): in the
+/// first, branch rows 4, 15 (a chunk's last row) and 22 replace each other,
+/// with steps continuing from each within and across chunks; in the
+/// second, chains restart at rows 8 and 32, and steps in the last chunk
+/// continue from row 15 through a chunk without a branch row.
+fn crossing_chains() -> Vec<Option<usize>> {
+    let jumps: [&[(usize, usize)]; 2] = [&[(9, 4), (13, 4), (18, 15), (26, 22), (35, 22), (38, 22)], &[(34, 15), (37, 15)]];
+    let mut pred = Vec::new();
+    for (s, jumps) in jumps.iter().enumerate() {
+        for t in 0..40 {
+            let restart = t == 0 || (s == 1 && (t == 8 || t == 32));
+            let jump = jumps.iter().find(|j| j.0 == t).map(|j| j.1);
+            pred.push(if restart { None } else { Some(40 * s + jump.unwrap_or(t - 1)) });
+        }
+    }
+    pred
+}
+
+/// The device recurrence and its adjoint against the sequential ones (f64)
+/// on [`crossing_chains`], with value columns over a full and a partial
+/// block.
+#[test]
+fn the_recurrence_follows_chains_across_chunks() {
+    use super::recur::{self, Chains, Inputs, RecurScratch, RecurTape};
+    use crate::backbone::sublayer_tests::sequential;
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    let (seqs, t, dims) = (2, 40, (3, 20, 11));
+    let pred = crossing_chains();
+    let (nk, nv) = (seqs * t * dims.0 * dims.1, seqs * t * dims.0 * dims.2);
+    let mut rng = Rng::stream(3, "chunk-test");
+    let mut draw = |n: usize, lo: f64, hi: f64| (0..n).map(|_| (lo + (hi - lo) * rng.f64()) as f32 as f64).collect::<Vec<f64>>();
+    let k: Vec<f64> = draw(nk, -1.0, 1.0).chunks(dims.1).flat_map(|r| {
+        let norm = r.iter().map(|v| v * v).sum::<f64>().sqrt();
+        r.iter().map(move |v| (v / norm) as f32 as f64).collect::<Vec<_>>()
+    }).collect();
+    let x = [draw(nk, -1.0, 1.0), k, draw(nv, -1.0, 1.0), draw(nk, 0.0, 1.0), draw(nv, 0.0, 1.0), draw(nk, 0.3, 1.0)];
+    let dout = draw(nv, -1.0, 1.0);
+    let (want, want_grads) = sequential([&x[0], &x[1], &x[2], &x[3], &x[4], &x[5]], &dout, &pred, dims);
+
+    let stream = cudarc::driver::CudaContext::new(0).unwrap().default_stream();
+    let mut dev = device::Dev::new(stream.clone(), 1).unwrap();
+    let layout = shaped(Steps::Isolated, t, DeltaShape { heads: dims.0, key_dim: dims.1, value_dim: dims.2, conv: 3 });
+    let shape = tape::Dims::new(&layout, seqs);
+    let (scratch, tape) = (RecurScratch::new(&mut dev, &layout, &shape).unwrap(), RecurTape::new(&mut dev, &shape).unwrap());
+    let rows: Vec<i32> = pred.iter().map(|p| p.map_or(-1, |p| p as i32)).collect();
+    let flags = delta::branches(&rows, t).unwrap();
+    let (rows, flags) = (dev.upload(&rows).unwrap(), dev.upload(&flags).unwrap());
+    let f32s = |v: &[f64]| v.iter().map(|&a| a as f32).collect::<Vec<f32>>();
+    let bufs: Vec<_> = x.iter().chain([&dout]).map(|v| dev.upload(&f32s(v)).unwrap()).collect();
+    let (out, grads) = (dev.buf(nv).unwrap(), [nk, nk, nv, nk, nv, nk].map(|n| dev.buf(n).unwrap()));
+    let io = |b: &[&super::super::Buf<f32>]| Inputs { q: b[0].ptr, k: b[1].ptr, v: b[2].ptr, erase: b[3].ptr, write: b[4].ptr, alpha: b[5].ptr };
+    let (inputs, chains) = (io(&bufs.iter().collect::<Vec<_>>()), Chains { pred: rows.ptr, branch: flags.ptr });
+    recur::forward(&dev, &shape, chains, &scratch, inputs, &tape, out.ptr).unwrap();
+    recur::backward(&dev, &shape, chains, &scratch, inputs, &tape, bufs[6].ptr, io(&grads.iter().collect::<Vec<_>>())).unwrap();
+    let host = |b: &super::super::Buf<f32>| stream.clone_dtoh(&b._slice).unwrap().into_iter().map(f64::from).collect::<Vec<f64>>();
+    let worst = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())).fold(0.0, f64::max);
+    assert!(worst(&want, &host(&out)) < 1e-5, "outputs differ by {}", worst(&want, &host(&out)));
+    for (name, (w, g)) in ["q", "k", "v", "erase", "write", "alpha"].iter().zip(want_grads.iter().zip(&grads)) {
+        assert!(worst(w, &host(g)) < 1e-4, "d{name} differs by {}", worst(w, &host(g)));
     }
 }
 

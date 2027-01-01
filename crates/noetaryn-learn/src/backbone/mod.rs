@@ -21,6 +21,8 @@ mod stack;
 mod sublayer;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use sublayer::tests as sublayer_tests;
 
 pub use check::*;
 pub use config::*;

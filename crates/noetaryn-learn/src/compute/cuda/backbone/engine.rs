@@ -17,6 +17,7 @@ use crate::training::IGNORE_TARGET;
 use super::super::{err, int, long, Buf, GpuError, A};
 use super::device::Dev;
 use super::infer::Halt;
+use super::recur::RecurScratch;
 use super::stack::{self, Ctx, Freeze, Meta};
 use super::tape::{Dims, Normed, Scratch, StackTape};
 
@@ -74,6 +75,7 @@ pub struct BackboneEngine {
     pub(super) core: Vec<StackTape>,
     pub(super) outer: Vec<Outer>,
     scratch: Scratch,
+    pub(super) recur: RecurScratch,
     pub(super) batch: Batch,
     back: Back,
 }
@@ -114,7 +116,7 @@ impl BackboneEngine {
         for _ in 0..steps {
             outer.push(Outer { coda: StackTape::new(&mut dev, layout, Stage::Coda, &x)?, head: Normed::new(&mut dev, x.rows, x.d)?, yk: Normed::new(&mut dev, x.rows, x.d)? });
         }
-        let scratch = Scratch::new(&mut dev, layout, &x)?;
+        let (scratch, recur) = (Scratch::new(&mut dev, layout, &x)?, RecurScratch::new(&mut dev, layout, &x)?);
         let n = x.rows * x.d;
         let batch = Batch {
             tok: ints(&mut dev, x.rows)?,
@@ -131,7 +133,7 @@ impl BackboneEngine {
             loss: dev.buf(2 * x.rows)?,
         };
         let back = Back { dy: dev.buf(n)?, dz: dev.buf(n)?, de: dev.buf(n)?, dyj: dev.buf(n)?, dhn: dev.buf(n)?, dc: dev.buf(n)?, dyk: dev.buf(n)?, dzh: dev.buf(x.rows)? };
-        Ok(Self { dev, layout: layout.clone(), x, meta, prelude, core, outer, scratch, batch, back })
+        Ok(Self { dev, layout: layout.clone(), x, meta, prelude, core, outer, scratch, recur, batch, back })
     }
 
     /// Uploads the tokens, targets, slots and embedding rows of `windows`;
@@ -186,7 +188,7 @@ impl BackboneEngine {
     /// layout's total length on the engine's stream.
     pub unsafe fn gradient(&self, params: u64, grads: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
         let (distinct, count) = self.load(windows, targets)?;
-        let c = Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads, meta: &self.meta };
+        let c = Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads, meta: &self.meta, recur: &self.recur };
         self.forward(&c, None)?;
         self.objective(true, scale, weights)?;
         self.backward(&c, distinct)?;
@@ -201,7 +203,7 @@ impl BackboneEngine {
     /// length on the engine's stream.
     pub unsafe fn loss(&self, params: u64, windows: &[Vec<u32>], targets: Option<&[u32]>, scale: f64, weights: Objective) -> Result<Loss, GpuError> {
         let (_, count) = self.load(windows, targets)?;
-        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads: 0, meta: &self.meta }, None)?;
+        self.forward(&Ctx { dev: &self.dev, layout: &self.layout, x: self.x, params, grads: 0, meta: &self.meta, recur: &self.recur }, None)?;
         self.objective(false, scale, weights)?;
         self.loss_sum(count)
     }

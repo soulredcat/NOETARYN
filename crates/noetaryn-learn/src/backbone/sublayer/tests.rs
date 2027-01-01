@@ -48,6 +48,16 @@ impl Draw {
     }
 }
 
+/// The sequential recurrence and its adjoint (the device's reference):
+/// the outputs and the gradients of q, k, v, the erase gate, the write gate
+/// and α.
+pub(crate) fn sequential(x: [&[f64]; 6], dout: &[f64], pred: &[Option<usize>], dims: (usize, usize, usize)) -> (Vec<f64>, [Vec<f64>; 6]) {
+    let x = Inputs { q: x[0], k: x[1], v: x[2], erase: x[3], write: x[4], alpha: x[5] };
+    let (out, states) = recur(&x, pred, dims.0, dims.1, dims.2);
+    let g = recur_backward(dout, &x, &states, pred, dims);
+    (out, [g.q, g.k, g.v, g.erase, g.write, g.alpha])
+}
+
 fn worst(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())).fold(0.0, f64::max)
 }

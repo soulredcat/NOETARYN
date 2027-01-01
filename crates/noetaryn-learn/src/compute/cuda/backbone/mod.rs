@@ -14,6 +14,7 @@ mod device;
 mod check;
 mod engine;
 mod infer;
+mod recur;
 mod stack;
 mod stepper;
 mod tape;

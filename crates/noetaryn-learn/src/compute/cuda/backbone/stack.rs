@@ -9,6 +9,7 @@ use crate::backbone::{BackboneLayout, Mixer};
 
 use super::super::{int, long, Buf, GpuError, A};
 use super::device::Dev;
+use super::recur::RecurScratch;
 use super::tape::{Dims, FfnTape, Mix, Scratch, StackTape};
 use super::{attention, delta};
 
@@ -29,8 +30,9 @@ pub(super) struct Meta {
     pub rope: Buf<f32>,
 }
 
-/// Device, layout, batch shape, parameter and gradient addresses and slot
-/// data shared by every stack application of a pass.
+/// Device, layout, batch shape, parameter and gradient addresses, slot
+/// data and the recurrence's scratch shared by every stack application of
+/// a pass.
 pub(super) struct Ctx<'a> {
     pub dev: &'a Dev,
     pub layout: &'a BackboneLayout,
@@ -38,6 +40,7 @@ pub(super) struct Ctx<'a> {
     pub params: u64,
     pub grads: u64,
     pub meta: &'a Meta,
+    pub recur: &'a RecurScratch,
 }
 
 impl Ctx<'_> {

@@ -17,7 +17,7 @@ mod ffn;
 mod recurrence;
 mod residual;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(super) use attention::*;
 pub(super) use delta::*;

@@ -8,14 +8,9 @@
 use crate::backbone::{BackboneLayout, Mixer, Stage};
 
 use super::super::{Buf, GpuError};
-use super::delta::{scan_shape, state_floats};
 use super::device::Dev;
+use super::recur::RecurTape;
 use super::stack::uses;
-
-/// Tokens per segment of the recurrence's scan (kernels/scan.cu
-/// `SEGMENT`): it stores the states at the end of each, and its adjoint
-/// recomputes one segment of states at a time from them.
-pub(super) const SEGMENT: usize = 16;
 
 /// The batch shape and every width the kernels use.
 #[derive(Debug, Clone, Copy)]
@@ -69,23 +64,6 @@ impl Dims {
     /// Attention probabilities of the batch (seqs × heads × T × T).
     pub fn probs(&self) -> usize {
         self.seqs * self.heads * self.t * self.t
-    }
-
-    /// The scan's stored states: per sequence and head, the state and the
-    /// branch state at the end of every segment.
-    pub fn keep(&self) -> Result<usize, GpuError> {
-        Ok(self.seqs * self.gh * self.t.div_ceil(SEGMENT) * 2 * state_floats(self)?)
-    }
-
-    /// The adjoint's recomputed states: one segment per sequence and head.
-    pub fn segment(&self) -> Result<usize, GpuError> {
-        Ok(self.seqs * self.gh * SEGMENT * state_floats(self)?)
-    }
-
-    /// The adjoint's four sums per key channel, row, head and block of
-    /// value columns.
-    pub fn partials(&self) -> Result<usize, GpuError> {
-        Ok(self.rows * self.gh * scan_shape(self)?.blocks * 4 * self.gk)
     }
 }
 
@@ -141,10 +119,9 @@ pub(super) struct DeltaTape {
     pub u: Buf<f32>,
     pub decay: Buf<f32>,
     pub alpha: Buf<f32>,
-    /// The scan's stored states (`Dims::keep`).
-    pub keep: Buf<f32>,
+    /// What the recurrence's adjoint keeps, and its outputs.
+    pub recur: RecurTape,
     pub o: Buf<f32>,
-    pub r: Buf<f32>,
     pub on: Normed,
     pub gated: Buf<f32>,
 }
@@ -232,9 +209,8 @@ impl DeltaTape {
             u: dev.buf(rows * hk)?,
             decay: dev.buf(rows * hk)?,
             alpha: dev.buf(rows * hk)?,
-            keep: dev.buf(x.keep()?)?,
+            recur: RecurTape::new(dev, x)?,
             o: dev.buf(rows * hv)?,
-            r: dev.buf(rows * hv)?,
             on: Normed::new(dev, rows * x.gh, x.gv)?,
             gated: dev.buf(rows * hv)?,
         })
@@ -244,7 +220,8 @@ impl DeltaTape {
 /// Backward scratch, reused by every stack application in turn: the
 /// gradients of a stack's sources (with their address tables), general
 /// buffers of the widest activation row, per-row parameter gradients, and
-/// the attention and recurrence gradients of a whole batch.
+/// the attention gradients of a whole batch (the recurrence's scratch is
+/// recur.rs's).
 pub(super) struct Scratch {
     pub dv: Vec<Buf<f32>>,
     pub dkey: Vec<Buf<f32>>,
@@ -256,10 +233,6 @@ pub(super) struct Scratch {
     pub w: Vec<Buf<f32>>,
     pub contrib: Buf<f32>,
     pub dprobs: Buf<f32>,
-    /// The recurrence adjoint's recomputed segment states, and its sums per
-    /// block of value columns.
-    pub seg: Buf<f32>,
-    pub part: Buf<f32>,
 }
 
 /// General scratch buffers per sublayer backward (delta.rs needs the most).
@@ -280,9 +253,6 @@ impl Scratch {
         let dkeys = dev.upload(&dkey.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let contrib = dev.buf((x.rows * x.wide()).max(x.seqs * x.wide() * x.taps))?;
         let dprobs = dev.buf(if uses(layout, Mixer::Attention) { x.probs() } else { 1 })?;
-        let delta = uses(layout, Mixer::Delta);
-        let seg = dev.buf(if delta { x.segment()? } else { 1 })?;
-        let part = dev.buf(if delta { x.partials()? } else { 1 })?;
-        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs, seg, part })
+        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs })
     }
 }
