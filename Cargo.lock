@@ -646,6 +646,7 @@ dependencies = [
  "cudarc",
  "noetaryn-catalog",
  "noetaryn-cognition",
+ "noetaryn-place",
  "noetaryn-random",
  "noetaryn-store",
  "noetaryn-tokenizer",

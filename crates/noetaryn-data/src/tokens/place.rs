@@ -101,8 +101,10 @@ impl Placer {
         let (form, unit) = if doc.body.is_dialogue() { ("dialogue", Kind::Dialogue) } else { ("article", Kind::Article) };
         let text = doc.body.text();
         let mut path = vec![Facet::new("form", form)?];
-        for subject in self.subjects.iter().flat_map(|p| p.place(kind, &text)) {
-            path.push(Facet::new("subject", subject)?);
+        if let Some(p) = &self.subjects {
+            for subject in p.place(kind, &text)? {
+                path.push(Facet::new("subject", subject)?);
+            }
         }
         let tier = self.engine.tier(unit, &self.engine.measure(&text))?;
         path.extend([Facet::new("tier", tier)?, Facet::new("kind", kind)?, Facet::new("source", &raw.to_hex())?]);

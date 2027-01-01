@@ -4,7 +4,8 @@
 //! with every number as one word. They are hashed with a sign into a fixed
 //! number of buckets (Weinberger et al., ICML 2009), counted sublinearly and
 //! scaled to unit length. The opening of an article names its subject, so
-//! the first words suffice and bound the memory of a large fit.
+//! the first words suffice and bound the memory of a large fit. Dense
+//! features of an encoder are scaled to unit length the same way.
 
 use noetaryn_admission::words;
 use noetaryn_random::mix;
@@ -45,4 +46,12 @@ pub(crate) fn features(text: &str, buckets: u32, max_words: u32) -> Vec<(u32, f3
     merged.retain(|(_, v)| *v != 0.0);
     let norm = merged.iter().map(|(_, v)| v * v).sum::<f64>().sqrt();
     merged.into_iter().map(|(b, v)| (b, (v / norm) as f32)).collect()
+}
+
+/// Dense features as the placer reads them: every dimension of `v`, scaled
+/// to unit length (all zero stays zero).
+pub fn dense(v: &[f64]) -> Vec<(u32, f32)> {
+    let norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let scale = if norm > 0.0 { 1.0 / norm } else { 0.0 };
+    v.iter().enumerate().map(|(j, x)| (j as u32, (x * scale) as f32)).collect()
 }

@@ -106,6 +106,9 @@ pub struct Inference {
     /// decided (the last step exits unconditionally): how close its exit
     /// came to another step.
     pub margin: Vec<f64>,
+    /// The normalized row the tied head reads at each token's exit step
+    /// (`tokens × d_model`): the token's final representation.
+    pub hidden: Vec<f64>,
 }
 
 /// Inference of `tokens`: each token exits at the first outer step whose
@@ -123,7 +126,7 @@ pub fn infer(layout: &BackboneLayout, p: &[f32], tokens: &[u32], threshold: f64)
     let (e, _) = stack(&ctx, Stage::Prelude, normalize(&emb, None, d, true).y, None);
     let emb_t: Vec<f64> = (0..d).flat_map(|j| (0..v).map(move |t| (t, j))).map(|(t, j)| p64[layout.tok + t * d + j]).collect();
     let (mut y, mut z) = (vec![0.0; rows * d], vec![0.0; rows * d]);
-    let mut out = Inference { logits: vec![0.0; rows * v], exits: vec![steps - 1; rows], margin: vec![f64::INFINITY; rows] };
+    let mut out = Inference { logits: vec![0.0; rows * v], exits: vec![steps - 1; rows], margin: vec![f64::INFINITY; rows], hidden: vec![0.0; rows * d] };
     let (mut halted, mut rest, mut cumulative) = (vec![false; rows], vec![1.0; rows], vec![0.0; rows]);
     // Per application of an outer step (z_0..z_{n-1}, y, coda), the sublayer inputs halted tokens repeat.
     let mut held: Vec<Vec<Vec<f64>>> = Vec::new();
@@ -153,6 +156,7 @@ pub fn infer(layout: &BackboneLayout, p: &[f32], tokens: &[u32], threshold: f64)
             if cumulative[t] >= threshold || last {
                 out.exits[t] = j;
                 let row = &head.y[t * d..][..d];
+                out.hidden[t * d..][..d].copy_from_slice(row);
                 for (tok, logit) in out.logits[t * v..][..v].iter_mut().enumerate() {
                     *logit = (0..d).map(|i| row[i] * emb_t[i * v + tok]).sum();
                 }
@@ -175,6 +179,23 @@ pub fn infer(layout: &BackboneLayout, p: &[f32], tokens: &[u32], threshold: f64)
         y = y_out;
     }
     out
+}
+
+/// The features of a document for the placer (the backbone read as an
+/// encoder): the mean, over its tokens, of their final representations
+/// ([`Inference::hidden`]) under the exit rule at `threshold`. A document
+/// longer than the context is read in consecutive windows of the context,
+/// each inferred on its own, and its mean is taken over every token of
+/// every window; nothing is computed for padding.
+pub fn document_features(layout: &BackboneLayout, p: &[f32], tokens: &[u32], threshold: f64) -> Vec<f64> {
+    let d = layout.config.d_model;
+    let mut sum = vec![0.0; d];
+    for window in tokens.chunks(layout.config.ctx) {
+        for row in infer(layout, p, window, threshold).hidden.chunks_exact(d) {
+            accumulate(&mut sum, row);
+        }
+    }
+    sum.iter().map(|s| s / tokens.len().max(1) as f64).collect()
 }
 
 /// Forward and backward of one window: the loss and the full gradient of

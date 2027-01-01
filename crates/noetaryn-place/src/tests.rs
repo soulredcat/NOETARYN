@@ -8,7 +8,7 @@ use noetaryn_store::Digest;
 
 use crate::certify::binomial_cdf;
 use crate::features::features;
-use crate::{assign, category_name, certify, label, placement, Calibrated, CertifiedGroup, Graph, Group, Label, LabelRule, Linear, LinearConfig};
+use crate::{assign, category_name, certify, label, placement, Calibrated, CertifiedGroup, Features, Graph, Group, Label, LabelRule, Linear, LinearConfig};
 use crate::{Placement, PlacementPolicy, Subject, SubjectTree, POLICY_FORMAT, UNPLACED};
 
 fn subject(id: &str, parent: Option<&str>, categories: &[&str]) -> Subject {
@@ -180,14 +180,14 @@ fn the_linear_placer_learns_where_to_descend_and_stop_whatever_the_threads() {
     let h = small().hierarchy().unwrap();
     let train = corpus(1, 900);
     let docs: Vec<(&str, usize)> = train.iter().map(|(t, g)| (t.as_str(), *g)).collect();
-    let config = LinearConfig { buckets: 1 << 12, max_words: 64, epochs: 4, rate_per_million: 500_000, seed: 7 };
+    let config = LinearConfig { features: Features::Hashed { buckets: 1 << 12, max_words: 64 }, epochs: 4, rate_per_million: 500_000, seed: 7 };
     let fit = |threads| rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| Linear::fit(&h, config.clone(), &docs).unwrap());
     let placer = fit(1);
     assert_eq!(placer, fit(4), "the weights do not depend on the thread count");
     let test = corpus(2, 300);
-    let right = test.iter().filter(|(t, gold)| placement(&placer.descend(t), 0) == Some(*gold)).count();
+    let right = test.iter().filter(|(t, gold)| placement(&placer.descend(&placer.config.features_of(t).unwrap()).unwrap(), 0) == Some(*gold)).count();
     assert!(right >= 285, "{right} of 300 placed at their gold subject");
-    assert!(Linear::fit(&h, LinearConfig { buckets: 1000, ..config }, &docs).is_err());
+    assert!(Linear::fit(&h, LinearConfig { features: Features::Hashed { buckets: 1000, max_words: 64 }, ..config.clone() }, &docs).is_err());
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn stored_placers_and_policies_bind_only_what_they_name() {
     let h = tree.hierarchy().unwrap();
     let train = corpus(1, 300);
     let docs: Vec<(&str, usize)> = train.iter().map(|(t, g)| (t.as_str(), *g)).collect();
-    let config = LinearConfig { buckets: 1 << 10, max_words: 64, epochs: 2, rate_per_million: 500_000, seed: 3 };
+    let config = LinearConfig { features: Features::Hashed { buckets: 1 << 10, max_words: 64 }, epochs: 2, rate_per_million: 500_000, seed: 3 };
     let placer = Linear::fit(&h, config.clone(), &docs).unwrap();
     let bytes = placer.encode(&tree).unwrap();
     assert_eq!(Linear::decode(&bytes, &tree).unwrap(), placer);
@@ -251,11 +251,37 @@ fn stored_placers_and_policies_bind_only_what_they_name() {
     assert_eq!(PlacementPolicy::parse(&policy.canonical_bytes().unwrap()).unwrap(), policy);
     let placement = Placement::new(policy.clone(), tree.clone(), &bytes).unwrap();
     let (text, gold) = &corpus(2, 3)[2];
-    assert_eq!((*gold, placement.place("wikipedia", text)), (2, vec!["a", "a1"]));
-    assert_eq!(placement.place("dolly", text), [UNPLACED], "the certificate covers one source kind");
+    assert_eq!((*gold, placement.place("wikipedia", text).unwrap()), (2, vec!["a", "a1"]));
+    assert_eq!(placement.place("dolly", text).unwrap(), [UNPLACED], "the certificate covers one source kind");
     let strict = Placement::new(PlacementPolicy { threshold_per_mille: 1000, ..policy.clone() }, tree.clone(), &bytes).unwrap();
-    assert_eq!(strict.place("wikipedia", text), [UNPLACED]);
+    assert_eq!(strict.place("wikipedia", text).unwrap(), [UNPLACED]);
     assert!(Placement::new(policy.clone(), tree.clone(), &nan).is_err(), "another placer");
     assert!(Placement::new(policy.clone(), other, &bytes).is_err(), "another tree");
     assert!(PlacementPolicy { groups: vec![], ..policy }.canonical_bytes().is_err());
+}
+
+/// Dense features (the encoder arm) that carry the subject are placed and
+/// certified like hashed ones.
+#[test]
+fn dense_features_are_placed_and_certified() {
+    let h = small().hierarchy().unwrap();
+    let mut random = noetaryn_random::SplitMix64::new(9);
+    let mut noise = || (random.next_u64() % 1000) as f64 / 1000.0 - 0.5;
+    let centers: Vec<Vec<f64>> = (0..h.parent.len()).map(|n| (0..16).map(|j| if j == n { 4.0 } else { 0.0 }).collect()).collect();
+    let docs: Vec<(Vec<(u32, f32)>, usize)> = (0..600).map(|i| {
+        let gold = i % h.parent.len();
+        (crate::dense(&centers[gold].iter().map(|c| c + noise()).collect::<Vec<_>>()), gold)
+    }).collect();
+    let (train, calibration) = docs.split_at(400);
+    let features = Features::Encoder { checkpoint_sha256: noetaryn_store::Digest::of(b"encoder"), width: 16, threshold_per_mille: 500 };
+    let config = LinearConfig { features, epochs: 8, rate_per_million: 500_000, seed: 4 };
+    let labeled: Vec<(&[(u32, f32)], usize)> = train.iter().map(|(x, g)| (x.as_slice(), *g)).collect();
+    let placer = Linear::fit_features(&h, config.clone(), &labeled).unwrap();
+    let items: Vec<Calibrated> = calibration.iter().map(|(x, g)| Calibrated { gold: *g, path: placer.descend(x).unwrap(), groups: vec![0] }).collect();
+    let right = items.iter().filter(|c| placement(&c.path, 0) == Some(c.gold)).count();
+    assert!(right * 100 >= items.len() * 95, "{right} of {}", items.len());
+    let groups = [Group { name: "all".into(), alpha_per_mille: 50 }];
+    assert!(certify(&h, &items, &groups, 0.05).unwrap().is_some());
+    assert!(Linear::fit_features(&h, config, &[(&[(16, 1.0)][..], 0)]).is_err(), "a feature outside the width");
+    assert_eq!(crate::dense(&[3.0, 4.0]), vec![(0, 0.6), (1, 0.8)]);
 }

@@ -94,7 +94,7 @@ removed folder loses its row.
 | `crates/noetaryn-data/tests/` | Integration test suites of the crate |
 | `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, subject labels and placement, recovery and throughput on generated fixtures |
 | `crates/noetaryn-place/` | Crate: subject placement in the knowledge tree |
-| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed features, the linear baseline placer, the certified threshold per group, the stored placer and the placement policy |
+| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed and dense features, the linear placer over either (the baseline and encoder arms), the certified threshold per group, the stored placer and the placement policy |
 | `crates/noetaryn-admission/` | Crate: the Unified Knowledge Admission Engine (ADR-038) |
 | `crates/noetaryn-admission/src/` | Library root, versioned admission policies with their quality tiers, words and sentences, unit signals, canonical claims, the admitted-claim index, corpus and memory decisions |
 | `crates/noetaryn-admission/src/reference/` | NOETARYN's own reference language model: exact hashed counts, calibrated policy and tier thresholds, stored form |
@@ -121,7 +121,7 @@ removed folder loses its row.
 | `crates/noetaryn-learn/src/corpus/gates/turns/` | Multi-turn tasks of the working-state gate: bAbI's task forms spread over turns, goal-oriented dialogue in the bAbI dialog form, and both as documents whose turns a separator closes |
 | `crates/noetaryn-learn/src/corpus/gates/puzzles/` | Puzzles of the working-state gate that need search: mazes with a long, unique shortest path, Sudoku beyond singles |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, isolated trace steps (the rule and its positions and attention holes), n-gram baseline |
-| `crates/noetaryn-learn/src/backbone/` | The hybrid Gated DeltaNet-2 backbone (ADR-034): shape, parameter layout and initialization, the f64 CPU reference with the exact adjoint of hierarchical recursion and halting, the multi-objective loss, gradient and step-invariance qualification checks |
+| `crates/noetaryn-learn/src/backbone/` | The hybrid Gated DeltaNet-2 backbone (ADR-034): shape, parameter layout and initialization, the f64 CPU reference with the exact adjoint of hierarchical recursion and halting and the document features of the backbone read as an encoder, the multi-objective loss, gradient and step-invariance qualification checks |
 | `crates/noetaryn-learn/src/backbone/sublayer/` | Backbone sublayers and their adjoints: Gated DeltaNet-2 mixer and its chained recurrence with the chunkwise derivation checked in tests, gated grouped-query attention with QK-Norm and RoPE, adaptive SwiGLU, Attention Residuals |
 | `crates/noetaryn-learn/src/compute/` | Numerical backends |
 | `crates/noetaryn-learn/src/compute/cpu/` | CPU kernels, thread-parallel helpers and the reference stepper (the oracle) |

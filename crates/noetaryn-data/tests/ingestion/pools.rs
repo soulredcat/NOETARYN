@@ -131,7 +131,7 @@ async fn training_pool_tokenizer_and_token_shards() {
         let values: Vec<&str> = node.path.iter().map(|f| f.value()).collect();
         let depth = names.len() - 4;
         assert!(depth >= 1 && names[1..=depth].iter().all(|&n| n == "subject") && names[depth + 1..] == ["tier", "kind", "source"], "{names:?}");
-        let want = if values[0] == "article" { subjects.place(values[depth + 2], ARTICLE) } else { vec!["unplaced"] };
+        let want = if values[0] == "article" { subjects.place(values[depth + 2], ARTICLE).unwrap() } else { vec!["unplaced"] };
         assert_eq!(values[1..=depth], want[..], "the subject path of the placement");
     }
     let mut text = String::new();

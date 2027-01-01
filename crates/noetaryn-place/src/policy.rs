@@ -96,9 +96,15 @@ impl Placement {
     }
 
     /// The subject path of a document of `kind`, from its field down, or
-    /// `unplaced` alone.
-    pub fn place(&self, kind: &str, text: &str) -> Vec<&str> {
-        let placed = (kind == self.policy.kind).then(|| placement(&self.linear.descend(text), self.policy.threshold_per_mille)).flatten();
-        placed.map_or_else(|| vec![UNPLACED], |n| self.tree.path(&self.h, n))
+    /// `unplaced` alone, read from its text by a hashed placer.
+    pub fn place(&self, kind: &str, text: &str) -> Result<Vec<&str>> {
+        self.place_features(kind, &self.linear.config.features_of(text)?)
+    }
+
+    /// [`Placement::place`] of a document whose features are `x`, as an
+    /// encoder placer reads them (`dense` of the backbone's features).
+    pub fn place_features(&self, kind: &str, x: &[(u32, f32)]) -> Result<Vec<&str>> {
+        let placed = if kind == self.policy.kind { placement(&self.linear.descend(x)?, self.policy.threshold_per_mille) } else { None };
+        Ok(placed.map_or_else(|| vec![UNPLACED], |n| self.tree.path(&self.h, n)))
     }
 }

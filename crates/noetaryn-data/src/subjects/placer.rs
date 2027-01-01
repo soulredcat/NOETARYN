@@ -14,7 +14,7 @@ use std::io::Read;
 use std::sync::Arc;
 
 use noetaryn_catalog::{Catalog, Verification};
-use noetaryn_place::{certify, Calibrated, CertifiedGroup, Group, Linear, LinearConfig, Placement, PlacementPolicy, SubjectTree, POLICY_FORMAT};
+use noetaryn_place::{certify, Calibrated, CertifiedGroup, Features, Group, Linear, LinearConfig, Placement, PlacementPolicy, SubjectTree, POLICY_FORMAT};
 use noetaryn_store::manifest::walk_leaves;
 use noetaryn_store::platform::parallel::available_jobs;
 use noetaryn_store::{Digest, Encoding, LocalCas, Manifest, ManifestKind, ObjectRef, ObjectStore};
@@ -144,9 +144,10 @@ fn fit(cas: &LocalCas, labels: &Digest, pool: &Digest, o: PlacerOptions) -> Resu
     }
     let texts = gather(cas, &shards, &train, |d| d.body.text().into_owned())?;
     let docs: Vec<(&str, usize)> = texts.iter().zip(&train).map(|(t, l)| (t.as_str(), l.gold)).collect();
-    let linear = Linear::fit(&h, LinearConfig { buckets: o.buckets, ..LinearConfig::standard(o.seed) }, &docs)?;
+    let features = Features::Hashed { buckets: o.buckets, max_words: 512 };
+    let linear = Linear::fit(&h, LinearConfig { features, ..LinearConfig::standard(o.seed) }, &docs)?;
     drop(texts);
-    let paths = gather(cas, &shards, &calibration, |d| linear.descend(&d.body.text()))?;
+    let paths = gather(cas, &shards, &calibration, |d| linear.config.features_of(&d.body.text()).and_then(|x| linear.descend(&x)))?.into_iter().collect::<Result<Vec<_>>>()?;
     let field = |n: usize| h.ancestors(n).last().expect("a subject has a field");
     let mut per_field: BTreeMap<usize, u64> = BTreeMap::new();
     calibration.iter().for_each(|l| *per_field.entry(field(l.gold)).or_default() += 1);

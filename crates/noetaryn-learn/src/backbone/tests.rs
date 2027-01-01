@@ -243,3 +243,58 @@ fn hybrid_update_applies_muon_and_adamw_with_decay() {
         }
     }
 }
+
+/// The encoder's features are the mean of the rows the tied head reads at
+/// each token's exit, over every window of a long document.
+#[test]
+fn document_features_pool_the_exit_rows_of_every_window() {
+    let (layout, p) = perturbed(config(40, 12, Steps::Shared));
+    let (d, v) = (layout.config.d_model, layout.config.vocab);
+    let mut rng = Rng::new(9);
+    let tokens: Vec<u32> = (0..30).map(|_| rng.below(40) as u32).collect();
+    let short = infer(&layout, &p, &tokens[..12], 0.7);
+    let emb = |tok: usize, i: usize| f64::from(p[layout.tok + tok * d + i]);
+    for t in 0..12 {
+        for tok in 0..v {
+            let logit: f64 = (0..d).map(|i| short.hidden[t * d + i] * emb(tok, i)).sum();
+            assert!((logit - short.logits[t * v + tok]).abs() < 1e-9, "the head reads the hidden row");
+        }
+    }
+    let mean = |rows: &[f64], n: usize| -> Vec<f64> { (0..d).map(|i| (0..n).map(|t| rows[t * d + i]).sum::<f64>() / n as f64).collect() };
+    assert_eq!(document_features(&layout, &p, &tokens[..12], 0.7), mean(&short.hidden, 12));
+    let windows: Vec<Inference> = tokens.chunks(12).map(|w| infer(&layout, &p, w, 0.7)).collect();
+    let all: Vec<f64> = windows.iter().flat_map(|w| w.hidden.iter().copied()).collect();
+    let pooled = document_features(&layout, &p, &tokens, 0.7);
+    assert!(pooled.iter().zip(mean(&all, 30)).all(|(a, b)| (a - b).abs() < 1e-12) && pooled.len() == d);
+    assert_ne!(pooled, document_features(&layout, &p, &tokens[..29], 0.7));
+}
+
+/// The encoder arm of subject placement: the backbone's document features
+/// train the per-subject classifiers and descend a subject tree along valid
+/// paths, the same for the same features. How well they place is a property
+/// of a trained backbone, measured by the placement gate.
+#[test]
+fn the_backbone_read_as_an_encoder_feeds_the_placer() {
+    use noetaryn_place::{category_name, dense, Features, LabelRule, Linear, LinearConfig, Subject, SubjectTree, FORMAT};
+    let (layout, p) = perturbed(config(40, 12, Steps::Shared));
+    let subject = |id: &str, parent: Option<&str>| Subject { id: id.into(), parent: parent.map(Into::into), categories: vec![category_name(id).unwrap()] };
+    let subjects = vec![subject("physics", None), subject("quantum", Some("physics")), subject("chemistry", None)];
+    let tree = SubjectTree { format: FORMAT.into(), id: "encoder-arm".into(), rule: LabelRule { hops: 1, majority: [2, 3] }, subjects };
+    let h = tree.hierarchy().unwrap();
+    let mut rng = Rng::new(21);
+    let docs: Vec<(Vec<(u32, f32)>, usize)> = (0..30).map(|i| {
+        let tokens: Vec<u32> = (0..20).map(|_| (1 + (i % 3) * 13) as u32 + rng.below(12) as u32).collect();
+        (dense(&document_features(&layout, &p, &tokens, 0.7)), [1, 0, 2][i % 3])
+    }).collect();
+    let features = Features::Encoder { checkpoint_sha256: noetaryn_store::Digest::of(b"checkpoint"), width: 8, threshold_per_mille: 700 };
+    let config = LinearConfig { features, epochs: 4, rate_per_million: 500_000, seed: 5 };
+    let labeled: Vec<(&[(u32, f32)], usize)> = docs.iter().map(|(x, g)| (x.as_slice(), *g)).collect();
+    let placer = Linear::fit_features(&h, config.clone(), &labeled).unwrap();
+    assert_eq!(placer, Linear::fit_features(&h, config, &labeled).unwrap());
+    for (x, _) in &docs {
+        let path = placer.descend(x).unwrap();
+        assert!(path.windows(2).all(|w| h.parent[w[1].0] == Some(w[0].0)) && path.first().is_none_or(|f| h.parent[f.0].is_none()), "{path:?}");
+    }
+    assert!(placer.config.features_of("text").is_err(), "an encoder placer reads features, not text");
+    assert!(placer.descend(&[(8, 1.0)]).is_err(), "a feature outside the width");
+}

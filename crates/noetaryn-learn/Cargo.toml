@@ -28,6 +28,7 @@ tempfile.workspace = true
 
 [dev-dependencies]
 noetaryn-catalog = { workspace = true, features = ["test-cluster"] }
+noetaryn-place.workspace = true
 
 [lints]
 workspace = true

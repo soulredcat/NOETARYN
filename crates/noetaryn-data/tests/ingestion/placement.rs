@@ -117,9 +117,9 @@ async fn the_placer_is_fitted_certified_and_published_with_its_lineage() {
     assert_eq!(manifest(&cas, &digest).parent_digests, [labels, pool]);
     let placed = load(&cas, &digest);
     assert_eq!(placed.policy.threshold_per_mille, fitted["threshold_per_mille"].as_u64().unwrap() as u32);
-    assert_eq!(placed.place("wikipedia", &article(0, 99_999)), ["physics", "quantum_physics"]);
-    assert_eq!(placed.place("wikipedia", &article(1, 99_998)), ["chemistry", "organic_chemistry", "organic_reactions"]);
-    assert_eq!(placed.place("dolly", &article(2, 99_997)), ["unplaced"], "only the calibrated source kind");
+    assert_eq!(placed.place("wikipedia", &article(0, 99_999)).unwrap(), ["physics", "quantum_physics"]);
+    assert_eq!(placed.place("wikipedia", &article(1, 99_998)).unwrap(), ["chemistry", "organic_chemistry", "organic_reactions"]);
+    assert_eq!(placed.place("dolly", &article(2, 99_997)).unwrap(), ["unplaced"], "only the calibrated source kind");
 
     assert!(fit_placer(&mut db, cas.clone(), pool, pool, options(), 1).await.is_err(), "not a labels manifest");
     let (unlabeled, _) = published_pool(&mut db, &cas, &[Body::Article { text: article(0, 1) }], "train").await;
