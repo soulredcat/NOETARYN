@@ -2,8 +2,8 @@
 //! A backbone run that mixes the subject branches of a published token
 //! manifest, through the real command line on the CUDA engine: every
 //! evaluation records every branch, the summary holds the exposure ledger,
-//! and a run stopped and resumed writes the same checkpoint as one that
-//! never stopped.
+//! a run stopped and resumed writes the same checkpoint as one that never
+//! stopped, and `validate-corpus` scores the backbone on a whole branch.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -159,4 +159,14 @@ async fn a_mixed_run_records_its_branches_and_resumes_bitwise() {
     let plain = dir.path().join("plain");
     success(&train(&pg, &root, tokens, &plain, &config));
     assert!(!fs::read_to_string(plain.join("log.jsonl")).unwrap().contains("\"mixture\""), "a run without a mixture samples one stream");
+
+    // A comparison's decision set: every document of one branch, scored by
+    // the backbone on the device under its exit rule.
+    let branch = format!("subject={}", SUBJECTS[0].0);
+    let scored = Command::new(env!("CARGO_BIN_EXE_noetaryn-learn")).env("NOETARYN_PG", &pg).arg("validate-corpus").arg("--cas").arg(&root)
+        .arg("--checkpoint").arg(whole.join("checkpoint.safetensors"))
+        .args(["--tokens", &tokens.to_hex(), "--valid-per-million", "1000000", "--select", &branch]).output().unwrap();
+    success(&scored);
+    let report: Value = serde_json::from_slice(&scored.stdout).unwrap();
+    assert!(report["family"] == "backbone" && report["metrics"]["documents"] == 10 && report["metrics"]["bits_per_byte"].as_f64().unwrap() > 0.0, "{report}");
 }
