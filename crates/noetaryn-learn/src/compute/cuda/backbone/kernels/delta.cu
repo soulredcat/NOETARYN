@@ -2,7 +2,7 @@
 // Gated DeltaNet-2 mixer kernels of the backbone engine (FP32): the
 // depthwise causal convolution along each token's visible chain, the gate
 // and decay activations, and per-head group sums. The state recurrence is
-// in scan.cu.
+// in chunk_forward.cu and chunk_adjoint.cu.
 
 #define GRID_LOOP(n) for (long idx = blockIdx.x * (long)blockDim.x + threadIdx.x; idx < (n); idx += (long)gridDim.x * blockDim.x)
 
@@ -42,21 +42,26 @@ extern "C" __global__ void conv_dx(const float* dy, const float* w, const int* s
     }
 }
 
-// Tap gradients of conv_forward per sequence, one thread per sequence, tap
-// and channel: `dw[(s·ch + c)·taps + τ] = Σ_i dy[i,c] x[a_τ(i),c]` over the
-// sequence's rows in order.
-extern "C" __global__ void conv_dw(const float* dy, const float* x, const int* pred, int seqs, int T, int ch, int taps, float* dw) {
-    GRID_LOOP((long)seqs * taps * ch) {
-        int c = idx % ch, tau = (idx / ch) % taps;
-        long s = idx / ((long)ch * taps);
-        float acc = 0.0f;
-        for (int i = 0; i < T; i++) {
-            long row = s * T + i, at = row;
-            for (int k = 0; k < tau && at >= 0; k++) at = pred[at];
-            if (at >= 0) acc += dy[row * ch + c] * x[at * ch + c];
-        }
-        dw[(s * ch + c) * taps + tau] = acc;
+#define CONV_ROWS 32
+
+// Tap gradients of conv_forward in parts of CONV_ROWS rows of a sequence:
+// the thread of channel `c` (blockIdx.x), tap `τ` and part `b` (blockIdx.y
+// = b·taps + τ) of sequence `s` (blockIdx.z) writes
+// `dw[((s·parts + b)·ch + c)·taps + τ] = Σ_i dy[i,c] x[a_τ(i),c]` over the
+// part's rows in order. The column sum over the parts follows.
+extern "C" __global__ void conv_dw(const float* dy, const float* x, const int* pred, int T, int ch, int taps, float* dw) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c >= ch) return;
+    const int tau = blockIdx.y % taps, b = blockIdx.y / taps, parts = gridDim.y / taps;
+    const long s = blockIdx.z;
+    const int end = min(T, (b + 1) * CONV_ROWS);
+    float acc = 0.0f;
+    for (int i = b * CONV_ROWS; i < end; i++) {
+        long row = s * T + i, at = row;
+        for (int k = 0; k < tau && at >= 0; k++) at = pred[at];
+        if (at >= 0) acc += dy[row * ch + c] * x[at * ch + c];
     }
+    dw[((s * parts + b) * ch + c) * taps + tau] = acc;
 }
 
 // `y = silu(x)` (kind 1) or `σ(x)` (kind 0).

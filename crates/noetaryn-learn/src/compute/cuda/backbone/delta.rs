@@ -5,10 +5,16 @@
 //! recurrence in its chunkwise form (recur.rs), the per-head output
 //! RMSNorm, the SiLU output gate and the output projection.
 
+use cudarc::driver::LaunchConfig;
+
 use super::super::{int, long, GpuError, A};
 use super::recur::{self, Chains, Inputs};
 use super::stack::Ctx;
 use super::tape::{DeltaTape, Scratch};
+
+/// Rows per part of the convolution's tap gradients (`CONV_ROWS` of
+/// kernels/delta.cu).
+pub(super) const CONV_ROWS: usize = 32;
 
 /// Per row, 1 for a branch token: one that a later token of its sequence
 /// continues from without being the token before it (the token before an
@@ -144,9 +150,9 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
         let ch = widths[i];
         let args = [A::P(dconv), A::P(c.at(off[8 + i])), A::P(c.meta.succ_start.ptr), A::P(c.meta.succ.ptr), int(rows), int(ch), int(x.taps), A::P(dpre[i])];
         dev.each("conv_dx", rows * ch, &args)?;
-        let args = [A::P(dconv), A::P(t.pre[i].ptr), A::P(pred), int(x.seqs), int(x.t), int(ch), int(x.taps), A::P(s.contrib.ptr)];
-        dev.each("conv_dw", x.seqs * x.taps * ch, &args)?;
-        dev.colsum(x.seqs, ch * x.taps, s.contrib.ptr, c.grad(off[8 + i]), None)?;
+        let cfg = LaunchConfig { grid_dim: (ch.div_ceil(128) as u32, (x.t.div_ceil(CONV_ROWS) * x.taps) as u32, x.seqs as u32), block_dim: (128, 1, 1), shared_mem_bytes: 0 };
+        dev.launch("conv_dw", cfg, &[A::P(dconv), A::P(t.pre[i].ptr), A::P(pred), int(x.t), int(ch), int(x.taps), A::P(s.contrib.ptr)])?;
+        dev.colsum(x.conv_parts(), ch * x.taps, s.contrib.ptr, c.grad(off[8 + i]), None)?;
     }
     for (i, &width) in widths.iter().enumerate() {
         dev.mm_dx((rows, d, width), dpre[i], c.at(off[i]), dx, i > 0)?;

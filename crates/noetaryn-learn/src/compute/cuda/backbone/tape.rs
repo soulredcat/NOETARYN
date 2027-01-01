@@ -9,6 +9,7 @@ use crate::backbone::{BackboneLayout, Mixer, Stage};
 
 use super::super::{Buf, GpuError};
 use super::attention;
+use super::delta::CONV_ROWS;
 use super::device::Dev;
 use super::recur::RecurTape;
 
@@ -54,6 +55,12 @@ impl Dims {
 
     pub fn hv(&self) -> usize {
         self.gh * self.gv
+    }
+
+    /// The parts of [`CONV_ROWS`] rows, over every sequence, that the
+    /// convolution's tap gradients are summed from.
+    pub fn conv_parts(&self) -> usize {
+        self.seqs * self.t.div_ceil(CONV_ROWS)
     }
 
     /// The widest activation row of any sublayer.
@@ -247,7 +254,7 @@ impl Scratch {
         }
         let dvals = dev.upload(&dv.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let dkeys = dev.upload(&dkey.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
-        let contrib = dev.buf((x.rows * x.wide()).max(x.seqs * x.wide() * x.taps))?;
+        let contrib = dev.buf((x.rows * x.wide()).max(x.conv_parts() * x.wide() * x.taps))?;
         Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib })
     }
 }
