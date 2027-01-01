@@ -1,6 +1,6 @@
 # B1 grounded conversation tuning, round 3 — pre-registration
 
-Written 2026-12-23, after round 2 (EXPERIMENTS.md E015) and before any weight update of this round. It follows docs/experiments/b1/B1-GROUNDED-2.md in everything not stated here.
+Written 2026-12-23, after round 2 (E015) and before any weight update of this round. It follows docs/experiments/b1/B1-GROUNDED-2.md in everything not stated here.
 
 ## Question
 
@@ -28,4 +28,4 @@ A candidate that meets A1–A5 is the stage 8 candidate. Replay enters stage 11'
 
 ## Outcome (2026-12-23)
 
-Recorded as EXPERIMENTS.md E016. On seed 9003: grounded 71.1%, follow-up 75.4%, taught 71.0%, abstention 97.1%, false claims 0.44%. Follow-up (A2), abstention (A4) and false claims (A5) passed; grounded (A1, lower bound 69.79%) and taught (A3, 67.95%) failed. R1: 0.7123. R2: 1.3871, below round 2's 1.5885. Replay entered stage 11's tuning recipe by the rule above. Round 4 is registered in B1-GROUNDED-4.md.
+Recorded as E016. On seed 9003: grounded 71.1%, follow-up 75.4%, taught 71.0%, abstention 97.1%, false claims 0.44%. Follow-up (A2), abstention (A4) and false claims (A5) passed; grounded (A1, lower bound 69.79%) and taught (A3, 67.95%) failed. R1: 0.7123. R2: 1.3871, below round 2's 1.5885. Replay entered stage 11's tuning recipe by the rule above. Round 4 is registered in B1-GROUNDED-4.md.

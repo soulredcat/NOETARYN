@@ -1,6 +1,6 @@
 # Brain architecture (stage 3, ADR-036)
 
-This is the design of the complete NOETARYN Brain: every system, the state each one keeps, how the systems communicate, and the gate each must pass. It is ROADMAP.md stage 3. It covers every target in the "Brain systems" table of [MODERNIZATION](MODERNIZATION.md) and builds on the backbone of [BACKBONE](BACKBONE.md).
+This is the design of the complete NOETARYN Brain: every system, the state each one keeps, how the systems communicate, and the gate each must pass. It is stage 3. It covers every target in the "Brain systems" table of [MODERNIZATION](MODERNIZATION.md) and builds on the backbone of [BACKBONE](BACKBONE.md).
 
 Nothing here is implemented or qualified yet. Each system enters only through its Innovation Gate and Validation Gate (AGENTS.md section 0), and the targets are candidates, not results. Language generation is one output of the Brain, not its definition (M4).
 
@@ -292,6 +292,6 @@ Stage 3 passes when:
 - a reviewer who did not write this design checks it against MODERNIZATION.md and the B2, B3 and B4 functional objectives (M4), and the review is recorded;
 - the systematic evaluation of plastic recurrent networks (Regan et al., TMLR 2026) is read in full, and the plasticity sections are checked against it rather than against the project page's summary.
 
-**Review of 2026-12-22.** At the owner's direction, the review ran in the session that wrote this design, so it is not independent of its author. Its findings were fixed in this document; the record is in PROGRESS.md. Every criterion above is met except the last: OpenReview refuses automated access to the Regan et al. paper and no other copy was found. Its authors' project page and code release confirm the rule and the experiment list, but not the paper's findings.
+**Review of 2026-12-22.** At the owner's direction, the review ran in the session that wrote this design, so it is not independent of its author. Its findings were fixed in this document; the record is in the progress records. Every criterion above is met except the last: OpenReview refuses automated access to the Regan et al. paper and no other copy was found. Its authors' project page and code release confirm the rule and the experiment list, but not the paper's findings.
 
 **Owner decision of 2026-12-22.** The owner waived the full-text reading, and stage 3 is done. The plasticity sections therefore rest on the authors' project page and code release. That residual risk moves to stage 7: the neural-memory tournament's write-disabled control tests whether a plastic candidate uses its plasticity at all, and the paper is read once it is reachable, before any plasticity candidate is qualified.

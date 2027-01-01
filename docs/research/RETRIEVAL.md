@@ -1,6 +1,6 @@
 # Learned retrieval over durable memory (stage 4: L5)
 
-This is ROADMAP.md stage 4 for learned retrieval over L5, the durable memories of the catalog: episodic records, semantic facts, associations and procedures, each with provenance, rights and tombstones. It serves BRAIN.md, "Episodic memory", "Semantic memory" and "Associative memory", and two Phase 1 capabilities of ADR-040: retrieving what was learned, and knowledge that grows without retraining the whole model. B3's lexical retrieval is the existing control. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
+This is stage 4 for learned retrieval over L5, the durable memories of the catalog: episodic records, semantic facts, associations and procedures, each with provenance, rights and tombstones. It serves BRAIN.md, "Episodic memory", "Semantic memory" and "Associative memory", and two Phase 1 capabilities of ADR-040: retrieving what was learned, and knowledge that grows without retraining the whole model. B3's lexical retrieval is the existing control. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
 
 Every identifier below was opened on arxiv.org on 2026-12-23 to confirm its title. The scoring rules of ColBERT, SPLADE, REALM, kNN-LM, product-key memory and Memorizing Transformers are given in their standard forms and were not re-read line by line: their details are unverified.
 

@@ -1,12 +1,12 @@
 # Knowledge admission (stage 6)
 
-This is the design record of ROADMAP.md stage 6: the Unified Knowledge Admission Engine that replaces text-quality filtering for every corpus source and for memory admission (MODERNIZATION.md, "Knowledge admission"). It carries the training-data admission objective of ADR-030 and B4 (docs/phases/B4.md) to the point before any training (ADR-035).
+This is the design record of stage 6: the Unified Knowledge Admission Engine that replaces text-quality filtering for every corpus source and for memory admission (MODERNIZATION.md, "Knowledge admission"). It carries the training-data admission objective of ADR-030 and B4 (docs/phases/B4.md) to the point before any training (ADR-035).
 
 ## Entry Gate
 Recorded on 2026-12-22, before any part of the engine was built.
 
 ### Dependencies
-Stage 6 depends only on stage 3, which passed on 2026-12-22 (ROADMAP.md, ADR-036). The Brain design gives the engine two consumers: corpus admission before training, and the admission of memory records into the catalog (BRAIN.md, "Knowledge verification" and "Knowledge consolidation").
+Stage 6 depends only on stage 3, which passed on 2026-12-22 (ADR-036). The Brain design gives the engine two consumers: corpus admission before training, and the admission of memory records into the catalog (BRAIN.md, "Knowledge verification" and "Knowledge consolidation").
 
 ### Question
 Can one engine admit knowledge better than policy `en-v1` (`crates/noetaryn-data/src/quality.rs`)? It would have to:
@@ -49,12 +49,12 @@ Can one engine admit knowledge better than policy `en-v1` (`crates/noetaryn-data
 - No new third-party dependency.
 
 ### Evaluation and custody
-- The candidate-side A1 run is a qualification measurement. Its seed, items and per-item decisions stay private; aggregate rates go to EXPERIMENTS.md.
+- The candidate-side A1 run is a qualification measurement. Its seed, items and per-item decisions stay private; aggregate rates go to the experiment records.
 - The independent evaluator keeps its own hold-out: A1 never reads the documents it held out of B1.
 - The Exit Gate's re-run uses a seed only the evaluator holds.
 
 ### Innovation Gate result
-A1 ran on 2026-12-22 (EXPERIMENTS.md E012), and the engine passed every criterion:
+A1 ran on 2026-12-22 (E012), and the engine passed every criterion:
 - **False rejection.** 2.0% on natural documents.
 - **Macro detection.** 78.8%, against 13.1% for `en-v1` and 67.9% for Gopher with CCNet; the alternative's false rejection rate was 17.5%.
 - **Reproducibility.** The run reproduced byte for byte on a different thread count.
@@ -70,7 +70,7 @@ The Validation Gate passed on 2026-12-22. Every check recorded at entry holds:
 - **Numerics.** Every signal is finite on degenerate input.
 - **Memory path.** Against native PostgreSQL test catalogs it refuses duplicates and quarantines numeric conflicts, including two conflicting registrations at once. The database enforces both rules.
 
-The independent evaluator re-ran A1 from its own seed on 2026-12-22 (docs/evaluation/EVALUATOR.md, "Admission exam"), and every criterion passed (EXPERIMENTS.md E012, "Independent re-run"). Stage 6 is done. The live catalog is at schema 7 since 2026-12-22 (ADR-039).
+The independent evaluator re-ran A1 from its own seed on 2026-12-22 (docs/evaluation/EVALUATOR.md, "Admission exam"), and every criterion passed (E012, "Independent re-run"). Stage 6 is done. The live catalog is at schema 7 since 2026-12-22 (ADR-039).
 
 ### Replacement in ingestion
 The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.

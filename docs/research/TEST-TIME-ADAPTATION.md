@@ -1,6 +1,6 @@
 # Test-time adaptation (stage 4: L3)
 
-This is ROADMAP.md stage 4 for test-time adaptation, L3 of the memory hierarchy: weights adapted to one long context and discarded afterwards, never written to L4. The design it serves is BRAIN.md, "Test-time adaptation (L3)". L3's gate follows the neural-memory gate ([NEURAL-MEMORY](NEURAL-MEMORY.md)), which already covers TTT-E2E, In-Place TTT and the study of fast-weight use (arXiv:2612.20740). Nothing here is implemented or qualified; the original candidate is a proposal, not a result (M3).
+This is stage 4 for test-time adaptation, L3 of the memory hierarchy: weights adapted to one long context and discarded afterwards, never written to L4. The design it serves is BRAIN.md, "Test-time adaptation (L3)". L3's gate follows the neural-memory gate ([NEURAL-MEMORY](NEURAL-MEMORY.md)), which already covers TTT-E2E, In-Place TTT and the study of fast-weight use (arXiv:2612.20740). Nothing here is implemented or qualified; the original candidate is a proposal, not a result (M3).
 
 Every identifier below was opened on arxiv.org on 2026-12-23. Numbers come from the abstracts, the arXiv HTML pages or the papers. Notation: W_0 is the initial or meta-learned weight, s_m a span of the context, η a step size.
 

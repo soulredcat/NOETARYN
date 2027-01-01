@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Checks the repository's licensing policy (docs/operations/DEPENDENCIES.md, DECISIONS.md ADR-024).
+"""Checks the repository's licensing policy (docs/operations/DEPENDENCIES.md, ADR-024).
 
 1. LICENSE is the unmodified Apache License 2.0 text and NOTICE exists.
 2. Every workspace package declares `Apache-2.0`.

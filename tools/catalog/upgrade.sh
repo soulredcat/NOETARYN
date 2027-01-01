@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Upgrades the live catalog to the schema of the committed source, with no
-# owner step (DECISIONS.md ADR-038). Migrations are forward-only, pinned by
+# owner step (ADR-038). Migrations are forward-only, pinned by
 # SHA-256, and change the database only, never the store.
 #   1. builds noetaryn-store from the source (target/catalog);
 #   2. stops if the catalog is already at the latest schema;

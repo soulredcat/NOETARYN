@@ -4,7 +4,7 @@ Written 2026-12-23, before the tuning corpus is tokenized and before any weight 
 
 ## Question
 
-The B1 dialogue checkpoint (EXPERIMENTS.md E011) fails every usability class when the chat pipeline frames its turns with retrieved statements: grounded 7.6%, abstention 0.2% (ACCEPTANCE.md, "Candidate-side measurement"). Does tuning it on conversations framed the same way, beside the human dialogue sets it was tuned on, make it answer from the statements it is given, follow up, use facts taught after training, and decline when memory holds nothing?
+The B1 dialogue checkpoint (E011) fails every usability class when the chat pipeline frames its turns with retrieved statements: grounded 7.6%, abstention 0.2% (ACCEPTANCE.md, "Candidate-side measurement"). Does tuning it on conversations framed the same way, beside the human dialogue sets it was tuned on, make it answer from the statements it is given, follow up, use facts taught after training, and decline when memory holds nothing?
 
 ## Data
 
@@ -35,4 +35,4 @@ A candidate that meets A1–A5 is the stage 8 candidate: the independent evaluat
 
 ## Outcome (2026-12-23)
 
-Completed on the second attempt; recorded as EXPERIMENTS.md E014. Abstention and false claims passed (A4, A5); grounded, follow-up and taught accuracy failed (A1–A3) at about 50%. Round 2 (B1-GROUNDED-2.md) widens the training family's question wordings.
+Completed on the second attempt; recorded as E014. Abstention and false claims passed (A4, A5); grounded, follow-up and taught accuracy failed (A1–A3) at about 50%. Round 2 (B1-GROUNDED-2.md) widens the training family's question wordings.

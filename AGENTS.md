@@ -40,6 +40,17 @@ issues, experiment records and the rules of this repository live there, so read 
 `project_list` and `task_claim` instead of looking for GOAL.md, DECISIONS.md, PROGRESS.md, EXPERIMENTS.md, ISSUES.md
 or ROADMAP.md, which were moved into the plan.
 
+The documents cite those records by short names:
+- `ADR-038` is the decision `adr-038`;
+- `E013` is the experiment record `old-exp-e013`;
+- "the charter" is the former GOAL.md;
+- "stage 4" is a stage of the former ROADMAP.md;
+- "the progress records" are the former PROGRESS.md.
+
+Anyone without the plan reads them as they stood at commit e1c71db, for example with `git show e1c71db:EXPERIMENTS.md`.
+The evaluation contracts in `contracts/evaluation/` and the scripts that write them keep the old file names in their
+text, because the contracts are pinned by SHA-256 and their scripts must reproduce them byte for byte.
+
 CodingFlowNode does not analyze code, so write the map again whenever the code changes. Give code that does not exist
 yet `"status": "planned"`, and remove that once it exists, because the tools for agents leave planned symbols out of
 their answers. The format is described in https://github.com/soulredcat/CodingFlowNode/blob/main/wiki/Create-a-map.md
@@ -177,7 +188,7 @@ removed folder loses its row.
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
 | `docs/experiments/training/` | Pre-registrations of the training-data comparisons: the rules that mix the branches of the knowledge tree, and the quality tiers |
 | `docs/research/` | Frontier research, one document per Brain component or data mechanism: publications, limitations, alternatives, the chosen method or original candidates, and its gate |
-| `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |
+| `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the phases of the plan |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
 | `docs/policy/` | Safety policy |
 | `noetaryn/` | G0 Python reference harness |

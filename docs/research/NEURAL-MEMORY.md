@@ -1,6 +1,6 @@
 # Neural memory (stage 4: L2 and plasticity)
 
-This is ROADMAP.md stage 4 for the neural memory (L2) of the Brain and for neural plasticity, which BRAIN.md places in the same family. It records the publications, their limitations, the alternatives, original candidates and the Innovation Gate protocol. The design it serves is BRAIN.md, "Neural memory (L2)". Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
+This is stage 4 for the neural memory (L2) of the Brain and for neural plasticity, which BRAIN.md places in the same family. It records the publications, their limitations, the alternatives, original candidates and the Innovation Gate protocol. The design it serves is BRAIN.md, "Neural memory (L2)". Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
 
 Every identifier below was opened on arxiv.org on 2026-12-22. "Unverified" marks what could not be confirmed. Notation: M is the memory, k, v and q are key, value and query, α is retention, η or θ a step size, and b the chunk length.
 

@@ -1,6 +1,6 @@
 # Knowledge verification and calibrated confidence (stage 4)
 
-This is ROADMAP.md stage 4 for knowledge verification and for the calibrated confidence of metacognition. Together they let the Brain separate facts, assumptions and unverified information, and abstain when it does not know: Phase 1 capabilities (ADR-040). The designs they serve are BRAIN.md, "Knowledge verification" and "Metacognition", and the claim index of ADMISSION.md. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
+This is stage 4 for knowledge verification and for the calibrated confidence of metacognition. Together they let the Brain separate facts, assumptions and unverified information, and abstain when it does not know: Phase 1 capabilities (ADR-040). The designs they serve are BRAIN.md, "Knowledge verification" and "Metacognition", and the claim index of ADMISSION.md. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
 
 Every arXiv identifier below was opened on 2026-12-23. Three sources are not on arXiv: Dong et al. (2009) and Farquhar et al. (2024) were read in full, and CoFact (ICLR 2026) on its anthology page; its arXiv identifier is unverified. For Dung (1995) and Gneiting and Raftery (2007) only the bibliographic record was confirmed.
 

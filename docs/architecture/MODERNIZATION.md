@@ -24,7 +24,7 @@ The backbone design, its sources and the alternatives that were weighed are in [
 | Implementation | Native Rust/CUDA | Technology agnostic: Python, Rust, Triton, CUDA |
 
 ## Brain systems
-The Brain concept is kept. Systems that exist are improved. The missing Brain functions of Phase 1 are completed before the next full training (ROADMAP.md, stage 7); those of Phase 2 follow it (stage 12, ADR-040). Their design is [BRAIN](BRAIN.md).
+The Brain concept is kept. Systems that exist are improved. The missing Brain functions of Phase 1 are completed before the next full training (stage 7); those of Phase 2 follow it (stage 12, ADR-040). Their design is [BRAIN](BRAIN.md).
 
 | System | Now | Target |
 |---|---|---|
@@ -46,7 +46,7 @@ The Brain concept is kept. Systems that exist are improved. The missing Brain fu
 | Knowledge consolidation | Planned (B4) | Multi-timescale verified consolidation |
 
 ## Knowledge admission
-Policy `en-v1` admitted a document by its word count, its share of letters and of ASCII letters, English marker words, control characters and boilerplate. One Unified Knowledge Admission Engine replaces it fundamentally. The engine serves Wikipedia, ebooks, scientific papers, memory admission and learning from the internet, and it runs before any training (ROADMAP.md, stage 6). Corpus ingestion and memory admission have run through the engine since 2026-12-22, when `en-v1` was removed ([ADMISSION](ADMISSION.md)).
+Policy `en-v1` admitted a document by its word count, its share of letters and of ASCII letters, English marker words, control characters and boilerplate. One Unified Knowledge Admission Engine replaces it fundamentally. The engine serves Wikipedia, ebooks, scientific papers, memory admission and learning from the internet, and it runs before any training (stage 6). Corpus ingestion and memory admission have run through the engine since 2026-12-22, when `en-v1` was removed ([ADMISSION](ADMISSION.md)).
 
 | Now | Target |
 |---|---|

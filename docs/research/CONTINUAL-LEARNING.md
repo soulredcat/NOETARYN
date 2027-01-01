@@ -1,6 +1,6 @@
 # Continual learning, consolidation and curriculum (stage 4)
 
-This is ROADMAP.md stage 4 for how the Brain keeps learning after base training without retraining the whole model and without forgetting, and for how it chooses what to learn. It serves BRAIN.md, "Continual learning", "Knowledge consolidation" and "Adaptive curriculum and selective learning", and the Phase 1 capability of knowledge that keeps growing (ADR-040). It does not repeat NEURAL-MEMORY, RETRIEVAL or VERIFICATION. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
+This is stage 4 for how the Brain keeps learning after base training without retraining the whole model and without forgetting, and for how it chooses what to learn. It serves BRAIN.md, "Continual learning", "Knowledge consolidation" and "Adaptive curriculum and selective learning", and the Phase 1 capability of knowledge that keeps growing (ADR-040). It does not repeat NEURAL-MEMORY, RETRIEVAL or VERIFICATION. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
 
 Every identifier below was opened on 2026-12-23, on arxiv.org or, for the Nature papers, on PubMed Central. † marks a rule given in its standard form that was not re-read line by line. All numbers are the authors' own.
 

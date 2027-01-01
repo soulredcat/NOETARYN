@@ -1,6 +1,6 @@
 # B1 grounded conversation tuning, round 4 — pre-registration
 
-Written 2026-12-23, after round 3 (EXPERIMENTS.md E016) and before any data or weight update of this round. It follows docs/experiments/b1/B1-GROUNDED-3.md in everything not stated here. Round 3's replay entered the tuning recipe by that registration's rule.
+Written 2026-12-23, after round 3 (E016) and before any data or weight update of this round. It follows docs/experiments/b1/B1-GROUNDED-3.md in everything not stated here. Round 3's replay entered the tuning recipe by that registration's rule.
 
 ## Question
 

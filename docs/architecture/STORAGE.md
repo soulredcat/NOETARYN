@@ -28,7 +28,7 @@ Use bounded queues and streaming I/O, external sort/merge, partitioned indices a
 Test streaming round-trip, exact dedup, manifest identity, concurrent publish, crash windows, reference integrity, migration from prior schema, backup/restore, path rejection, corruption detection, bounded RAM and incremental append without rebuilding old snapshots. Benchmark increasing corpus sizes and report actual peak RSS, bytes/s, CPU and disk I/O. SQL in db/migrations is an initial schema contract: validate with real PostgreSQL before marking integrated. Target scale is measured over time; no claim of PB readiness or zero future migration.
 
 ## Implementation status (G0-D)
-Implemented in Rust and tested against real PostgreSQL 18 (see PROGRESS.md and EXPERIMENTS.md E001 for measured results):
+Implemented in Rust and tested against real PostgreSQL 18 (see the progress records and E001 for measured results):
 
 | Contract item | Implementation | Evidence |
 |---|---|---|

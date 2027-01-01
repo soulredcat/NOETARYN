@@ -1,6 +1,6 @@
 # G1b pre-registration: g1b-prereg-1 (scaled model, least-significant-digit-first addition)
 
-Registered 2026-12-17 after G1 (EXPERIMENTS.md E002) and before any G1b data was generated, any G1b model was trained or any G1b exam item was scored. Amendments are logged at the end with their reason.
+Registered 2026-12-17 after G1 (E002) and before any G1b data was generated, any G1b model was trained or any G1b exam item was scored. Amendments are logged at the end with their reason.
 
 ## Why
 G1 accepted H1 (language) and H2 (agreement) and rejected H3 (reasoning) on one family: multi-digit addition stayed at the majority baseline (0.1–0.4% exact match). In G1 the answer is written most-significant digit first, so the model must emit the leading digit before any carry is computed. The registered G1 model also used only 0.24 GB of GPU memory. G1b changes three things together and tests whether the H3 failure disappears:

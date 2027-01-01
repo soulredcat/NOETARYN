@@ -1,6 +1,6 @@
 # Neural backbone replacement (ADR-034)
 
-The owner directed that the conventional Transformer components be replaced. This document is the design that the implementation follows. It covers each replacement, the research it rests on, the alternatives that were weighed, and the qualification that decides it. AGENTS.md M2, M5 and M8 and GOAL.md sections 4 and 8 apply.
+The owner directed that the conventional Transformer components be replaced. This document is the design that the implementation follows. It covers each replacement, the research it rests on, the alternatives that were weighed, and the qualification that decides it. AGENTS.md M2, M5 and M8 and the charter's sections 4 and 8 apply.
 
 ## Directive
 
@@ -24,7 +24,7 @@ The owner directed that the conventional Transformer components be replaced. Thi
 1. Build the backbone as one architecture through the cycle of ADR-035: a CPU reference with a hand-derived backward pass first, validated at small scale through the Innovation and Validation Gates; then the validated design is profiled, and the parts that dominate are optimized on the GPU in parity with the reference, with inference and evaluator scoring.
    - The backbone has no compatibility layer and no execution mode for older checkpoints.
    - Its checkpoints declare their architecture family.
-2. Qualify it in a registered experiment against the conventional Transformer (GOAL.md sections 4 and 8, M8).
+2. Qualify it in a registered experiment against the conventional Transformer (the charter's sections 4 and 8, M8).
    - Model, data and compute budgets are matched.
    - Three seeds are trained.
    - The independent evaluator scores both families in the same protocol and on the same exam.
@@ -186,7 +186,7 @@ Each phase lands with its tests, and every commit leaves the workspace passing.
 | P3 | Muon/AdamW hybrid on the GPU; parity with a CPU reference update | Done as the FP32 prototype: `backbone::update` and `compute/cuda/muon`, checked by `backbone-check --device` |
 | P4 | Inference: recurrent-state decoding, KV cache only for attention mixers, halting that skips work, evaluator scoring | Prototype done: the exit rule on the reference (`backbone::infer`) and the device (`compute/cuda/backbone/infer`), parity in `backbone-check --device`, scorers for the evaluator. Incremental decoding and skipping halted rows follow profiling |
 | P5 | Checkpoint format with an architecture family, CLI (`train`, `evaluate`, `probe-chains`, `chat`), evaluator support, measured throughput and memory (kept private) | Training and evaluator scoring done: `training/backbone` (loop, validation, checkpoints), `noetaryn-learn backbone-train`, `noetaryn-evaluator score`, and the candidate-side `evaluate` and `probe-chains`, which read either family through one candidate reader (`evaluation/candidate.rs`) and score a backbone under its exit rule with the evaluator's fixed batch. Chat open |
-| P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | R5 decided 2026-12-23 (EXPERIMENTS.md E013): the chain gain held at matched tokens and not at matched training FLOPs. One registered ablation round (R6) follows, aimed at the cost per token and the reversal regression (ADR-042) |
+| P6 | Registered qualification against the Transformer: matched budgets, three seeds, independent evaluation, component ablations by architecture hyperparameters (layer pattern, recurrence on or off, learned or fixed β, AttnRes or plain sum, halting or fixed depth) | R5 decided 2026-12-23 (E013): the chain gain held at matched tokens and not at matched training FLOPs. One registered ablation round (R6) follows, aimed at the cost per token and the reversal regression (ADR-042) |
 | P7 | Decision and removal of the superseded family (M5) | R5: the backbone does not qualify; the Transformer stays active (ADR-042) |
 
 ## Reference qualification (P1)

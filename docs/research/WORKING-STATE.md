@@ -1,6 +1,6 @@
 # Working state and cognitive representation (stage 4: L1 and the envelope)
 
-This is ROADMAP.md stage 4 for the Brain's working state, L1 of the memory hierarchy: the adaptive recurrent state that persists across reasoning steps and turns. It also covers the cognitive representation, the envelope through which the Brain's systems exchange content. It serves BRAIN.md, "Cognitive representation", "Adaptive cognitive routing" and "Adaptive neural working state", and the first step of the Phase 1 build order. The envelope is the interface ADR-040 requires to serve all three phases: a module replaced later must not force the others to be retrained. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
+This is stage 4 for the Brain's working state, L1 of the memory hierarchy: the adaptive recurrent state that persists across reasoning steps and turns. It also covers the cognitive representation, the envelope through which the Brain's systems exchange content. It serves BRAIN.md, "Cognitive representation", "Adaptive cognitive routing" and "Adaptive neural working state", and the first step of the Phase 1 build order. The envelope is the interface ADR-040 requires to serve all three phases: a module replaced later must not force the others to be retrained. Nothing here is implemented or qualified; the original candidates are proposals, not results (M3).
 
 Every identifier below was opened on arxiv.org on 2026-12-23, in full text wherever results are quoted. "Unverified" marks what was not confirmed.
 

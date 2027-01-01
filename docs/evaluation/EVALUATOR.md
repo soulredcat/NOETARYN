@@ -411,7 +411,7 @@ Unit tests cover:
 - pool streams (`crates/noetaryn-text`): an altered or missing shard, bytes after the end, a missing end and another root are refused;
 - the A1 harness: every defect class, the Gopher rules, the `en-v1` rules and the decision rule.
 
-Given the seed of the candidate-side A1 run (EXPERIMENTS.md E012), the evaluator's harness reproduced that run's per-item ledger byte for byte and its aggregate report, reading the pool through the pool stream.
+Given the seed of the candidate-side A1 run (E012), the evaluator's harness reproduced that run's per-item ledger byte for byte and its aggregate report, reading the pool through the pool stream.
 
 The A1 commands ran end to end with the real binaries and the B1 data in a throwaway state directory. The exam was refused before a hold-out existed and before a passed training-pool check. A tree file with other bytes was refused, a staged tree could not be staged again, and the check of the B1 training pool against the throwaway hold-out was signed as unclean. With that check marked clean in the throwaway log, the exam drew a fresh seed, kept its ledger and signed a report that verified; a second run was refused. That seed was visible to the candidate side, so the run is a test, not the Exit Gate; it passed all four criteria.
 
