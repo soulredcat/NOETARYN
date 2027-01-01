@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+noetaryn-admission.workspace = true
+noetaryn-random.workspace = true
 noetaryn-store.workspace = true
 rayon.workspace = true
 serde.workspace = true

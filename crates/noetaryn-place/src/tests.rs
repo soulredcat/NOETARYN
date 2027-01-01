@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The subject tree's validation and identity, category names, the
-//! assignment of categories to subjects and page labels.
+//! assignment of categories to subjects, page labels, hashed features, the
+//! linear placer and the certified threshold.
 
-use crate::{assign, category_name, label, Graph, Label, LabelRule, Subject, SubjectTree};
+use noetaryn_random::SplitMix64;
+
+use crate::certify::binomial_cdf;
+use crate::features::features;
+use crate::{assign, category_name, certify, label, placement, Calibrated, Graph, Group, Label, LabelRule, Linear, LinearConfig, Subject, SubjectTree};
 
 fn subject(id: &str, parent: Option<&str>, categories: &[&str]) -> Subject {
     Subject { id: id.into(), parent: parent.map(Into::into), categories: categories.iter().map(|&c| c.into()).collect() }
@@ -135,4 +140,85 @@ fn pages_take_the_deepest_subject_holding_the_majority() {
     assert_eq!(page(&["Shared", "Alpha one"]), "a1", "unassigned categories do not vote");
     assert_eq!(page(&["Shared", "Unknown"]), "Unmapped");
     assert_eq!(page(&[]), "Unmapped");
+}
+
+#[test]
+fn hashed_features_have_unit_length_keep_word_order_and_merge_numbers() {
+    let x = features("The cat sat on the mat in 1990.", 1 << 10, 512);
+    assert!((x.iter().map(|(_, v)| v * v).sum::<f32>() - 1.0).abs() < 1e-5);
+    assert!(x.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(x, features("the CAT sat on the mat in 2024!", 1 << 10, 512));
+    assert_ne!(x, features("the mat sat on the cat in 1990", 1 << 10, 512), "word pairs keep the order");
+    assert_eq!(features("one two three", 1 << 10, 2), features("one two four", 1 << 10, 2), "only the first words");
+    assert!(features(" ... ", 1 << 10, 512).is_empty());
+}
+
+/// Documents of the small tree in turn of gold subjects a, b and a1: half
+/// their words come from the vocabularies of the gold subject and its
+/// ancestors, the rest are common words.
+fn corpus(seed: u64, n: usize) -> Vec<(String, usize)> {
+    let vocab = [["alpha", "apple", "arch", "atom"], ["beta", "bread", "bone", "bell"], ["omega", "orbit", "oak", "onyx"]];
+    let common = ["the", "of", "and", "is", "in", "on", "with", "a"];
+    let ancestry: [&[usize]; 3] = [&[0], &[1], &[2, 0]];
+    let mut r = SplitMix64::new(seed);
+    let mut pick = |n: usize| (r.next_u64() % n as u64) as usize;
+    (0..n)
+        .map(|i| {
+            let gold = i % 3;
+            let words: Vec<&str> = (0..12)
+                .map(|_| if pick(2) == 0 { vocab[ancestry[gold][pick(ancestry[gold].len())]][pick(4)] } else { common[pick(8)] })
+                .collect();
+            (words.join(" "), gold)
+        })
+        .collect()
+}
+
+#[test]
+fn the_linear_placer_learns_where_to_descend_and_stop_whatever_the_threads() {
+    let h = small().hierarchy().unwrap();
+    let train = corpus(1, 900);
+    let docs: Vec<(&str, usize)> = train.iter().map(|(t, g)| (t.as_str(), *g)).collect();
+    let config = LinearConfig { buckets: 1 << 12, max_words: 64, epochs: 4, rate_per_million: 500_000, seed: 7 };
+    let fit = |threads| rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| Linear::fit(&h, config.clone(), &docs).unwrap());
+    let placer = fit(1);
+    assert_eq!(placer, fit(4), "the weights do not depend on the thread count");
+    let test = corpus(2, 300);
+    let right = test.iter().filter(|(t, gold)| placement(&placer.descend(t), 0) == Some(*gold)).count();
+    assert!(right >= 285, "{right} of 300 placed at their gold subject");
+    assert!(Linear::fit(&h, LinearConfig { buckets: 1000, ..config }, &docs).is_err());
+}
+
+#[test]
+fn binomial_tails_are_exact() {
+    assert!((binomial_cdf(10, 0, 0.1) - 0.9f64.powi(10)).abs() < 1e-12);
+    let two = 0.99f64.powi(100) + 100.0 * 0.01 * 0.99f64.powi(99) + 4950.0 * 1e-4 * 0.99f64.powi(98);
+    assert!((binomial_cdf(100, 2, 0.01) - two).abs() < 1e-12);
+    assert_eq!(binomial_cdf(5, 5, 0.3), 1.0);
+    assert!(binomial_cdf(1_000_000, 0, 0.01) < 1e-300);
+}
+
+#[test]
+fn placements_stop_at_the_first_step_below_the_threshold() {
+    let path = [(0, 0.875), (2, 0.625)];
+    assert_eq!([700, 900, 625, 0].map(|t| placement(&path, t)), [Some(0), None, Some(2), Some(2)]);
+}
+
+#[test]
+fn the_certified_threshold_keeps_every_group_within_its_bound() {
+    let h = small().hierarchy().unwrap();
+    let (a, a1) = (0, 2);
+    let right = |n: usize, groups: Vec<usize>| (0..n).map(move |_| Calibrated { gold: a1, path: vec![(a, 0.9375), (a1, 0.875)], groups: groups.clone() });
+    let wrong = (0..30).map(|_| Calibrated { gold: a, path: vec![(a, 0.9375), (a1, 0.625)], groups: vec![0, 1] });
+    let items: Vec<Calibrated> = right(800, vec![0]).chain(right(200, vec![0, 1])).chain(wrong).collect();
+    let group = |name: &str, alpha_per_mille| Group { name: name.into(), alpha_per_mille };
+    let all: Vec<Calibrated> = items.iter().map(|c| Calibrated { groups: vec![0], ..c.clone() }).collect();
+    let strict = certify(&h, &all, &[group("all", 10)], 0.05).unwrap().unwrap();
+    assert_eq!((strict.threshold_per_mille, strict.errors, strict.placed), (626, vec![0], 1030), "30 of 1030 wrong is above 1%");
+    let lenient = certify(&h, &all, &[group("all", 50)], 0.05).unwrap().unwrap();
+    assert_eq!((lenient.threshold_per_mille, lenient.errors), (0, vec![30]), "and well below 5%");
+    let grouped = certify(&h, &items, &[group("all", 50), group("branch", 50)], 0.05).unwrap().unwrap();
+    assert_eq!((grouped.threshold_per_mille, grouped.documents), (626, vec![1030, 230]), "30 of 230 in one group is above 5%");
+    assert!(certify(&h, &all[..10], &[group("all", 10)], 0.05).unwrap().is_none(), "ten documents cannot certify 1%");
+    assert!(certify(&h, &items, &[group("all", 10)], 0.05).is_err(), "an unknown group");
+    assert!(certify(&h, &all, &[group("all", 0)], 0.05).is_err());
 }

@@ -9,14 +9,15 @@ pub(crate) fn word_hash(word: &str) -> u64 {
     word.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
+/// A word: the hash of its lowercased form, and whether it is a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Word {
+pub struct Word {
     pub hash: u64,
     pub number: bool,
 }
 
 /// The words of `text`, in order.
-pub(crate) fn words(text: &str) -> Vec<Word> {
+pub fn words(text: &str) -> Vec<Word> {
     let (mut out, mut word, mut digits) = (Vec::new(), String::new(), true);
     for c in text.chars().chain(std::iter::once(' ')) {
         if c.is_alphanumeric() {

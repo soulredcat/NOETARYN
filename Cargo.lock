@@ -659,6 +659,8 @@ dependencies = [
 name = "noetaryn-place"
 version = "0.2.0"
 dependencies = [
+ "noetaryn-admission",
+ "noetaryn-random",
  "noetaryn-store",
  "rayon",
  "serde",

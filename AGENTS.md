@@ -93,7 +93,7 @@ removed folder loses its row.
 | `crates/noetaryn-data/tests/` | Integration test suites of the crate |
 | `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, subject labels, recovery and throughput on generated fixtures |
 | `crates/noetaryn-place/` | Crate: subject placement in the knowledge tree |
-| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels |
+| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed features, the linear baseline placer and the certified threshold per group |
 | `crates/noetaryn-admission/` | Crate: the Unified Knowledge Admission Engine (ADR-038) |
 | `crates/noetaryn-admission/src/` | Library root, versioned admission policies with their quality tiers, words and sentences, unit signals, canonical claims, the admitted-claim index, corpus and memory decisions |
 | `crates/noetaryn-admission/src/reference/` | NOETARYN's own reference language model: exact hashed counts, calibrated policy and tier thresholds, stored form |
