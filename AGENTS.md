@@ -171,7 +171,7 @@ removed folder loses its row.
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/experiments/b1/` | Pre-registrations of the B1 Transformer runs: pilot, base, dialogue and the rounds of grounded tuning |
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
-| `docs/research/` | Stage 4 frontier research, one document per Brain component: publications, limitations, alternatives, original candidates, Innovation Gate protocol |
+| `docs/research/` | Frontier research, one document per Brain component or data mechanism: publications, limitations, alternatives, the chosen method or original candidates, and its gate |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the stages in ROADMAP.md |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
 | `docs/policy/` | Safety policy |
