@@ -155,6 +155,7 @@ removed folder loses its row.
 | `crates/noetaryn/` | Crate: the `noetaryn` command line over frozen checkpoints (local only) |
 | `crates/noetaryn/src/` | Binary root, shared incremental decoder and command dispatch |
 | `crates/noetaryn/src/commands/` | One module per command |
+| `crates/noetaryn/src/commands/acceptance_probe/` | `acceptance-probe`: the usability acceptance exam on a frozen checkpoint of either family, and the chat's acceptance gate (`--gate`) |
 | `crates/noetaryn/src/commands/chat/` | `chat`: conversation sessions with role tokens, cache state, limits and requested records |
 | `crates/noetaryn/src/commands/recall/` | `recall`: explicit native memory routing, bounded prompt preparation, current access checks and frozen one-shot inference |
 | `crates/noetaryn-eval/` | Crate: the independent evaluator |

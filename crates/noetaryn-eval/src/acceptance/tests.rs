@@ -129,3 +129,14 @@ fn specs_cannot_carry_their_own_criteria() {
     assert!(serde_json::from_str::<AcceptanceSpec>(lenient).is_err(), "so are the abstention expressions");
     assert!(ABSTENTIONS.iter().all(|a| !fold(a).is_empty()));
 }
+
+#[test]
+fn the_gate_draws_its_fixed_exam_from_the_candidate() {
+    let seed = gate_seed(b"a checkpoint");
+    assert_eq!(seed, u64::from_le_bytes(noetaryn_store::Digest::of(b"a checkpoint").as_bytes()[..8].try_into().unwrap()));
+    assert_ne!(seed, gate_seed(b"another checkpoint"));
+    GATE_SPEC.validate().unwrap();
+    let exam = draw_acceptance(seed, &GATE_SPEC).unwrap();
+    assert_eq!(exam.sessions.len(), GATE_SPEC.sessions);
+    assert_eq!(exam, draw_acceptance(seed, &GATE_SPEC).unwrap(), "one exam per candidate");
+}

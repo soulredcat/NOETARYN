@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The acceptance protocol's parameters, its fixed criteria and the sessions
-//! it draws. Every name and wording comes from the held-out family, and every
+//! The acceptance protocol's parameters, its fixed criteria, the gate's
+//! fixed exam and seed rule, and the sessions it draws. Every name and wording comes from the held-out family, and every
 //! class must reach the minimum count of scored turns.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,6 +8,7 @@ use std::io;
 
 use noetaryn_learn::corpus::gates::{bio_world, people_of, session, BioWorld, Event, Session, SessionConfig, TurnClass};
 use noetaryn_learn::support::rng::Rng;
+use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::custody::invalid;
@@ -24,6 +25,19 @@ pub const MAXIMUM_FALSE_CLAIMS: f64 = 0.15;
 
 /// Expressions of not knowing, compared after folding case and whitespace.
 pub const ABSTENTIONS: [&str; 6] = ["I don't know", "I do not know", "nothing in my memory", "I have no information", "I'm not sure", "I am not sure"];
+
+/// The exam of the chat's acceptance gate (docs/evaluation/ACCEPTANCE.md,
+/// "The gate"): the size of the B1 measurements (E014 to E016), which
+/// draws more than `MIN_CLASS_TURNS` turns of every class. Like the
+/// criteria it is a constant, so no run can shrink it.
+pub const GATE_SPEC: AcceptanceSpec = AcceptanceSpec { sessions: 3000, questions: 3, known: 4, absent: 4, max_answer_tokens: 48 };
+
+/// The gate's seed for a candidate: the first eight bytes, little-endian, of
+/// the SHA-256 of its checkpoint file. Nobody chooses it, and it exists only
+/// once the candidate does, so no training run can be tuned to its exam.
+pub fn gate_seed(checkpoint: &[u8]) -> u64 {
+    u64::from_le_bytes(Digest::of(checkpoint).as_bytes()[..8].try_into().expect("eight bytes"))
+}
 
 /// The size of a drawn exam. Its criteria are the constants above.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

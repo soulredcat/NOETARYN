@@ -22,7 +22,7 @@ enum Cmd {
     /// evaluator's usability acceptance protocol.
     AcceptanceBinding(commands::acceptance_binding::BindingArgs),
     /// Measure a checkpoint on the usability acceptance exam drawn from a
-    /// chosen seed (candidate-side; the independent evaluator decides).
+    /// chosen seed, or run the chat's acceptance gate (`--gate`).
     AcceptanceProbe(commands::acceptance_probe::ProbeArgs),
     /// Converse with a checkpoint trained with tokenizer v2: each line read
     /// is a user turn, each line written the assistant's reply.
