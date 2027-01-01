@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::backbone::{AttentionShape, BackboneConfig, BackboneLayout, DeltaShape, Hybrid, Recursion};
-use crate::compute::cuda::{device_lock, libraries_present};
+use crate::compute::cuda::{device_lock, usable_device};
 use crate::model::Steps;
 
 /// Projection matrices both wide (`d × d_ff`) and tall (`d_ff × d`).
@@ -27,8 +27,8 @@ fn layout() -> BackboneLayout {
 #[test]
 fn device_update_matches_the_reference() {
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let layout = layout();

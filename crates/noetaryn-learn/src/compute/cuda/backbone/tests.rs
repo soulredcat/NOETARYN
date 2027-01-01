@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::backbone::{AttentionShape, BackboneConfig, BackboneLayout, DeltaShape, Objective, Recursion};
-use crate::compute::cuda::{device_lock, libraries_present};
+use crate::compute::cuda::{device_lock, usable_device};
 use crate::model::Steps;
 use crate::support::rng::Rng;
 
@@ -36,8 +36,8 @@ fn config(steps: Steps, ctx: usize, delta: DeltaShape) -> BackboneConfig {
 #[test]
 fn engine_gradient_matches_the_reference() {
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     for steps in [Steps::Shared, Steps::Isolated] {
@@ -58,8 +58,8 @@ fn engine_gradient_matches_the_reference() {
 #[test]
 fn the_attention_spans_tiles() {
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     for (steps, head_dim) in [(Steps::Shared, 6), (Steps::Isolated, 6), (Steps::Isolated, 40), (Steps::Shared, 64)] {
@@ -88,8 +88,8 @@ fn slot(i: usize) -> (i32, [i32; 2]) {
 fn the_attention_core_follows_the_slots() {
     use super::attention::{core_backward, core_forward, Core};
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let (t, heads, kvh, dim, window) = (96, 4, 2, 8, 24);
@@ -149,8 +149,8 @@ fn the_attention_core_follows_the_slots() {
 #[test]
 fn the_recurrence_spans_chunks() {
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     for steps in [Steps::Shared, Steps::Isolated] {
@@ -188,8 +188,8 @@ fn the_recurrence_follows_chains_across_chunks() {
     use super::recur::{self, Chains, Inputs, RecurScratch, RecurTape};
     use crate::backbone::sublayer_tests::sequential;
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let (seqs, t, dims) = (2, 40, (3, 20, 11));
@@ -242,8 +242,8 @@ fn stepper_follows_the_reference_backend() {
     use crate::training::backbone::BackboneBackend;
     use crate::training::TrainState;
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let cfg = config(Steps::Isolated);
@@ -279,8 +279,8 @@ fn device_training_resumes_bit_for_bit() {
     use crate::training::backbone::{load_backbone_checkpoint, train_backbone};
     use crate::training::TrainState;
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let cfg = config(Steps::Isolated);
@@ -310,8 +310,8 @@ fn device_training_resumes_bit_for_bit() {
 #[test]
 fn inference_matches_the_reference() {
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     for steps in [Steps::Shared, Steps::Isolated] {
@@ -336,8 +336,8 @@ fn device_scorer_agrees_with_the_reference() {
     use crate::evaluation::backbone::BackboneScorer;
     use crate::evaluation::scoring::Scorer;
     let _lock = device_lock();
-    if libraries_present().is_err() {
-        eprintln!("SKIPPED: CUDA libraries not present");
+    if let Err(e) = usable_device() {
+        eprintln!("SKIPPED: {e}");
         return;
     }
     let layout = layout(Steps::Isolated);

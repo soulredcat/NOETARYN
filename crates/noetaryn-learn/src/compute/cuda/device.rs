@@ -33,3 +33,12 @@ pub fn libraries_present() -> Result<(), GpuError> {
         )))
     }
 }
+
+/// Succeeds when the CUDA libraries load and device 0 can be initialized, so
+/// a test can skip with the reason on a machine whose libraries exist but
+/// whose device does not (issue-cuda-no-device).
+#[cfg(test)]
+pub(super) fn usable_device() -> Result<(), GpuError> {
+    libraries_present()?;
+    cudarc::driver::CudaContext::new(0).map(drop).map_err(|e| GpuError(format!("no usable CUDA device: {e}")))
+}
