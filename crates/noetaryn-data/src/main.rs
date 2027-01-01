@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use clap::Parser;
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_data::{fit_placer, fit_reference, fit_tokenizer, ingest, label_subjects, split, stage, tokenize, FitOptions, Plan, PlacerOptions, ReferenceOptions};
+use noetaryn_data::{fit_bootstrap_reference, fit_placer, fit_reference, fit_tokenizer, ingest, label_subjects, split, stage, tokenize, FitOptions, Plan, PlacerOptions, ReferenceOptions};
 use noetaryn_store::platform::sys::resource_usage;
 use noetaryn_store::{Digest, LocalCas};
 use serde_json::json;
@@ -58,8 +58,13 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
         CatalogAction::Stage(p) => stage(&mut db, cas, &read_plan(p.plan)?).await?,
         CatalogAction::LabelSubjects(p) => label_subjects(&mut db, cas, read_plan(p.plan)?, jobs).await?,
         CatalogAction::Ingest { planned, reference } => ingest(&mut db, cas, read_plan(planned.plan)?, reference, jobs).await?,
-        CatalogAction::FitReference { pool, seed, per_million, .. } => {
-            fit_reference(&mut db, cas, pool, ReferenceOptions { seed, per_million }, jobs).await?
+        CatalogAction::FitReference { pool, plan, seed, per_million, .. } => {
+            let o = ReferenceOptions { seed, per_million };
+            match (pool, plan) {
+                (Some(pool), _) => fit_reference(&mut db, cas, pool, o, jobs).await?,
+                (None, Some(plan)) => fit_bootstrap_reference(&mut db, cas, read_plan(plan)?, o, jobs).await?,
+                (None, None) => return Err("a pool or a plan is required".into()),
+            }
         }
         CatalogAction::Split { pool, held_out, inherited, .. } => {
             split(&mut db, cas, pool, String::from_utf8(read_limited(held_out, 1 << 30)?)?, inherited, jobs).await?

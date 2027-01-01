@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The binary end to end on a durable cluster: staging, the reference fit
-//! and ingestion of a multi-shard pool give one identity whatever the
-//! thread count, with throughput reported.
+//! (from a pool or a plan, not both) and ingestion of a multi-shard pool
+//! give one identity whatever the thread count, with throughput reported.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -76,6 +76,14 @@ async fn cli_throughput_and_multishard_identity() {
         approve(&mut db, &run("stage", &["--plan", plan], 1)["result"]).await;
         let (pool, _) = training_pool(&mut db, &cas, &bodies).await;
         let pool = pool.to_hex();
+        let refused = |args: &[&str]| -> String {
+            let out = Command::new(env!("CARGO_BIN_EXE_noetaryn-data")).arg("fit-reference").arg("--cas").arg(&root).args(args)
+                .args(["--seed", "5", "--per-million", "1000000"]).env("NOETARYN_PG", pg.conninfo(&dbname)).output().unwrap();
+            assert!(!out.status.success());
+            String::from_utf8_lossy(&out.stderr).into_owned()
+        };
+        assert!(refused(&["--pool", &pool, "--plan", plan]).contains("cannot be used with"), "a pool or a plan");
+        assert!(refused(&["--plan", plan]).contains("calibrate both"), "the raw sources hold no article");
         let fitted = run("fit-reference", &["--pool", &pool, "--seed", "5", "--per-million", "1000000"], jobs);
         let reference = fitted["result"]["manifest"].as_str().unwrap().to_owned();
         let report = run("ingest", &["--plan", plan, "--reference", &reference], jobs);

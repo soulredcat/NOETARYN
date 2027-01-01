@@ -40,12 +40,16 @@ pub(crate) enum CatalogAction {
     /// subject tree 1, from its category links, and publish the labels.
     LabelSubjects(Planned),
     /// Fit the admission engine's reference model under policy `uka-2` on a
-    /// seeded sample of a training pool and publish it.
+    /// seeded sample of a training pool and publish it. A catalog's first
+    /// reference is fitted on the reviewed raw sources of a plan instead.
     FitReference {
         #[command(flatten)]
         common: Common,
+        #[arg(long, required_unless_present = "plan", conflicts_with = "plan")]
+        pool: Option<Digest>,
+        /// A staged and reviewed plan whose raw sources give the sample.
         #[arg(long)]
-        pool: Digest,
+        plan: Option<PathBuf>,
         #[arg(long)]
         seed: u64,
         /// Documents sampled per million.

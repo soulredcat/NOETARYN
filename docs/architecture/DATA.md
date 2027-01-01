@@ -11,7 +11,7 @@ Durable storage and data format requirements are specified in STORAGE.md and con
 
 Current training admission is checked over every data-manifest ancestor and every segment leaf in the PostgreSQL catalog. A withdrawal of an original source blocks its normalized pools, derived tokenizers and token manifests, even when the derived leaf provenance was previously approved. Ingestion, splitting, tokenizer fitting and tokenization check the current lineage; corpus training checks its pinned manifest immediately before loading shards on both new runs and resume. Historical manifests and rights decisions remain immutable.
 
-Current corpus admission is the Unified Knowledge Admission Engine (stage 6, ADR-038, [ADMISSION](ADMISSION.md)). Ingestion decides every unit under a pinned policy, with a reference model fitted on an admitted training pool. Every pool binds the policy's identity and the reference as lineage, and its decision ledger records every unit's verdict, reasons and signals without text. Withdrawing rights anywhere in the reference's lineage blocks ingestion with it.
+Current corpus admission is the Unified Knowledge Admission Engine (stage 6, ADR-038, [ADMISSION](ADMISSION.md)). Ingestion decides every unit under a pinned policy, with a reference model fitted on an admitted training pool; a catalog's first reference is fitted on its reviewed raw sources and refitted once their pool is admitted (ADMISSION.md, "Bootstrap"). Every pool binds the policy's identity and the reference as lineage, and its decision ledger records every unit's verdict, reasons and signals without text. Withdrawing rights anywhere in the reference's lineage blocks ingestion with it.
 
 ## The knowledge tree
 

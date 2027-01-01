@@ -74,7 +74,7 @@ The independent evaluator re-ran A1 from its own seed on 2026-12-22 (docs/evalua
 
 ### Replacement in ingestion
 The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.
-- **`fit-reference`.** Fits the reference model under policy `uka-2` on a seeded sample of an admitted training pool. It publishes a manifest whose parent is that pool and whose leaves are the canonical policy and the stored model. A reference must calibrate both articles and dialogues.
+- **`fit-reference`.** Fits the reference model under policy `uka-2` on a seeded sample of an admitted training pool (`--pool`), or of the reviewed raw sources of a staged plan (`--plan`, the bootstrap below). It publishes a manifest whose parents are that pool or the raw manifests, and whose leaves are the canonical policy and the stored model. Its attribute `sample_source` says which. A reference must calibrate both articles and dialogues.
 - **`ingest --reference`.** Loads the engine from an admitted reference manifest. Units are decided in source order:
   - structural refusals of the readers (namespace, redirect, markup, message policy, incomplete dialogue) come first;
   - exact and near duplicates of approved documents are next, and name the document they repeat;
@@ -82,7 +82,12 @@ The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was re
   - **Parallel analysis.** A decision has two parts. The analysis (rule signals, phrases, claim extraction) depends only on the policy and the reference, so `Engine::analyze` runs over batches of 4,096 units on every CPU thread. The commit (deduplication, claim lookup and admission, unit numbering) runs one unit at a time in source order. The decisions are those of sequential ingestion: re-ingesting the 135,690 units of the dialogue sets and the first grounded source gave the identical pool manifest and audit (2026-12-23). Sequential ingestion of Wikipedia used about one CPU core.
 - **Pool lineage.** The pool's parents are its raw manifests and the reference. Its attributes name the policy, the SHA-256 of its canonical form and the reference. A withdrawal anywhere in the reference's lineage stops ingestion, as a withdrawal of a source does.
 - **Decision ledger.** Every unit has one ledger row, approved units included. A row holds the verdict, every reason, every signal, the claim report, the first admitted document that carried one of its claims and an approved unit's quality tier, but no text.
-- **Bootstrap.** The first reference is fitted on the B1 training pool, which `en-v1` admitted; that pool is its recorded parent. A later reference can be refitted from a pool the engine admitted.
+- **Bootstrap.** Ingestion needs a reference, and a pool reference needs an admitted pool. The B1 pool that `en-v1` admitted broke that circle once, and it was lost with the private data, so a fresh catalog fits its first reference on raw sources (old-issue-25):
+  1. `fit-reference --plan` reads the reviewed raw sources through ingestion's readers, with the same normalization and structural refusals, and samples their units by the seeded draw on `source/key`.
+  2. A sampled unit that is an exact or near copy of an earlier sampled unit is left out, so copies weigh neither on the counts nor on the quantiles.
+  3. The reference's parents are the raw manifests, so withdrawing any source withdraws the reference and stops its use.
+  4. Its thresholds are quantiles of raw text, so the first ingestion removes only the worst tails of the sources.
+  5. Once that pool is split, `fit-reference --pool` refits the model on the training pool, where the quantiles are those of admitted text. The sources are ingested again with the refit reference, and the new pool is split with the first pool's hold-out (`split --inherited`).
 
 ## Frontier research (M2)
 The survey of data selection for language models by Albalak et al. (arXiv:2402.16827) organizes the field. The sources below are the primary publications behind each target of the audit table.
@@ -133,7 +138,7 @@ Qualification works at four levels:
 - the **lineage**: the policy, reference and decision ledger bound into the output.
 
 ### The reference model
-The engine has its own statistical language model. It is fitted only on a seeded sample of a pool the catalog has already admitted, and no other model is involved (ADR-027).
+The engine has its own statistical language model. It is fitted only on a seeded sample of a pool the catalog has already admitted, or, for a catalog's first reference, of reviewed raw sources ("Bootstrap" above), and no other model is involved (ADR-027).
 - **Model.** A hashed word unigram and an interpolated bigram with absolute discounting. Its tables have fixed sizes, and its counts are exact integers, so a refit is byte-identical whatever the thread count.
 - **Function words.** The model's most frequent words are its function words. They replace the hand-written marker list of `en-v1`.
 - **Thresholds.** For every signal the policy names a quantile of the reference sample. The fitted model records the resulting thresholds, so a policy is a rule ("the 1st percentile") and the reference supplies the numbers.

@@ -97,6 +97,7 @@ removed folder loses its row.
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
 | `crates/noetaryn-data/src/` | Command arguments, local intake, rights checks, dialogue, admission of every unit by the knowledge admission engine and its published reference model, deduplication, sharding, the decision ledger, catalog publication and the pool stream |
+| `crates/noetaryn-data/src/reference/` | The admission engine's reference model as a catalog artifact: fitted on a training pool or, for a catalog's first reference, on reviewed raw sources read as ingestion reads them, and the engine loaded from it |
 | `crates/noetaryn-data/src/subjects/` | Subject labels from the category links of a Wikipedia dump, the placer fitted on a training pool's labeled documents and certified on others, and the published placement that tokenization reads |
 | `crates/noetaryn-data/src/tokens/` | Training pools: the pool without the evaluator's hold-out, tokenizer v2 fitting on a seeded sample, token shards placed in the knowledge tree by form, subject, quality tier and source, rights of derived objects |
 | `crates/noetaryn-text/` | Crate: normalized English documents shared by ingestion and the independent evaluator |

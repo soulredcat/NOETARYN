@@ -79,7 +79,9 @@ async fn training_pool_tokenizer_and_token_shards() {
     let copied = split(&mut db, cas.clone(), unsplit, ids(&["0", "1"]), Some(other), 1).await.unwrap();
     assert_eq!((&copied["documents"], &copied["held_out_documents"], &copied["held_out_copies"]), (&json!(2), &json!(0), &json!(1)));
     let copied: Digest = serde_json::from_value(copied["manifest"].clone()).unwrap();
-    assert_eq!(manifest(&cas, &copied).parent_digests, vec![unsplit, other]);
+    let mut parents = vec![unsplit, other];
+    parents.sort();
+    assert_eq!(manifest(&cas, &copied).parent_digests, parents, "both pools, in canonical order");
     assert!(tokenize(&mut db, cas.clone(), copied, tokenizer, None, 1).await.is_err(), "a different hold-out");
     // The family's tokenizer encodes a pool that inherits the same identities.
     let family = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), Some(unsplit), 1).await.unwrap();
