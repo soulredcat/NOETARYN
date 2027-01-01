@@ -3,6 +3,11 @@
 //! whose SHA-256 is its identity. A policy states rules as quantiles of the
 //! reference sample; the fitted reference model supplies the numbers. A new
 //! rule is a new policy, and decisions taken under an old one stay as they are.
+//!
+//! Quality tiers are stated the same way. The first tier has no rules and
+//! holds every approved unit; each later tier adds rules, and an approved unit
+//! belongs to the last tier whose rules, and those of every tier before it,
+//! it passes.
 
 use noetaryn_store::identity::canonical;
 use noetaryn_store::Digest;
@@ -40,6 +45,26 @@ pub struct Rule {
     pub per_mille: u32,
 }
 
+/// A quality tier: its name, a facet value of the knowledge tree, and the
+/// rules a unit passes on top of those of the tiers before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tier {
+    pub name: String,
+    pub rules: Vec<Rule>,
+}
+
+impl Rule {
+    fn valid(&self) -> bool {
+        SIGNALS.contains(&self.signal.as_str()) && ["min", "max"].contains(&self.bound.as_str()) && self.per_mille <= 1000
+    }
+
+    /// Whether `value` fails the rule at its calibrated `limit`.
+    pub(crate) fn fails(&self, value: f64, limit: f64) -> bool {
+        (self.bound == "min" && value < limit) || (self.bound == "max" && value > limit)
+    }
+}
+
 /// The claim level: extraction, novelty and conflict.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +96,8 @@ pub struct Policy {
     /// Zstandard level of the compression-ratio signal.
     pub compression_level: u32,
     pub rules: Vec<Rule>,
+    /// Quality tiers from the lowest, which every approved unit reaches.
+    pub tiers: Vec<Tier>,
     pub claims: ClaimRules,
     /// Lowercase phrases that mark machine-generated or boilerplate text.
     pub phrases: Vec<String>,
@@ -80,13 +107,26 @@ pub struct Policy {
 pub(crate) const SIGNALS: [&str; 7] = ["coverage", "gain", "cross_entropy", "structure", "compression", "repetition", "information"];
 
 impl Policy {
-    /// Policy `uka-1`, the first policy of the engine (ADR-038).
-    pub fn uka1() -> Self {
+    /// Policy `uka-2`: the admission rules of `uka-1`, the first policy of the
+    /// engine (ADR-038), and three quality tiers. `high` asks for the 10th and
+    /// `top` for the 25th percentile of the calibration documents in coverage,
+    /// contextual gain, structure and compression, and for the 90th and 75th
+    /// at most in repetition. Length (`information`) sets no tier, so a short
+    /// document can reach the top.
+    pub fn uka2() -> Self {
         let rule = |signal: &str, bound: &str, per_mille| Rule { signal: signal.into(), bound: bound.into(), per_mille };
+        let tier = |name: &str, low: u32| Tier {
+            name: name.into(),
+            rules: ["coverage", "gain", "structure", "compression"]
+                .map(|signal| rule(signal, "min", low))
+                .into_iter()
+                .chain([rule("repetition", "max", 1000 - low)])
+                .collect(),
+        };
         Self {
             format: POLICY_FORMAT.into(),
             format_version: 1,
-            id: "uka-1".into(),
+            id: "uka-2".into(),
             reference: ReferenceParams {
                 unigram_log2: 21,
                 bigram_log2: 23,
@@ -104,6 +144,7 @@ impl Policy {
                 rule("repetition", "max", 995),
                 rule("information", "min", 5),
             ],
+            tiers: vec![Tier { name: "standard".into(), rules: vec![] }, tier("high", 100), tier("top", 250)],
             claims: ClaimRules {
                 min_words: 4,
                 max_words: 80,
@@ -141,13 +182,29 @@ impl Policy {
             && c.novelty_per_mille <= 1000
             && (1..=1000).contains(&c.conflict_per_mille)
             && self.phrases.iter().all(|p| !p.is_empty() && p.to_lowercase() == *p)
-            && self.rules.iter().all(|rule| {
-                SIGNALS.contains(&rule.signal.as_str()) && ["min", "max"].contains(&rule.bound.as_str()) && rule.per_mille <= 1000
-            });
+            && self.rules.iter().all(Rule::valid)
+            && self.tiers_valid();
         if !ok {
             return Err(format!("admission policy {:?} is out of range", self.id).into());
         }
         Ok(())
+    }
+
+    /// The first tier has no rules and every later one has some; names are
+    /// distinct facet values of at most 32 bytes: `[a-z][a-z0-9_]*`.
+    fn tiers_valid(&self) -> bool {
+        let named = |t: &Tier| {
+            let mut bytes = t.name.bytes();
+            t.name.len() <= 32 && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+                && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        };
+        let mut names: Vec<&str> = self.tiers.iter().map(|t| t.name.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        self.tiers.first().is_some_and(|t| t.rules.is_empty())
+            && names.len() == self.tiers.len()
+            && self.tiers.iter().all(named)
+            && self.tiers.iter().skip(1).all(|t| !t.rules.is_empty() && t.rules.iter().all(Rule::valid))
     }
 
     /// The canonical bytes of the policy.

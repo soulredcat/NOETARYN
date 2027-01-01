@@ -56,7 +56,7 @@ fn reference(policy: &Policy) -> Reference {
 }
 
 fn engine() -> Engine {
-    let policy = Policy::uka1();
+    let policy = Policy::uka2();
     let reference = reference(&policy);
     Engine::new(policy, reference).unwrap()
 }
@@ -67,10 +67,10 @@ fn article(text: &str) -> Unit<'_> {
 
 #[test]
 fn policy_identity_is_pinned_and_canonical() {
-    let policy = Policy::uka1();
+    let policy = Policy::uka2();
     let bytes = policy.canonical_bytes().unwrap();
     assert_eq!(Policy::parse(&bytes).unwrap(), policy);
-    assert_eq!(policy.digest().unwrap().to_hex(), "85f56086edf889c706f2028c54549d9c44f81754efb649b299127bb1cdd58327");
+    assert_eq!(policy.digest().unwrap().to_hex(), "f08528b98c3c8127f05a58a2dff2d625c75cfacdcf28cca07c4d5b5495dc3316");
     let mut spaced = bytes.clone();
     spaced.insert(1, b' ');
     assert!(Policy::parse(&spaced).is_err());
@@ -81,7 +81,7 @@ fn policy_identity_is_pinned_and_canonical() {
 
 #[test]
 fn reference_refits_identically_and_round_trips() {
-    let policy = Policy::uka1();
+    let policy = Policy::uka2();
     let (a, b) = (reference(&policy), reference(&policy));
     let bytes = a.encode().unwrap();
     assert_eq!(bytes, b.encode().unwrap());
@@ -152,7 +152,7 @@ fn claims_quarantine_conflicts_and_reject_abridged_copies() {
 
 #[test]
 fn memory_claims_reject_duplicates_and_quarantine_conflicts() {
-    let policy = Policy::uka1();
+    let policy = Policy::uka2();
     let d = |s: &str| Digest::of(s.as_bytes());
     let claim = |object: &str, from: Option<u64>, until: Option<u64>| MemoryClaim {
         subject: d("s"), relation: d("r"), object: d(object), scope: d("scope"),
@@ -173,4 +173,63 @@ fn memory_claims_reject_duplicates_and_quarantine_conflicts() {
     revision.supersedes = Some(d("m1"));
     assert_eq!(decide(&revision, "ok").verdict, Verdict::Approved);
     assert_eq!(decide(&claim("c", Some(200), None), "As an AI language model").reasons, ["phrase"]);
+}
+
+#[test]
+fn approved_units_receive_the_last_tier_whose_rules_and_those_before_they_pass() {
+    let mut engine = engine();
+    let names: Vec<String> = engine.policy().tiers.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names, ["standard", "high", "top"]);
+    let mut counts = [0; 3];
+    for text in corpus(6, 200) {
+        let decision = engine.decide(&article(&text)).unwrap();
+        let measured = engine.tier(Kind::Article, &engine.measure(&text)).unwrap().to_owned();
+        match decision.verdict {
+            Verdict::Approved => {
+                assert_eq!(decision.tier.as_ref(), Some(&measured), "a decision's tier is the measured one");
+                counts[names.iter().position(|n| *n == measured).unwrap()] += 1;
+            }
+            _ => assert_eq!(decision.tier, None),
+        }
+    }
+    assert!(counts.iter().all(|&n| n > 0), "every tier is reached: {counts:?}");
+
+    // A tier counts only above every tier before it: the text reaches
+    // `after` alone, but not behind `before`, which asks for a gain at or
+    // above its largest and at or below its smallest calibration value.
+    let text = corpus(7, 1).remove(0);
+    let tier_of = |tiers: Vec<Tier>| {
+        let mut policy = Policy::uka2();
+        policy.tiers = tiers;
+        let e = Engine::new(policy.clone(), reference(&policy)).unwrap();
+        e.tier(Kind::Article, &e.measure(&text)).unwrap().to_owned()
+    };
+    let gain = |bound: &str, per_mille| Rule { signal: "gain".into(), bound: bound.into(), per_mille };
+    let base = Tier { name: "base".into(), rules: vec![] };
+    let after = Tier { name: "after".into(), rules: vec![gain("min", 0)] };
+    let before = Tier { name: "before".into(), rules: vec![gain("min", 1000), gain("max", 0)] };
+    assert_eq!(tier_of(vec![base.clone(), after.clone()]), "after");
+    assert_eq!(tier_of(vec![base, before, after]), "base");
+}
+
+#[test]
+fn policies_refuse_malformed_tiers() {
+    let valid = Policy::uka2();
+    let rule = valid.tiers[1].rules[0].clone();
+    let edits: [fn(&mut Policy, &Rule); 6] = [
+        |p, _| p.tiers.clear(),
+        |p, r| p.tiers[0].rules.push(r.clone()),
+        |p, _| p.tiers[1].rules.clear(),
+        |p, _| p.tiers[2].name = "high".into(),
+        |p, _| p.tiers[2].name = "Top".into(),
+        |p, _| p.tiers[1].rules[0].signal = "length".into(),
+    ];
+    for (i, edit) in edits.iter().enumerate() {
+        let mut p = valid.clone();
+        edit(&mut p, &rule);
+        assert!(p.validate().is_err(), "edit {i} is refused");
+    }
+    let mut base_only = valid.clone();
+    base_only.tiers.truncate(1);
+    assert!(base_only.validate().is_ok(), "a policy may have its first tier only");
 }

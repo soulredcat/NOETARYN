@@ -97,6 +97,8 @@ struct Ledger<'a> {
     claims: Option<ClaimReport>,
     /// The first admitted document that carried one of the unit's claims.
     first_match: Option<Digest>,
+    /// The quality tier of an approved unit.
+    tier: Option<String>,
 }
 
 pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<Pool> {
@@ -138,7 +140,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<
                 }
                 let key = item.key.as_str();
                 let mut row = Ledger { source_sha256, key, verdict: Verdict::Rejected, reasons: &[], content_sha256: None,
-                    duplicate_of: None, signals: None, claims: None, first_match: None };
+                    duplicate_of: None, signals: None, claims: None, first_match: None, tier: None };
                 let reasons = match item.outcome {
                     Err(reason) => vec![reason.into()],
                     Ok((body, sig)) => {
@@ -152,6 +154,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<
                             decided.push(content_sha256);
                             (row.verdict, row.signals, row.claims) = (decision.verdict, Some(decision.signals), Some(decision.claims));
                             row.first_match = decision.claims.first_match.map(|unit| decided[unit as usize]);
+                            row.tier = decision.tier.clone();
                             if decision.verdict == Verdict::Approved {
                                 index.insert(sig)?;
                                 pool.audit.retained += 1;

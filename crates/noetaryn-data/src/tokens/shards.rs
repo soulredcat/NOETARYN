@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Token shards of a training pool, bound to the tokenizer's identity and
 //! placed in a knowledge tree (place.rs): every document is placed at its
-//! path automatically, and every shard holds documents of one path. Every
+//! path, with its quality tier, automatically, and every shard holds
+//! documents of one path. Every
 //! document is decoded again and compared with its text before it is
 //! written, so a shard holds only lossless encodings.
 
@@ -18,8 +19,9 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 use super::catalog::{derive, require_admitted};
-use super::place::{Placer, Shelves, BUFFER_BYTES, SHARD_TOKENS};
+use super::place::{Lineage, Placer, Shelves, BUFFER_BYTES, SHARD_TOKENS};
 use super::pool;
+use crate::reference::load_engine;
 use crate::source::Result;
 
 const TRANSFORM: &str = "noetaryn.b1.tokens/2";
@@ -103,9 +105,11 @@ pub async fn tokenize(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, tokeni
     }
     let store = cas.clone();
     require_admitted(db, &[pool, tokenizer]).await?;
+    let lineage = Lineage::of(&cas, &pool)?;
+    let (engine, _) = load_engine(db, &cas, &lineage.reference).await?;
     let (identity, tree, shards, chunks) = tokio::task::spawn_blocking(move || -> Result<_> {
         let bpe = load(&store, &tokenizer, &pool)?;
-        let placer = Placer::from_lineage(&store, &pool)?;
+        let placer = Placer::new(lineage, engine);
         let (tree, shards) = shelve(&store, &bpe, &placer, &pool::shards(&store, &pool, "train")?, jobs)?;
         let chunks = store_chunks(store.as_ref(), &tree)?;
         Ok((bpe.digest(), tree, shards, chunks))

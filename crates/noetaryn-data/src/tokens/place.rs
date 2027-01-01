@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Automatic placement of every document into the knowledge tree
 //! (`noetaryn_store::formats::tree`), from what the pipeline already knows
-//! of it: its form (article or dialogue), then the kind of its source, then
-//! the source itself. Nobody assigns a document to a branch by hand. The
-//! source is found in the pool's own lineage, so a document whose source
-//! is not one of its pool's reviewed raw manifests is refused.
+//! of it: its form (article or dialogue), its quality tier, then the kind of
+//! its source, then the source itself. Nobody assigns a document to a branch
+//! by hand. The source is found in the pool's own lineage, so a document
+//! whose source is not one of its pool's reviewed raw manifests is refused.
+//! The tier is measured again under the admission policy and reference that
+//! admitted the pool, the one reference in its lineage, so it is the tier
+//! the decision ledger recorded for the document.
 //!
 //! Documents of one path are written into token shards of at most
 //! [`SHARD_TOKENS`] tokens, in pool order. Open shards are bounded
@@ -14,12 +17,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use noetaryn_admission::{Engine, Kind};
 use noetaryn_store::formats::tokenshard::{TokenDtype, TokenShardWriter};
 use noetaryn_store::formats::tree::{Facet, TreeBuilder};
 use noetaryn_store::{Digest, LocalCas, ManifestKind, ObjectRef, ObjectStore};
 use noetaryn_text::Document;
 
 use super::pool;
+use crate::reference::FORMAT as REFERENCE_FORMAT;
 use crate::source::Result;
 
 /// Tokens of a full token shard (8 MiB of u16 tokens).
@@ -30,16 +35,19 @@ const RAW_FORMAT: &str = "noetaryn.b1.raw/1";
 /// Pool formats whose parents lead to the raw manifests of their sources.
 const POOL_FORMATS: [&str; 2] = ["noetaryn.b1.pool/1", "noetaryn.b1.split/1"];
 
-/// The source of each raw file a pool's documents may come from.
-pub(super) struct Placer {
+/// What the lineage of a pool says about its documents.
+pub(super) struct Lineage {
     /// Raw file digest: its raw manifest and the source's kind.
     origins: HashMap<Digest, (Digest, String)>,
+    /// The admission reference manifest that admitted the pool.
+    pub reference: Digest,
 }
 
-impl Placer {
-    /// Finds every raw manifest in the lineage of `pool`, through pools only.
-    pub fn from_lineage(cas: &LocalCas, pool: &Digest) -> Result<Self> {
-        let (mut origins, mut seen, mut queue) = (HashMap::new(), BTreeSet::new(), vec![*pool]);
+impl Lineage {
+    /// Finds every raw manifest and the admission reference in the lineage
+    /// of `pool`, through pools only.
+    pub fn of(cas: &LocalCas, pool: &Digest) -> Result<Self> {
+        let (mut origins, mut references, mut seen, mut queue) = (HashMap::new(), BTreeSet::new(), BTreeSet::new(), vec![*pool]);
         while let Some(d) = queue.pop() {
             if !seen.insert(d) {
                 continue;
@@ -49,7 +57,9 @@ impl Placer {
             if m.kind != ManifestKind::Dataset {
                 continue;
             }
-            if format == Some(RAW_FORMAT) {
+            if format == Some(REFERENCE_FORMAT) {
+                references.insert(d);
+            } else if format == Some(RAW_FORMAT) {
                 let raw = m.object_references.iter().find(|r| r.role == "raw").ok_or(format!("raw manifest {d} without its raw file"))?;
                 let kind = m.attributes.get("kind").ok_or(format!("raw manifest {d} without its kind"))?;
                 origins.insert(raw.sha256, (d, kind.clone()));
@@ -60,14 +70,31 @@ impl Placer {
         if origins.is_empty() {
             return Err(format!("the lineage of pool {pool} names no raw source").into());
         }
-        Ok(Self { origins })
+        let mut references = references.into_iter();
+        match (references.next(), references.next()) {
+            (Some(reference), None) => Ok(Self { origins, reference }),
+            _ => Err(format!("the lineage of pool {pool} must name exactly one admission reference").into()),
+        }
+    }
+}
+
+/// Places a pool's documents: its lineage and the engine of its reference.
+pub(super) struct Placer {
+    lineage: Lineage,
+    engine: Engine,
+}
+
+impl Placer {
+    pub fn new(lineage: Lineage, engine: Engine) -> Self {
+        Self { lineage, engine }
     }
 
-    /// The path of `doc`: `form`, `kind` and `source`.
+    /// The path of `doc`: `form`, `tier`, `kind` and `source`.
     pub fn place(&self, doc: &Document) -> Result<Vec<Facet>> {
-        let (raw, kind) = self.origins.get(&doc.source_sha256).ok_or_else(|| format!("document {} comes from no source of its pool", doc.key))?;
-        let form = if doc.body.is_dialogue() { "dialogue" } else { "article" };
-        Ok(vec![Facet::new("form", form)?, Facet::new("kind", kind)?, Facet::new("source", &raw.to_hex())?])
+        let (raw, kind) = self.lineage.origins.get(&doc.source_sha256).ok_or_else(|| format!("document {} comes from no source of its pool", doc.key))?;
+        let (form, unit) = if doc.body.is_dialogue() { ("dialogue", Kind::Dialogue) } else { ("article", Kind::Article) };
+        let tier = self.engine.tier(unit, &self.engine.measure(&doc.body.text()))?;
+        Ok(vec![Facet::new("form", form)?, Facet::new("tier", tier)?, Facet::new("kind", kind)?, Facet::new("source", &raw.to_hex())?])
     }
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The admission engine's reference model as a catalog artifact (ADR-038).
-//! It is fitted under policy `uka-1` on a seeded sample of an admitted
+//! It is fitted under policy `uka-2` on a seeded sample of an admitted
 //! training pool and published as a dataset manifest whose parent is that
 //! pool and whose leaves are the canonical policy and the stored model. A
 //! document is in the sample when its draw value (the first eight bytes,
@@ -22,7 +22,7 @@ use crate::source::Result;
 use crate::tokens::catalog::{derive, require_admitted};
 use crate::tokens::pool::{manifest, records, shards};
 
-const FORMAT: &str = "noetaryn.admission.reference/1";
+pub(crate) const FORMAT: &str = "noetaryn.admission.reference/1";
 const MAX_REFERENCE_BYTES: u64 = 1 << 30;
 
 /// The sample of a reference fit.
@@ -54,7 +54,7 @@ fn sample(cas: &LocalCas, pool: &Digest, o: ReferenceOptions) -> Result<Vec<(u64
     Ok(sampled)
 }
 
-/// Fits, stores and publishes a reference model of policy `uka-1`.
+/// Fits, stores and publishes a reference model of policy `uka-2`.
 pub async fn fit_reference(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o: ReferenceOptions, jobs: usize) -> Result<Value> {
     if jobs == 0 || jobs > available_jobs() || o.per_million == 0 || o.per_million > 1_000_000 {
         return Err("jobs must fit the CPU allocation and per_million must be 1..=1000000".into());
@@ -68,7 +68,7 @@ pub async fn fit_reference(db: &mut Catalog, cas: Arc<LocalCas>, pool: Digest, o
         let units: Vec<_> = texts.iter().map(|(dialogue, text, draw)| Sample {
             kind: if *dialogue { Kind::Dialogue } else { Kind::Article }, text, draw: *draw,
         }).collect();
-        let policy = Policy::uka1();
+        let policy = Policy::uka2();
         let model = Reference::fit(&policy, &units)?;
         Ok((policy, model, sampled.len()))
     })

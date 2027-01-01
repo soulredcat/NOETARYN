@@ -2,6 +2,8 @@
 //! Training pools without the evaluator's hold-out, the reference refit,
 //! tokenizer v2 fitting, token shards and withdrawal through lineage.
 
+use std::collections::BTreeMap;
+use std::io::Read;
 use std::sync::Arc;
 
 use noetaryn_catalog::database::testcluster::TestCluster;
@@ -13,7 +15,7 @@ use noetaryn_store::platform::parallel::available_jobs;
 use noetaryn_store::{Digest, LocalCas, ObjectStore};
 use noetaryn_text::{write_pool, Body, Document, PoolReader};
 use noetaryn_tokenizer::bpe::{Bpe, BOS};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::fixture::{approve, dialogue, fixture, leaves, manifest, plan, published_pool, reference, retained, ARTICLE};
 
@@ -86,16 +88,32 @@ async fn training_pool_tokenizer_and_token_shards() {
     assert_ne!(family, train);
     assert_eq!(tokenize(&mut db, cas.clone(), family, tokenizer, 1).await.unwrap()["documents"], 2);
     let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
-    // Every document was placed automatically at form, kind and source,
-    // and its source is one of the pool's reviewed raw manifests.
+    // Every document was placed automatically at form, tier, kind and
+    // source: its source is one of the pool's reviewed raw manifests, and its
+    // tier the one the decision ledger recorded when the pool admitted it.
     let (tree, shards) = load_tree(cas.as_ref(), leaves(&cas, &root)).unwrap();
-    assert_eq!((tree.root().total.documents, tree.depth(), &tokens["tree"]["depth"]), (2, 3, &json!(3)));
+    assert_eq!((tree.root().total.documents, tree.depth(), &tokens["tree"]["depth"]), (2, 4, &json!(4)));
     let sources: Vec<String> = manifest(&cas, &unsplit).attributes.into_iter().filter(|(k, _)| k.starts_with("source.")).map(|(_, v)| v).collect();
+    let mut recorded: BTreeMap<String, u64> = BTreeMap::new();
+    for r in leaves(&cas, &unsplit).iter().filter(|r| r.role == "decisions") {
+        let mut bytes = Vec::new();
+        cas.open(&r.sha256).unwrap().read_to_end(&mut bytes).unwrap();
+        for row in bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+            let row: Value = serde_json::from_slice(row).unwrap();
+            let id = format!("{}/{}", row["source_sha256"].as_str().unwrap(), row["key"].as_str().unwrap());
+            if row["verdict"] == "APPROVED" && id != held.id() {
+                *recorded.entry(row["tier"].as_str().unwrap().to_owned()).or_default() += 1;
+            }
+        }
+    }
+    let mut placed: BTreeMap<String, u64> = BTreeMap::new();
     for node in tree.nodes().iter().filter(|n| n.own.shards > 0) {
         let names: Vec<&str> = node.path.iter().map(|f| f.name()).collect();
-        assert_eq!(names, ["form", "kind", "source"]);
-        assert!(sources.iter().any(|s| s == node.path[2].value()), "a source of the pool");
+        assert_eq!(names, ["form", "tier", "kind", "source"]);
+        assert!(sources.iter().any(|s| s == node.path[3].value()), "a source of the pool");
+        *placed.entry(node.path[1].value().to_owned()).or_default() += node.own.documents;
     }
+    assert_eq!(recorded, placed, "the tiers of the ledger");
     let mut text = String::new();
     for r in shards {
         let bytes = cas.read_small(&r.sha256, 8 << 20).unwrap();

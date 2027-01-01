@@ -2,7 +2,8 @@
 //! Decisions on corpus units. Every unit is measured on every dimension and
 //! checked against every rule of the policy; a unit is rejected for any
 //! failed rule, quarantined when its claims conflict with admitted ones, and
-//! approved otherwise. Only approved units add their claims to the index.
+//! approved otherwise. Only approved units add their claims to the index, and
+//! every approved unit receives its quality tier.
 
 use serde::{Deserialize, Serialize};
 
@@ -56,11 +57,14 @@ pub struct Decision {
     pub reasons: Vec<String>,
     pub signals: Signals,
     pub claims: ClaimReport,
+    /// The quality tier of an approved unit.
+    pub tier: Option<String>,
 }
 
 /// A unit's measurements before its decision (`Engine::analyze`).
 #[derive(Debug, Clone)]
 pub struct Analysis {
+    kind: Kind,
     reasons: Vec<String>,
     signals: Signals,
     found: Vec<Claim>,
@@ -98,10 +102,9 @@ impl Engine {
         if unit.text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) {
             reasons.push("control".to_string());
         }
-        let signals = Signals::measure(&self.reference, unit.text, self.policy.compression_level);
+        let signals = self.measure(unit.text);
         for (rule, &limit) in self.policy.rules.iter().zip(thresholds) {
-            let value = signals.get(&rule.signal);
-            if (rule.bound == "min" && value < limit) || (rule.bound == "max" && value > limit) {
+            if rule.fails(signals.get(&rule.signal), limit) {
                 reasons.push(rule.signal.clone());
             }
         }
@@ -109,7 +112,21 @@ impl Engine {
         if self.policy.phrases.iter().any(|p| lower.contains(p.as_str())) {
             reasons.push("phrase".into());
         }
-        Ok(Analysis { reasons, signals, found: claims(&self.reference, &self.policy.claims, unit.text) })
+        Ok(Analysis { kind: unit.kind, reasons, signals, found: claims(&self.reference, &self.policy.claims, unit.text) })
+    }
+
+    /// The signals of `text`, as a decision measures them.
+    pub fn measure(&self, text: &str) -> Signals {
+        Signals::measure(&self.reference, text, self.policy.compression_level)
+    }
+
+    /// The quality tier of a unit of `kind` with `signals`: the last tier
+    /// whose rules, and those of every tier before it, the signals pass.
+    pub fn tier(&self, kind: Kind, signals: &Signals) -> Result<&str> {
+        let passed = self.policy.tiers[1..].iter().zip(self.reference.tier_thresholds(kind)?)
+            .take_while(|(tier, limits)| tier.rules.iter().zip(limits.iter()).all(|(rule, &limit)| !rule.fails(signals.get(&rule.signal), limit)))
+            .count();
+        Ok(&self.policy.tiers[passed].name)
     }
 
     /// Decides the next unit from its analysis, against the claims admitted
@@ -118,7 +135,7 @@ impl Engine {
     pub fn commit(&mut self, origin: u32, analysis: Analysis) -> Result<Decision> {
         let id = self.units;
         self.units = self.units.checked_add(1).ok_or("admission unit capacity exceeded")?;
-        let Analysis { mut reasons, signals, found } = analysis;
+        let Analysis { kind, mut reasons, signals, found } = analysis;
         let rules = &self.policy.claims;
         let lookup = self.knowledge.lookup(rules, &found, id, origin);
         let n = found.len() as u32;
@@ -135,8 +152,10 @@ impl Engine {
         if conflict {
             reasons.push("conflict".into());
         }
+        let mut tier = None;
         if verdict == Verdict::Approved {
             self.knowledge.admit(rules, &found, id, origin);
+            tier = Some(self.tier(kind, &signals)?.to_owned());
         }
         Ok(Decision {
             unit: id,
@@ -151,6 +170,7 @@ impl Engine {
                 conflicts: lookup.conflicts,
                 first_match: lookup.first_match,
             },
+            tier,
         })
     }
 

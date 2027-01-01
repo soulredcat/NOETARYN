@@ -8,21 +8,32 @@
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Kind;
-use crate::policy::{Policy, ReferenceParams};
+use crate::policy::{Policy, ReferenceParams, Rule};
 use crate::signals::Signals;
 use crate::Result;
 use noetaryn_store::Digest;
 
 use super::counts::Counts;
 
-/// The thresholds of one policy, per kind and in the order of its rules.
-/// A kind without calibration documents has none and cannot be decided.
+/// The thresholds of one policy, per kind and in the order of its rules, and
+/// of its tiers after the first, each in the order of the tier's rules. A kind
+/// without calibration documents has none and cannot be decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Calibration {
     pub policy: Digest,
     pub documents: [u64; 2],
     pub thresholds: [Option<Vec<f64>>; 2],
+    pub tiers: [Option<Vec<Vec<f64>>>; 2],
+}
+
+/// The values `rules` name at their quantiles of the calibration `signals`.
+fn quantiles(rules: &[Rule], signals: &[Signals]) -> Vec<f64> {
+    rules.iter().map(|rule| {
+        let mut values: Vec<f64> = signals.iter().map(|s| s.get(&rule.signal)).collect();
+        values.sort_by(f64::total_cmp);
+        values[rule.per_mille as usize * (values.len() - 1) / 1000]
+    }).collect()
 }
 
 /// A unit of the reference sample and its caller-supplied draw value.
@@ -65,7 +76,7 @@ impl Reference {
             params: policy.reference.clone(),
             counts,
             function,
-            calibration: Calibration { policy: policy.digest()?, documents: [0; 2], thresholds: [None, None] },
+            calibration: Calibration { policy: policy.digest()?, documents: [0; 2], thresholds: [None, None], tiers: [None, None] },
         };
         let mut measured: [Vec<Signals>; 2] = [vec![], vec![]];
         for s in sample.iter().filter(calibrates) {
@@ -76,12 +87,8 @@ impl Reference {
             if signals.is_empty() {
                 continue;
             }
-            let thresholds = policy.rules.iter().map(|rule| {
-                let mut values: Vec<f64> = signals.iter().map(|s| s.get(&rule.signal)).collect();
-                values.sort_by(f64::total_cmp);
-                values[rule.per_mille as usize * (values.len() - 1) / 1000]
-            });
-            reference.calibration.thresholds[kind] = Some(thresholds.collect());
+            reference.calibration.thresholds[kind] = Some(quantiles(&policy.rules, signals));
+            reference.calibration.tiers[kind] = Some(policy.tiers.iter().skip(1).map(|t| quantiles(&t.rules, signals)).collect());
         }
         Ok(reference)
     }
@@ -98,7 +105,15 @@ impl Reference {
 
     /// Fails unless the model was fitted and calibrated for `policy`.
     pub(crate) fn check(&self, policy: &Policy) -> Result<()> {
-        if self.params != policy.reference || self.calibration.policy != policy.digest()? {
+        let c = &self.calibration;
+        let shaped = (0..2).all(|k| match (&c.thresholds[k], &c.tiers[k]) {
+            (None, None) => c.documents[k] == 0,
+            (Some(rules), Some(tiers)) => rules.len() == policy.rules.len()
+                && tiers.len() + 1 == policy.tiers.len()
+                && tiers.iter().zip(&policy.tiers[1..]).all(|(t, tier)| t.len() == tier.rules.len()),
+            _ => false,
+        });
+        if self.params != policy.reference || c.policy != policy.digest()? || !shaped {
             return Err("the reference model was not calibrated for this policy".into());
         }
         Ok(())
@@ -136,5 +151,10 @@ impl Reference {
     /// The thresholds of `kind`, in rule order.
     pub(crate) fn thresholds(&self, kind: Kind) -> Result<&[f64]> {
         self.calibration.thresholds[kind as usize].as_deref().ok_or_else(|| "the reference has no calibration for this kind".into())
+    }
+
+    /// The thresholds of the tiers after the first for `kind`, in tier order.
+    pub(crate) fn tier_thresholds(&self, kind: Kind) -> Result<&[Vec<f64>]> {
+        self.calibration.tiers[kind as usize].as_deref().ok_or_else(|| "the reference has no calibration for this kind".into())
     }
 }

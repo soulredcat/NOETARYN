@@ -3,7 +3,7 @@
 //! ADR-038). It decides corpus documents and memory records under a pinned
 //! policy, with NOETARYN's own reference model and one index of admitted
 //! claims:
-//! - `policy`: the versioned admission policy and its identity;
+//! - `policy`: the versioned admission policy, its quality tiers and its identity;
 //! - `text`: words and sentences, the units every signal reads;
 //! - `reference`: the hashed unigram and bigram reference model, its fit and
 //!   its calibrated thresholds;
@@ -23,7 +23,7 @@ mod text;
 
 pub use engine::{Analysis, ClaimReport, Decision, Engine, Kind, Unit, Verdict};
 pub use memory::{assess_memory, KnownClaim, MemoryClaim, MemoryDecision, ObjectForm};
-pub use policy::{ClaimRules, Policy, ReferenceParams, Rule};
+pub use policy::{ClaimRules, Policy, ReferenceParams, Rule, Tier};
 pub use reference::{Calibration, Reference, Sample};
 pub use text::{sentences, Sentence};
 pub use signals::Signals;

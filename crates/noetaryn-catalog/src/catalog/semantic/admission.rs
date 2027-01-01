@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Memory admission of a new semantic claim by the knowledge admission
-//! engine under policy `uka-1` (ADR-038). The claim is compared with the
+//! engine under policy `uka-2` (ADR-038). The claim is compared with the
 //! active claims of its scope (subject, relation, context and validity)
 //! while the scope is locked, so concurrent registrations see each other.
 //! A rejected claim is refused; a quarantined one must be registered as
@@ -71,7 +71,7 @@ pub(super) async fn admit(tx: &Transaction<'_>, manifest: Digest, record: &Seman
             validity: validity(c.valid_from_unix_ms, c.valid_until_unix_ms)?, supersedes: c.supersedes,
             form: recorded.get(&c.manifest.to_hex()).copied() },
     })).collect::<Result<Vec<_>, CatalogError>>()?;
-    let policy = Policy::uka1();
+    let policy = Policy::uka2();
     let digest = policy.digest().map_err(|e| semantic_error(e.to_string()))?;
     let text = [&record.subject, &record.relation, &record.object, &record.context].map(String::as_str).join("\n");
     let claim = claim(identity, record)?;

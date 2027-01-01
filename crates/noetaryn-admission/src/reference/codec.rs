@@ -12,7 +12,7 @@ use crate::Result;
 use super::counts::Counts;
 use super::model::{Calibration, Reference};
 
-const MAGIC: &[u8] = b"noetaryn.admission.reference 1\n";
+const MAGIC: &[u8] = b"noetaryn.admission.reference 2\n";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

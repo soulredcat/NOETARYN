@@ -74,14 +74,14 @@ The independent evaluator re-ran A1 from its own seed on 2026-12-22 (docs/evalua
 
 ### Replacement in ingestion
 The engine replaced `en-v1` in `noetaryn-data` on 2026-12-22, and `en-v1` was removed (M5). The A1 harness compared the two, so it left the active tree with `en-v1`; it is reproduced with the binary built from `d361ffc`.
-- **`fit-reference`.** Fits the reference model under policy `uka-1` on a seeded sample of an admitted training pool. It publishes a manifest whose parent is that pool and whose leaves are the canonical policy and the stored model. A reference must calibrate both articles and dialogues.
+- **`fit-reference`.** Fits the reference model under policy `uka-2` on a seeded sample of an admitted training pool. It publishes a manifest whose parent is that pool and whose leaves are the canonical policy and the stored model. A reference must calibrate both articles and dialogues.
 - **`ingest --reference`.** Loads the engine from an admitted reference manifest. Units are decided in source order:
   - structural refusals of the readers (namespace, redirect, markup, message policy, incomplete dialogue) come first;
   - exact and near duplicates of approved documents are next, and name the document they repeat;
   - the engine decides the rest, and only approved documents are retained and indexed for deduplication.
   - **Parallel analysis.** A decision has two parts. The analysis (rule signals, phrases, claim extraction) depends only on the policy and the reference, so `Engine::analyze` runs over batches of 4,096 units on every CPU thread. The commit (deduplication, claim lookup and admission, unit numbering) runs one unit at a time in source order. The decisions are those of sequential ingestion: re-ingesting the 135,690 units of the dialogue sets and the first grounded source gave the identical pool manifest and audit (2026-12-23). Sequential ingestion of Wikipedia used about one CPU core.
 - **Pool lineage.** The pool's parents are its raw manifests and the reference. Its attributes name the policy, the SHA-256 of its canonical form and the reference. A withdrawal anywhere in the reference's lineage stops ingestion, as a withdrawal of a source does.
-- **Decision ledger.** Every unit has one ledger row, approved units included. A row holds the verdict, every reason, every signal, the claim report and the first admitted document that carried one of its claims, but no text.
+- **Decision ledger.** Every unit has one ledger row, approved units included. A row holds the verdict, every reason, every signal, the claim report, the first admitted document that carried one of its claims and an approved unit's quality tier, but no text.
 - **Bootstrap.** The first reference is fitted on the B1 training pool, which `en-v1` admitted; that pool is its recorded parent. A later reference can be refitted from a pool the engine admitted.
 
 ## Frontier research (M2)
@@ -137,6 +137,7 @@ The engine has its own statistical language model. It is fitted only on a seeded
 - **Model.** A hashed word unigram and an interpolated bigram with absolute discounting. Its tables have fixed sizes, and its counts are exact integers, so a refit is byte-identical whatever the thread count.
 - **Function words.** The model's most frequent words are its function words. They replace the hand-written marker list of `en-v1`.
 - **Thresholds.** For every signal the policy names a quantile of the reference sample. The fitted model records the resulting thresholds, so a policy is a rule ("the 1st percentile") and the reference supplies the numbers.
+- **Quality tiers.** Tiers are stated the same way. The first tier has no rules and holds every approved unit. Each later tier adds rules, and an approved unit belongs to the last tier whose rules, and those of every tier before it, it passes. The reference calibrates the tiers with the rules, per kind. Policy `uka-2` keeps the admission rules of `uka-1` and adds two tiers. `high` asks for the 10th percentile and `top` for the 25th in coverage, contextual gain, structure and compression, and for at most the 90th and the 75th in repetition. Length sets no tier, so a short document can reach the top. `tokenize` measures every document again under the pool's one reference, and places it in the knowledge tree under its tier (DATA.md, "The knowledge tree"). A tier becomes a default selection of training only after a comparison of tiers at matched budgets (ADR-030, ADR-031).
 
 ### Unit signals
 | Dimension | Signal | Replaces |
@@ -171,7 +172,7 @@ Claims are sentences of 4–80 words.
   - Sentence splitting is rule-based.
 
 ### Policy and lineage
-- **Policy.** A canonical JSON document (RFC 8785) whose SHA-256 is its identity. It holds the quantiles, the claim thresholds, the provenance phrases and the engine version. A new rule is a new policy, and existing decisions are never rewritten.
+- **Policy.** A canonical JSON document (RFC 8785) whose SHA-256 is its identity. It holds the quantiles, the quality tiers, the claim thresholds, the provenance phrases and the engine version. A new rule is a new policy, and existing decisions are never rewritten.
 - **Reference model.** A derived manifest whose parent is the pool it was fitted from.
 - **Pool manifest.** An admitted pool names the policy and the reference model. Its leaves include the decision ledger, which records the decision, reasons and signals of every unit (including the ones it approves) but no raw text. The catalog records the lineage from raw sources through policy and reference to the admitted pool, its tokenizer and its tokens.
 

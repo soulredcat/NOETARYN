@@ -43,7 +43,7 @@ enum CatalogAction {
         #[arg(long)]
         reference: Digest,
     },
-    /// Fit the admission engine's reference model under policy `uka-1` on a
+    /// Fit the admission engine's reference model under policy `uka-2` on a
     /// seeded sample of a training pool and publish it.
     FitReference {
         #[command(flatten)]

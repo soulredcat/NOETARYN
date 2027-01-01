@@ -54,14 +54,14 @@ async fn full_pipeline_is_repeatable_and_requires_current_review() {
     assert_eq!(audit["reasons"]["exact"], 2);
     assert_eq!((&audit["reasons"]["near"], &audit["reasons"]["namespace"], &audit["reasons"]["message_policy"]), (&json!(1), &json!(1), &json!(2)));
     assert!(audit["reasons"]["coverage"].as_u64().unwrap() >= 1, "the French record is refused: {audit}");
-    assert_eq!((&result["policy"], &result["reference"]), (&json!("uka-1"), &json!(reference)));
+    assert_eq!((&result["policy"], &result["reference"]), (&json!("uka-2"), &json!(reference)));
 
     let digest: Digest = serde_json::from_value(result["manifest"].clone()).unwrap();
     let root = manifest(&cas, &digest);
     assert_eq!(root.parent_digests.len(), 5);
     assert!(root.parent_digests.contains(&reference));
     assert_eq!(root.parent_digests, db.manifest(&digest).await.unwrap().unwrap().parents);
-    assert_eq!((root.attributes["split"].as_str(), root.attributes["admission.policy"].as_str()), ("unsplit", "uka-1"));
+    assert_eq!((root.attributes["split"].as_str(), root.attributes["admission.policy"].as_str()), ("unsplit", "uka-2"));
     assert_eq!(root.attributes["admission.reference"], reference.to_hex());
     assert_eq!(json!(root.attributes["admission.policy_sha256"]), result["policy_sha256"]);
     let mut decisions = vec![];

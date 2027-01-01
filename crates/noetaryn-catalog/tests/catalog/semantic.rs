@@ -332,7 +332,7 @@ async fn memory_admission_refuses_duplicates_and_serializes_conflicts() {
     let review = approval(ReviewStatus::Supported, 120);
     let first = statement(source, "12 fixture items");
     let receipt = c.register_semantic(env.store(), write_record(&env, "admitted", &first), review.clone(), JOBS).await.unwrap();
-    assert_eq!(receipt.admission.as_ref().unwrap().policy, Policy::uka1().digest().unwrap());
+    assert_eq!(receipt.admission.as_ref().unwrap().policy, Policy::uka2().digest().unwrap());
     // The same claim in another record is a duplicate, whatever its review.
     let again = SemanticRecord { observed_unix_ms: first.observed_unix_ms - 1, ..first.clone() };
     for status in [ReviewStatus::Supported, ReviewStatus::Disputed] {

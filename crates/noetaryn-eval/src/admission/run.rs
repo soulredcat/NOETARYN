@@ -19,11 +19,13 @@ use super::draw::{draw, foreign, pool, roles, PER_CLASS};
 use super::report::Scores;
 
 /// The alternative's own policy: only the CCNet threshold, the 95th
-/// percentile of per-word cross-entropy; no phrases and no claim rules.
+/// percentile of per-word cross-entropy; no phrases, no claim rules and no
+/// tier above the first.
 fn alternative_policy() -> Policy {
-    let mut policy = Policy::uka1();
+    let mut policy = Policy::uka2();
     policy.id = "a1-alternative-ccnet".into();
     policy.rules = vec![noetaryn_admission::Rule { signal: "cross_entropy".into(), bound: "max".into(), per_mille: 950 }];
+    policy.tiers.truncate(1);
     policy.phrases.clear();
     policy.claims.novelty_per_mille = 0;
     policy.claims.rare_words = u32::MAX;
@@ -65,7 +67,7 @@ pub fn admission_exam(input: impl BufRead, training_pool: Digest, trees: &[Diges
     let kind = |d: &Document| if d.body.is_dialogue() { Kind::Dialogue } else { Kind::Article };
     let texts: Vec<_> = reference.iter().map(|(v, d)| (kind(d), d.body.text().into_owned(), *v)).collect();
     let sample: Vec<_> = texts.iter().map(|(kind, text, draw)| Sample { kind: *kind, text, draw: *draw }).collect();
-    let (uka, uka_facts) = engine(Policy::uka1(), &sample)?;
+    let (uka, uka_facts) = engine(Policy::uka2(), &sample)?;
     let (alternative, alternative_facts) = engine(alternative_policy(), &sample)?;
     let roles = roles(exam)?;
     let mut origins: BTreeMap<Digest, u32> = BTreeMap::new();
