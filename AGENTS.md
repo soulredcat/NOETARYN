@@ -85,15 +85,16 @@ removed folder loses its row.
 | `crates/noetaryn-cli/src/bench/` | Storage benchmark: meter, host description, phases |
 | `crates/noetaryn-cli/tests/` | End-to-end tests of the binary |
 | `crates/noetaryn-data/` | Crate for offline B1 corpus ingestion and tokenization |
-| `crates/noetaryn-data/src/` | Local intake, rights checks, dialogue, admission of every unit by the knowledge admission engine and its published reference model, deduplication, sharding, the decision ledger, catalog publication, the pool stream and subject labels from Wikipedia's category links |
-| `crates/noetaryn-data/src/tokens/` | Training pools: the pool without the evaluator's hold-out, tokenizer v2 fitting on a seeded sample, token shards placed in the knowledge tree by form, quality tier and source, rights of derived objects |
+| `crates/noetaryn-data/src/` | Command arguments, local intake, rights checks, dialogue, admission of every unit by the knowledge admission engine and its published reference model, deduplication, sharding, the decision ledger, catalog publication and the pool stream |
+| `crates/noetaryn-data/src/subjects/` | Subject labels from the category links of a Wikipedia dump, the placer fitted on a training pool's labeled documents and certified on others, and the published placement that tokenization reads |
+| `crates/noetaryn-data/src/tokens/` | Training pools: the pool without the evaluator's hold-out, tokenizer v2 fitting on a seeded sample, token shards placed in the knowledge tree by form, subject, quality tier and source, rights of derived objects |
 | `crates/noetaryn-text/` | Crate: normalized English documents shared by ingestion and the independent evaluator |
 | `crates/noetaryn-text/src/` | Document records and content identity, near-duplicate detection with compressed scratch storage, verified pool streams |
 | `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages, wikitext normalization and the category links of raw pages |
 | `crates/noetaryn-data/tests/` | Integration test suites of the crate |
-| `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, subject labels, recovery and throughput on generated fixtures |
+| `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, subject labels and placement, recovery and throughput on generated fixtures |
 | `crates/noetaryn-place/` | Crate: subject placement in the knowledge tree |
-| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed features, the linear baseline placer and the certified threshold per group |
+| `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed features, the linear baseline placer, the certified threshold per group, the stored placer and the placement policy |
 | `crates/noetaryn-admission/` | Crate: the Unified Knowledge Admission Engine (ADR-038) |
 | `crates/noetaryn-admission/src/` | Library root, versioned admission policies with their quality tiers, words and sentences, unit signals, canonical claims, the admitted-claim index, corpus and memory decisions |
 | `crates/noetaryn-admission/src/reference/` | NOETARYN's own reference language model: exact hashed counts, calibrated policy and tier thresholds, stored form |

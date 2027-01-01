@@ -40,7 +40,7 @@ impl LinearConfig {
         Self { buckets: 1 << 18, max_words: 512, epochs: 4, rate_per_million: 500_000, seed }
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !self.buckets.is_power_of_two() || !(1 << 8..=1 << 24).contains(&self.buckets) || self.max_words == 0 || !(1..=64).contains(&self.epochs) || !(1..=10_000_000).contains(&self.rate_per_million) {
             return Err("linear placer: buckets must be a power of two in 2^8..2^24, words and the step positive, epochs 1..64".into());
         }
@@ -113,33 +113,21 @@ pub struct Linear {
 }
 
 impl Linear {
-    /// Trains on `(text, subject)` pairs.
-    pub fn fit(h: &Hierarchy, config: LinearConfig, documents: &[(&str, usize)]) -> Result<Self> {
+    /// An untrained placer: one classifier for the root, then one for every
+    /// subject with children in tree order, with zero weights.
+    pub(crate) fn empty(h: &Hierarchy, config: LinearConfig) -> Result<Self> {
         config.validate()?;
-        let x: Vec<Vec<(u32, f32)>> = documents.par_iter().map(|(text, _)| features(text, config.buckets, config.max_words)).collect();
         let mut nodes: Vec<Option<usize>> = vec![None];
         nodes.extend((0..h.parent.len()).filter(|&n| !h.children[n].is_empty()).map(Some));
         let heads: Vec<Head> = nodes
-            .par_iter()
-            .enumerate()
-            .map(|(i, &node)| {
+            .into_iter()
+            .map(|node| {
                 let mut classes: Vec<Option<usize>> = node.map_or(&h.fields, |n| &h.children[n]).iter().copied().map(Some).collect();
                 if node.is_some() {
                     classes.push(None);
                 }
-                let class_of = |gold: usize| -> Option<usize> {
-                    let below: Vec<usize> = h.ancestors(gold).collect();
-                    match node {
-                        Some(n) if gold == n => classes.iter().position(Option::is_none),
-                        Some(n) => below.iter().position(|&a| a == n).and_then(|p| p.checked_sub(1)).and_then(|p| classes.iter().position(|&c| c == Some(below[p]))),
-                        None => classes.iter().position(|&c| c == below.last().copied()),
-                    }
-                };
-                let examples: Vec<(&[(u32, f32)], usize)> = documents.iter().zip(&x).filter_map(|((_, gold), x)| class_of(*gold).map(|t| (x.as_slice(), t))).collect();
                 let k = classes.len();
-                let mut head = Head { node, classes, weights: vec![0.0; config.buckets as usize * k], bias: vec![0.0; k] };
-                head.train(&examples, &config, noetaryn_random::mix(config.seed ^ i as u64));
-                head
+                Head { node, classes, weights: vec![0.0; config.buckets as usize * k], bias: vec![0.0; k] }
             })
             .collect();
         let mut head_of = vec![None; h.parent.len()];
@@ -149,6 +137,27 @@ impl Linear {
             }
         }
         Ok(Self { config, heads, head_of })
+    }
+
+    /// Trains on `(text, subject)` pairs.
+    pub fn fit(h: &Hierarchy, config: LinearConfig, documents: &[(&str, usize)]) -> Result<Self> {
+        let mut placer = Self::empty(h, config)?;
+        let config = &placer.config;
+        let x: Vec<Vec<(u32, f32)>> = documents.par_iter().map(|(text, _)| features(text, config.buckets, config.max_words)).collect();
+        placer.heads.par_iter_mut().enumerate().for_each(|(i, head)| {
+            let class_of = |gold: usize| -> Option<usize> {
+                let up: Vec<usize> = h.ancestors(gold).collect();
+                let child = match head.node {
+                    Some(n) if gold == n => return head.classes.iter().position(Option::is_none),
+                    Some(n) => up.iter().position(|&a| a == n).and_then(|p| p.checked_sub(1)).map(|p| up[p]),
+                    None => up.last().copied(),
+                };
+                child.and_then(|c| head.classes.iter().position(|&k| k == Some(c)))
+            };
+            let examples: Vec<(&[(u32, f32)], usize)> = documents.iter().zip(&x).filter_map(|((_, gold), x)| class_of(*gold).map(|t| (x.as_slice(), t))).collect();
+            head.train(&examples, config, noetaryn_random::mix(config.seed ^ i as u64));
+        });
+        Ok(placer)
     }
 
     /// The greedy path of `text` from the root, with the probability of each

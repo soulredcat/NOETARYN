@@ -604,6 +604,7 @@ dependencies = [
  "noetaryn-admission",
  "noetaryn-catalog",
  "noetaryn-place",
+ "noetaryn-random",
  "noetaryn-store",
  "noetaryn-text",
  "noetaryn-tokenizer",

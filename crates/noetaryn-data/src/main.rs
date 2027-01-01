@@ -7,120 +7,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use clap::{Args, Parser, Subcommand};
+use clap::Parser;
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_data::{fit_reference, fit_tokenizer, ingest, label_subjects, split, stage, tokenize, FitOptions, Plan, ReferenceOptions};
-use noetaryn_store::platform::{parallel::available_jobs, sys::resource_usage};
+use noetaryn_data::{fit_placer, fit_reference, fit_tokenizer, ingest, label_subjects, split, stage, tokenize, FitOptions, Plan, PlacerOptions, ReferenceOptions};
+use noetaryn_store::platform::sys::resource_usage;
 use noetaryn_store::{Digest, LocalCas};
-use noetaryn_tokenizer::bpe::VOCAB_SIZE;
 use serde_json::json;
 
-#[derive(Debug, Subcommand)]
-enum Action {
-    /// Write a pool to standard output as a verified pool stream, for the
-    /// independent evaluator (`holdout`, `check-pool`). Needs no catalog.
-    ExportPool {
-        #[arg(long)]
-        cas: PathBuf,
-        #[arg(long)]
-        pool: Digest,
-    },
-    #[command(flatten)]
-    Catalog(CatalogAction),
-}
+mod args;
 
-/// Actions that read and publish through the PostgreSQL catalog.
-#[derive(Debug, Subcommand)]
-enum CatalogAction {
-    /// Store the exact inputs and request review under quarantine.
-    Stage(Planned),
-    /// Normalize only admitted, verified CAS objects, decide every unit with
-    /// the admission engine and publish an unsplit pool.
-    Ingest {
-        #[command(flatten)]
-        planned: Planned,
-        /// Digest of the admission reference manifest (`fit-reference`).
-        #[arg(long)]
-        reference: Digest,
-    },
-    /// Label every article of the plan's one Wikipedia dump with a subject of
-    /// subject tree 1, from its category links, and publish the labels.
-    LabelSubjects(Planned),
-    /// Fit the admission engine's reference model under policy `uka-2` on a
-    /// seeded sample of a training pool and publish it.
-    FitReference {
-        #[command(flatten)]
-        common: Common,
-        #[arg(long)]
-        pool: Digest,
-        #[arg(long)]
-        seed: u64,
-        /// Documents sampled per million.
-        #[arg(long)]
-        per_million: u32,
-    },
-    /// Publish the training pool of an unsplit pool without the documents the
-    /// evaluator held out (its `heldout-keys` output).
-    Split {
-        #[command(flatten)]
-        common: Common,
-        #[arg(long)]
-        pool: Digest,
-        #[arg(long)]
-        held_out: PathBuf,
-        /// The identities are a model family's hold-out drawn on this unsplit
-        /// pool of the same sources: its documents and their copies are removed.
-        #[arg(long)]
-        inherited: Option<Digest>,
-    },
-    /// Fit tokenizer v2 on a seeded sample of a training pool and publish it.
-    FitTokenizer {
-        #[command(flatten)]
-        common: Common,
-        #[arg(long)]
-        pool: Digest,
-        #[arg(long)]
-        seed: u64,
-        /// Documents sampled per million.
-        #[arg(long)]
-        per_million: u32,
-        #[arg(long, default_value_t = VOCAB_SIZE)]
-        vocab_size: u32,
-    },
-    /// Encode a training pool with a published tokenizer v2 into token shards.
-    Tokenize {
-        #[command(flatten)]
-        common: Common,
-        #[arg(long)]
-        pool: Digest,
-        /// Digest of the tokenizer manifest.
-        #[arg(long)]
-        tokenizer: Digest,
-    },
-}
-
-#[derive(Debug, Args)]
-struct Common {
-    #[arg(long)]
-    cas: PathBuf,
-    #[arg(long, default_value_t = available_jobs())]
-    jobs: usize,
-}
-
-#[derive(Debug, Args)]
-struct Planned {
-    #[command(flatten)]
-    common: Common,
-    #[arg(long)]
-    plan: PathBuf,
-}
-
-#[derive(Debug, Parser)]
-#[command(version, about)]
-struct Cli {
-    #[command(subcommand)]
-    action: Action,
-}
+use args::{Action, CatalogAction, Cli};
 
 type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -152,6 +48,7 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
         CatalogAction::Split { common, .. }
         | CatalogAction::FitReference { common, .. }
         | CatalogAction::FitTokenizer { common, .. }
+        | CatalogAction::FitPlacer { common, .. }
         | CatalogAction::Tokenize { common, .. } => common,
     };
     let (jobs, cas) = (common.jobs, Arc::new(LocalCas::open(&common.cas, Default::default())?));
@@ -170,7 +67,10 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
         CatalogAction::FitTokenizer { pool, seed, per_million, vocab_size, .. } => {
             fit_tokenizer(&mut db, cas, pool, FitOptions { seed, per_million, vocab_size }, jobs).await?
         }
-        CatalogAction::Tokenize { pool, tokenizer, .. } => tokenize(&mut db, cas, pool, tokenizer, jobs).await?,
+        CatalogAction::FitPlacer { labels, pool, seed, per_subject, calibration, buckets, .. } => {
+            fit_placer(&mut db, cas, labels, pool, PlacerOptions { seed, per_subject, calibration, buckets }, jobs).await?
+        }
+        CatalogAction::Tokenize { pool, tokenizer, placement, .. } => tokenize(&mut db, cas, pool, tokenizer, placement, jobs).await?,
     })
 }
 

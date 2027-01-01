@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Automatic placement of every document into the knowledge tree
 //! (`noetaryn_store::formats::tree`), from what the pipeline already knows
-//! of it: its form (article or dialogue), its quality tier, then the kind of
+//! of it: its form (article or dialogue), its subject when a certified
+//! placement is given (`noetaryn_place`), its quality tier, then the kind of
 //! its source, then the source itself. Nobody assigns a document to a branch
 //! by hand. The source is found in the pool's own lineage, so a document
 //! whose source is not one of its pool's reviewed raw manifests is refused.
@@ -18,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use noetaryn_admission::{Engine, Kind};
+use noetaryn_place::Placement;
 use noetaryn_store::formats::tokenshard::{TokenDtype, TokenShardWriter};
 use noetaryn_store::formats::tree::{Facet, TreeBuilder};
 use noetaryn_store::{Digest, LocalCas, ManifestKind, ObjectRef, ObjectStore};
@@ -78,23 +80,33 @@ impl Lineage {
     }
 }
 
-/// Places a pool's documents: its lineage and the engine of its reference.
+/// Places a pool's documents: its lineage, the engine of its reference and,
+/// when one is given, a certified subject placement.
 pub(super) struct Placer {
     lineage: Lineage,
     engine: Engine,
+    subjects: Option<Placement>,
 }
 
 impl Placer {
-    pub fn new(lineage: Lineage, engine: Engine) -> Self {
-        Self { lineage, engine }
+    pub fn new(lineage: Lineage, engine: Engine, subjects: Option<Placement>) -> Self {
+        Self { lineage, engine, subjects }
     }
 
-    /// The path of `doc`: `form`, `tier`, `kind` and `source`.
+    /// The path of `doc`: `form`, one `subject` facet per level of its
+    /// placement (or `subject=unplaced`) when there is a placement, then
+    /// `tier`, `kind` and `source`.
     pub fn place(&self, doc: &Document) -> Result<Vec<Facet>> {
         let (raw, kind) = self.lineage.origins.get(&doc.source_sha256).ok_or_else(|| format!("document {} comes from no source of its pool", doc.key))?;
         let (form, unit) = if doc.body.is_dialogue() { ("dialogue", Kind::Dialogue) } else { ("article", Kind::Article) };
-        let tier = self.engine.tier(unit, &self.engine.measure(&doc.body.text()))?;
-        Ok(vec![Facet::new("form", form)?, Facet::new("tier", tier)?, Facet::new("kind", kind)?, Facet::new("source", &raw.to_hex())?])
+        let text = doc.body.text();
+        let mut path = vec![Facet::new("form", form)?];
+        for subject in self.subjects.iter().flat_map(|p| p.place(kind, &text)) {
+            path.push(Facet::new("subject", subject)?);
+        }
+        let tier = self.engine.tier(unit, &self.engine.measure(&text))?;
+        path.extend([Facet::new("tier", tier)?, Facet::new("kind", kind)?, Facet::new("source", &raw.to_hex())?]);
+        Ok(path)
     }
 }
 

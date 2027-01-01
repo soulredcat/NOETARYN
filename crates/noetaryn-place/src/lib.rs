@@ -8,18 +8,23 @@
 //!   categories to subjects and the subject label of every page;
 //! - `features` and `linear`: the baseline placer, linear classifiers over
 //!   hashed words and word pairs;
-//! - `certify`: the certified threshold of a placer, per group of documents.
+//! - `certify`: the certified threshold of a placer, per group of documents;
+//! - `stored` and `policy`: the stored placer, and the placement policy that
+//!   binds a placer, its tree and its certificate by identity.
 
 mod certify;
 mod features;
 mod labels;
 mod linear;
+mod policy;
+mod stored;
 mod subjects;
 mod subjects1;
 
 pub use certify::{certify, placement, Calibrated, Certificate, Group};
 pub use labels::{assign, label, Assigned, Assignment, Graph, Label};
 pub use linear::{Linear, LinearConfig};
+pub use policy::{CertifiedGroup, Placement, PlacementPolicy, POLICY_FORMAT, UNPLACED};
 pub use subjects::{category_name, Hierarchy, LabelRule, Subject, SubjectTree, FORMAT};
 
 /// Errors of this crate.

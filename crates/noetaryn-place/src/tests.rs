@@ -4,10 +4,12 @@
 //! linear placer and the certified threshold.
 
 use noetaryn_random::SplitMix64;
+use noetaryn_store::Digest;
 
 use crate::certify::binomial_cdf;
 use crate::features::features;
-use crate::{assign, category_name, certify, label, placement, Calibrated, Graph, Group, Label, LabelRule, Linear, LinearConfig, Subject, SubjectTree};
+use crate::{assign, category_name, certify, label, placement, Calibrated, CertifiedGroup, Graph, Group, Label, LabelRule, Linear, LinearConfig};
+use crate::{Placement, PlacementPolicy, Subject, SubjectTree, POLICY_FORMAT, UNPLACED};
 
 fn subject(id: &str, parent: Option<&str>, categories: &[&str]) -> Subject {
     Subject { id: id.into(), parent: parent.map(Into::into), categories: categories.iter().map(|&c| c.into()).collect() }
@@ -221,4 +223,39 @@ fn the_certified_threshold_keeps_every_group_within_its_bound() {
     assert!(certify(&h, &all[..10], &[group("all", 10)], 0.05).unwrap().is_none(), "ten documents cannot certify 1%");
     assert!(certify(&h, &items, &[group("all", 10)], 0.05).is_err(), "an unknown group");
     assert!(certify(&h, &all, &[group("all", 0)], 0.05).is_err());
+}
+
+#[test]
+fn stored_placers_and_policies_bind_only_what_they_name() {
+    let tree = small();
+    let h = tree.hierarchy().unwrap();
+    let train = corpus(1, 300);
+    let docs: Vec<(&str, usize)> = train.iter().map(|(t, g)| (t.as_str(), *g)).collect();
+    let config = LinearConfig { buckets: 1 << 10, max_words: 64, epochs: 2, rate_per_million: 500_000, seed: 3 };
+    let placer = Linear::fit(&h, config.clone(), &docs).unwrap();
+    let bytes = placer.encode(&tree).unwrap();
+    assert_eq!(Linear::decode(&bytes, &tree).unwrap(), placer);
+    assert!(Linear::decode(&bytes[..bytes.len() - 1], &tree).is_err());
+    let mut nan = bytes.clone();
+    let end = nan.len();
+    nan[end - 4..].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(Linear::decode(&nan, &tree).is_err(), "weights are finite");
+    let other = SubjectTree { id: "test-2".into(), ..tree.clone() };
+    assert!(Linear::decode(&bytes, &other).is_err(), "trained on another tree");
+
+    let group = CertifiedGroup { name: "all".into(), alpha_per_mille: 10, documents: 300, errors: 0 };
+    let policy = PlacementPolicy {
+        format: POLICY_FORMAT.into(), subjects: tree.id.clone(), subjects_sha256: tree.digest().unwrap(), placer_sha256: Digest::of(&bytes),
+        config, kind: "wikipedia".into(), threshold_per_mille: 0, delta_per_million: 50_000, groups: vec![group], placed: 300,
+    };
+    assert_eq!(PlacementPolicy::parse(&policy.canonical_bytes().unwrap()).unwrap(), policy);
+    let placement = Placement::new(policy.clone(), tree.clone(), &bytes).unwrap();
+    let (text, gold) = &corpus(2, 3)[2];
+    assert_eq!((*gold, placement.place("wikipedia", text)), (2, vec!["a", "a1"]));
+    assert_eq!(placement.place("dolly", text), [UNPLACED], "the certificate covers one source kind");
+    let strict = Placement::new(PlacementPolicy { threshold_per_mille: 1000, ..policy.clone() }, tree.clone(), &bytes).unwrap();
+    assert_eq!(strict.place("wikipedia", text), [UNPLACED]);
+    assert!(Placement::new(policy.clone(), tree.clone(), &nan).is_err(), "another placer");
+    assert!(Placement::new(policy.clone(), other, &bytes).is_err(), "another tree");
+    assert!(PlacementPolicy { groups: vec![], ..policy }.canonical_bytes().is_err());
 }

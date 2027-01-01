@@ -33,7 +33,7 @@ pub struct ReferenceOptions {
     pub per_million: u32,
 }
 
-fn draw(seed: u64, id: &str) -> u64 {
+pub(crate) fn draw(seed: u64, id: &str) -> u64 {
     let d = Digest::of(&[&seed.to_le_bytes()[..], id.as_bytes()].concat());
     u64::from_le_bytes(d.as_bytes()[..8].try_into().expect("eight bytes"))
 }

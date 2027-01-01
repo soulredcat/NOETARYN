@@ -67,10 +67,10 @@ async fn training_pool_tokenizer_and_token_shards() {
     let bpe = Bpe::load(&cas.read_small(&parts[0].sha256, 1 << 20).unwrap(), &cas.read_small(&parts[1].sha256, 1 << 20).unwrap()).unwrap();
     assert_eq!(json!(bpe.digest()), fitted["tokenizer"]);
 
-    assert!(tokenize(&mut db, cas.clone(), unsplit, tokenizer, 1).await.is_err());
-    let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, available_jobs()).await.unwrap();
+    assert!(tokenize(&mut db, cas.clone(), unsplit, tokenizer, None, 1).await.is_err());
+    let tokens = tokenize(&mut db, cas.clone(), train, tokenizer, None, available_jobs()).await.unwrap();
     assert_eq!(tokens["documents"], 2);
-    assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.unwrap()["manifest"], tokens["manifest"]);
+    assert_eq!(tokenize(&mut db, cas.clone(), train, tokenizer, None, 1).await.unwrap()["manifest"], tokens["manifest"]);
     // A pool that continues a family excludes the family's hold-out, read
     // from the pool it was drawn from, and copies of its documents.
     let (other, _) = published_pool(&mut db, &cas, &[Body::Article { text: ARTICLE.into() }, dialogue("Other?", "Other.")], "unsplit").await;
@@ -80,13 +80,13 @@ async fn training_pool_tokenizer_and_token_shards() {
     assert_eq!((&copied["documents"], &copied["held_out_documents"], &copied["held_out_copies"]), (&json!(2), &json!(0), &json!(1)));
     let copied: Digest = serde_json::from_value(copied["manifest"].clone()).unwrap();
     assert_eq!(manifest(&cas, &copied).parent_digests, vec![unsplit, other]);
-    assert!(tokenize(&mut db, cas.clone(), copied, tokenizer, 1).await.is_err(), "a different hold-out");
+    assert!(tokenize(&mut db, cas.clone(), copied, tokenizer, None, 1).await.is_err(), "a different hold-out");
     // The family's tokenizer encodes a pool that inherits the same identities.
     let family = split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), Some(unsplit), 1).await.unwrap();
     assert_eq!((&family["held_out_documents"], &family["held_out_copies"]), (&json!(1), &json!(0)));
     let family: Digest = serde_json::from_value(family["manifest"].clone()).unwrap();
     assert_ne!(family, train);
-    assert_eq!(tokenize(&mut db, cas.clone(), family, tokenizer, 1).await.unwrap()["documents"], 2);
+    assert_eq!(tokenize(&mut db, cas.clone(), family, tokenizer, None, 1).await.unwrap()["documents"], 2);
     let root: Digest = serde_json::from_value(tokens["manifest"].clone()).unwrap();
     // Every document was placed automatically at form, tier, kind and
     // source: its source is one of the pool's reviewed raw manifests, and its
@@ -114,6 +114,26 @@ async fn training_pool_tokenizer_and_token_shards() {
         *placed.entry(node.path[1].value().to_owned()).or_default() += node.own.documents;
     }
     assert_eq!(recorded, placed, "the tiers of the ledger");
+    // With a certified placement, documents of its source kind take their
+    // subject path below the form, and every other document is unplaced.
+    let (_, _, fitted) = crate::placement::placement(&mut db, &cas, dir.path()).await;
+    let placement: Digest = serde_json::from_value(fitted["manifest"].clone()).unwrap();
+    let subjects = crate::placement::load(&cas, &placement);
+    let by_subject = tokenize(&mut db, cas.clone(), train, tokenizer, Some(placement), 1).await.unwrap();
+    let placed_root: Digest = serde_json::from_value(by_subject["manifest"].clone()).unwrap();
+    let placed_manifest = manifest(&cas, &placed_root);
+    let mut parents = vec![train, tokenizer, placement];
+    parents.sort();
+    assert_eq!((&placed_manifest.parent_digests, &placed_manifest.attributes["placement"]), (&parents, &placement.to_hex()));
+    let (placed_tree, _) = load_tree(cas.as_ref(), leaves(&cas, &placed_root)).unwrap();
+    for node in placed_tree.nodes().iter().filter(|n| n.own.shards > 0) {
+        let names: Vec<&str> = node.path.iter().map(|f| f.name()).collect();
+        let values: Vec<&str> = node.path.iter().map(|f| f.value()).collect();
+        let depth = names.len() - 4;
+        assert!(depth >= 1 && names[1..=depth].iter().all(|&n| n == "subject") && names[depth + 1..] == ["tier", "kind", "source"], "{names:?}");
+        let want = if values[0] == "article" { subjects.place(values[depth + 2], ARTICLE) } else { vec!["unplaced"] };
+        assert_eq!(values[1..=depth], want[..], "the subject path of the placement");
+    }
     let mut text = String::new();
     for r in shards {
         let bytes = cas.read_small(&r.sha256, 8 << 20).unwrap();
@@ -137,7 +157,7 @@ async fn training_pool_tokenizer_and_token_shards() {
     }
     assert!(split(&mut db, cas.clone(), unsplit, format!("{}\n", held.id()), None, 1).await.is_err());
     assert!(fit_tokenizer(&mut db, cas.clone(), train, o, 1).await.is_err());
-    assert!(tokenize(&mut db, cas.clone(), train, tokenizer, 1).await.is_err());
+    assert!(tokenize(&mut db, cas.clone(), train, tokenizer, None, 1).await.is_err());
     db.decide_rights(raw_provenance, RightsStatus::Approved, "source reviewed again", "fixture").await.unwrap();
     assert!(db.manifest_admitted(&root).await.unwrap());
 
@@ -153,5 +173,5 @@ async fn training_pool_tokenizer_and_token_shards() {
     };
     let id = db.ensure_provenance(&spec).await.unwrap();
     db.decide_rights(id, RightsStatus::Withdrawn, "withdrawn", "fixture").await.unwrap();
-    assert!(tokenize(&mut db, cas, train, tokenizer, 1).await.is_err());
+    assert!(tokenize(&mut db, cas, train, tokenizer, None, 1).await.is_err());
 }

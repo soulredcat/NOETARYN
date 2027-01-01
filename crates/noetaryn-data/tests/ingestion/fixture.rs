@@ -113,12 +113,17 @@ pub async fn training_pool(db: &mut Catalog, cas: &Arc<LocalCas>, bodies: &[Body
 /// An admitted pool of `bodies` with the given split, published directly.
 pub async fn published_pool(db: &mut Catalog, cas: &Arc<LocalCas>, bodies: &[Body], split: &str) -> (Digest, Vec<i64>) {
     let source_sha256 = Digest::of(b"reference fixture");
+    let docs: Vec<Document> = bodies.iter().enumerate().map(|(n, body)| Document { source_sha256, key: n.to_string(), content_sha256: body.digest(), body: body.clone() }).collect();
+    document_pool(db, cas, &docs, split).await
+}
+
+/// An admitted pool of `docs` with the given split, published directly.
+pub async fn document_pool(db: &mut Catalog, cas: &Arc<LocalCas>, docs: &[Document], split: &str) -> (Digest, Vec<i64>) {
     let mut shards: Vec<(&str, Vec<u8>)> = vec![];
     for kind in ["articles", "dialogues"] {
         let mut shard = vec![];
-        for (n, body) in bodies.iter().enumerate().filter(|(_, b)| b.is_dialogue() == (kind == "dialogues")) {
-            let doc = Document { source_sha256, key: n.to_string(), content_sha256: body.digest(), body: body.clone() };
-            shard.extend(serde_json::to_vec(&doc).unwrap());
+        for doc in docs.iter().filter(|d| d.body.is_dialogue() == (kind == "dialogues")) {
+            shard.extend(serde_json::to_vec(doc).unwrap());
             shard.push(b'\n');
             if shard.len() > SHARD_BYTES {
                 shards.push((kind, std::mem::take(&mut shard)));

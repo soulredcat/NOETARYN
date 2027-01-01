@@ -23,7 +23,8 @@ use crate::pipeline::SHARD;
 use crate::source::{Kind, Plan, Result, Source};
 use crate::wiki::{self, Categorized};
 
-const FORMAT: &str = "noetaryn.subjects.labels/1";
+/// The format of a labels manifest.
+pub(super) const LABELS_FORMAT: &str = "noetaryn.subjects.labels/1";
 
 /// JSON lines stored as Zstandard objects of at most `SHARD` bytes each.
 struct Lines {
@@ -165,7 +166,7 @@ pub async fn label_subjects(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jo
             acquired_at,
             rights_status: RightsStatus::Approved,
             rights_evidence: format!("Inherited B1 rights from reviewed raw manifest {}", raw.digest),
-            transform_version: FORMAT.into(),
+            transform_version: LABELS_FORMAT.into(),
             reviewer: None,
         })
         .await?;
@@ -174,7 +175,7 @@ pub async fn label_subjects(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, jo
         }
     }
     let attributes = BTreeMap::from([
-        ("format".to_string(), FORMAT.to_string()),
+        ("format".to_string(), LABELS_FORMAT.to_string()),
         ("subjects".into(), id.clone()),
         ("subjects.sha256".into(), digest.to_hex()),
         ("rule.hops".into(), rule.hops.to_string()),
