@@ -41,6 +41,7 @@ pub(crate) fn config(steps: Steps) -> BackboneTrainConfig {
         checkpoint_every: 2,
         tokenizer: None,
         corpus: None,
+        mixture: None,
     }
 }
 

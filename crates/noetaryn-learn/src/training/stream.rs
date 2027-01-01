@@ -105,11 +105,31 @@ impl TokenStream {
     /// Tokens `start..start + len` of the stream; the range must lie within it.
     pub fn window(&self, start: usize, len: usize, out: &mut Vec<u32>) {
         out.clear();
+        self.extend(start, len, out);
+    }
+
+    /// Tokens `start..start + len` of the stream read as a cycle, which
+    /// returns to its first document after its last, from any `start` below
+    /// its length, so a stream shorter than a window still fills one.
+    pub fn window_cyclic(&self, start: usize, len: usize, out: &mut Vec<u32>) {
+        assert!(start < self.len(), "window start outside the stream");
+        out.clear();
+        let mut at = start;
+        while out.len() < len {
+            let take = (self.len() - at).min(len - out.len());
+            self.extend(at, take, out);
+            at = 0;
+        }
+    }
+
+    /// Appends tokens `start..start + len` of the stream to `out`.
+    fn extend(&self, start: usize, len: usize, out: &mut Vec<u32>) {
+        let end = out.len() + len;
         let mut doc = self.offsets.partition_point(|&o| o <= start) - 1;
         let mut skip = start - self.offsets[doc];
-        while out.len() < len {
+        while out.len() < end {
             let s = self.order[doc];
-            let take = (s.len as usize - skip).min(len - out.len());
+            let take = (s.len as usize - skip).min(end - out.len());
             let from = s.at as usize + 2 * skip;
             let bytes = &self.segments[s.segment as usize][from..from + 2 * take];
             out.extend(bytes.as_chunks::<2>().0.iter().map(|&c| u32::from(u16::from_le_bytes(c))));

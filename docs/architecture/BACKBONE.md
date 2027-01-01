@@ -168,7 +168,7 @@ A developmental schedule then grows the problem with training:
 - the maximum number of outer steps rises from 1 to T;
 - the sequence length rises to the full context.
 
-The schedule carries hooks for the adaptive curriculum and selective learning of ADR-031. Every term's weight and the schedule are fixed in each experiment's pre-registration.
+The schedule carries hooks for the adaptive curriculum and selective learning of ADR-031. Every term's weight and the schedule are fixed in each experiment's pre-registration. The first of these is the branch mixture (DATA.md, "The branch mixture of training"). A run's configuration may mix the branches of its knowledge tree by a registered rule, with per-branch validation, an exposure ledger and checkpointed state.
 
 ## Implementation technology
 The technology of each component is chosen by measurement: Rust, CUDA, Triton and Python are all admissible.

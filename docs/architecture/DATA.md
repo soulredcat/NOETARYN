@@ -46,6 +46,21 @@ Store original source bytes separately from normalized derivatives and verificat
 
 Design for streaming and incremental verification of independently addressable partitions, bounded parallel workers, reproducible exact and semantic deduplication, deterministic merge/order and checkpointed recovery, using versioned policies and manifests. Future distributed processing must preserve the same logical identities and decisions on billions to trillions of tokens. Measure scale and cost before making capacity claims. The independent evaluator retains control of its examination data and provides the required contamination check without exposing held-out content to the verifier or training candidate. Existing B1 artifacts retain their recorded admission policy and lineage; new evidence-based admission requires its own approved research protocol.
 
+### The branch mixture of training
+
+A backbone run may mix the branches of its knowledge tree instead of sampling one stream of every selected document (docs/research/DATA-MIXTURE.md). Its configuration names the facets that cut the tree into branches, the rule, and the most passes over one branch's tokens:
+
+```json
+"mixture": {"by": ["subject"], "rule": {"kind": "progress", "rate": 1.0, "smoothing": 0.5, "floor": 0.1}, "max_epochs": 4.0}
+```
+
+- **Branch names.** Each facet in `by` takes the value of its next occurrence on a document's path. `["subject"]` gives branches such as `subject=physics`, and `["subject", "subject"]` gives `subject=physics,subject=optics`. A path without the facet gives `(none)`.
+- **Rules.** `natural` gives shares in proportion to tokens, and `stratified` equal shares. `progress` moves shares at every evaluation toward the branches whose validation loss changes most per share of the round, whether falling or rising, and keeps `floor` spread equally.
+- **Cap.** Under every rule, a branch is trained at most `max_epochs` times over its tokens. The excess goes to the others, and a run that cannot fill its windows within the cap is refused.
+- **Windows.** They are allotted by deficit round-robin and read from each branch's stream as a cycle.
+- **Validation and records.** Each evaluation scores every branch's validation documents once; their sum is the run's validation metric. It writes a `mixture` event with every branch's loss, its lowest loss, its exposure (windows, tokens, passes), its share of the round and its next share. The checkpoint keeps the mixture's whole state, and the summary the exposure ledger.
+- **Status.** Mixtures stay opt-in until a pre-registered, matched comparison against `natural` and `stratified` passes (DATA-MIXTURE.md, "The gate").
+
 ### Adaptive selection and curriculum (planned B4)
 
 ADR-031 requires experimental data selection from authorized, admitted documents using evidence quality, reliability, novelty, information density, relevance, diversity, difficulty, knowledge gaps, redundancy, expected learning utility and retention. Version the policy, diagnostic evidence, mixture/curriculum, selected document or passage identities and token-level target selections. Preserve source provenance, foundational knowledge, minority knowledge, linguistic diversity, legitimate disagreement and sufficient repetition. Familiarity and difficulty are learning dimensions, so selection criteria must be tested against sample efficiency, generalization and retention. Any adaptation must use registered permitted observations and reproducible decisions within externally approved resources. Compare conventional and adaptive mixtures under matched token/model and total compute budgets, including the full cost of admission, preparation and verification. The verified foundation for larger privately authorized training requires evidence from smaller experiments.

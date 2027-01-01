@@ -5,6 +5,7 @@ use noetaryn_store::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::backbone::{BackboneConfig, Hybrid, Objective};
+use crate::training::mixture::MixtureConfig;
 use crate::training::{cosine_lr, CorpusInput};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +33,10 @@ pub struct BackboneTrainConfig {
     /// The token manifest and validation split, for corpus data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corpus: Option<CorpusInput>,
+    /// How the run mixes the branches of its knowledge tree; without it, it
+    /// samples windows from one stream of every selected document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixture: Option<MixtureConfig>,
 }
 
 impl BackboneTrainConfig {
@@ -48,6 +53,9 @@ impl BackboneTrainConfig {
         let o = self.optimizer;
         if !unit(o.momentum) || !unit(o.beta1) || !unit(o.beta2) || !positive(o.eps) || !positive(o.grad_clip) || !(0.0..f32::INFINITY).contains(&o.weight_decay) || o.newton_schulz_steps == 0 {
             return Err("optimizer: momentum and betas in [0, 1), eps and clip positive, decay non-negative, at least one Newton-Schulz step".into());
+        }
+        if let Some(m) = &self.mixture {
+            m.validate()?;
         }
         let w = self.objective;
         if !(0.0..f64::INFINITY).contains(&w.entropy) || !(0.0..f64::INFINITY).contains(&w.deep_supervision) {

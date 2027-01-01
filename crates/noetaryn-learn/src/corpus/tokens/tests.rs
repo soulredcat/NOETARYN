@@ -233,3 +233,44 @@ fn only_selected_branches_are_read_and_checked_against_their_tree() {
     let renamed = tree_manifest(&cas, parent, id, TOKENS_FORMAT, placed(), |a| { a.insert("tree.nodes".into(), "1".into()); });
     assert!(take(&["kind=dolly"]).is_ok() && load(&cas, &renamed, &Selection::parse(&["kind=dolly"]).unwrap(), 0, 1, 2).is_err(), "attributes that disagree with the tree");
 }
+
+#[test]
+fn branches_are_cut_at_the_named_facets_with_the_same_split() {
+    let dir = tempfile::tempdir().unwrap();
+    let cas = LocalCas::init(dir.path().join("cas"), CasOptions::default()).unwrap();
+    let mut counts = ChunkCounts::default();
+    texts().iter().for_each(|t| counts.add(t));
+    let bpe = fit(&counts, 280).unwrap();
+    let (id, vocab) = (bpe.digest(), bpe.vocab_size());
+    let parent = tokenizer_manifest(&cas, &bpe);
+    let docs: Vec<Vec<u32>> = texts().iter().map(|t| bpe.encoder().document(t)).collect();
+    let (quantum, d1, t1) = shard(&cas, id, vocab, "articles", &docs[..16]);
+    let (optics, d2, t2) = shard(&cas, id, vocab, "articles", &docs[16..24]);
+    let (organic, d3, t3) = shard(&cas, id, vocab, "articles", &docs[24..40]);
+    let (unplaced, d4, t4) = shard(&cas, id, vocab, "articles", &docs[40..]);
+    let placed = vec![
+        (&["form=article", "subject=physics", "subject=quantum_physics", "tier=top"][..], quantum, d1, t1),
+        (&["form=article", "subject=physics", "subject=optics", "tier=high"][..], optics, d2, t2),
+        (&["form=article", "subject=chemistry", "tier=top"][..], organic, d3, t3),
+        (&["form=article", "subject=unplaced", "tier=top"][..], unplaced, d4, t4),
+    ];
+    let root = tree_manifest(&cas, parent, id, TOKENS_FORMAT, placed, |_| ());
+    let all = Selection::default();
+    let cut = |by: &[&str]| -> Vec<(String, usize, usize)> {
+        let by: Vec<String> = by.iter().map(|s| s.to_string()).collect();
+        let b = load_branches(&cas, &root, &all, &by, 250_000, 3, 2).unwrap();
+        b.branches.iter().map(|b| (b.name.clone(), b.documents, b.valid.docs.len())).collect()
+    };
+    let fields = cut(&["subject"]);
+    let names: Vec<&str> = fields.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names, ["subject=chemistry", "subject=physics", "subject=unplaced"]);
+    let whole = load(&cas, &root, &all, 250_000, 3, 2).unwrap();
+    assert_eq!(fields.iter().map(|(_, d, v)| d + v).sum::<usize>(), 48);
+    assert_eq!((fields.iter().map(|(_, d, _)| d).sum::<usize>(), fields.iter().map(|(_, _, v)| v).sum::<usize>()), (whole.train_documents, whole.valid.docs.len()), "the split of one stream");
+    let subfields = cut(&["subject", "subject"]);
+    let names: Vec<&str> = subfields.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names, ["subject=chemistry,subject=(none)", "subject=physics,subject=optics", "subject=physics,subject=quantum_physics", "subject=unplaced,subject=(none)"]);
+    let by_tier = cut(&["tier", "subject"]);
+    assert_eq!(by_tier[0].0, "tier=high,subject=physics");
+    assert_eq!(by_tier.iter().map(|(_, d, v)| d + v).collect::<Vec<_>>(), [8, 16, 16, 8]);
+}

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `backbone-train`: one training run of the hybrid backbone on the CUDA
 //! engine from a run configuration file, with validation and resumable
-//! checkpoints. The data arguments pin the run's data in its configuration.
+//! checkpoints. The data arguments pin the run's data in its configuration;
+//! a configuration with a `mixture` trains on the branches of its token
+//! manifest under that mixture's rule.
 
 use std::fs;
 use std::io;
@@ -12,13 +14,20 @@ use noetaryn_learn::backbone::BackboneLayout;
 use noetaryn_learn::build_features;
 use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::dataset::emit;
-use noetaryn_learn::training::backbone::{load_backbone_checkpoint, train_backbone, BackboneTrainConfig};
-use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, TrainState};
+use noetaryn_learn::training::backbone::{load_backbone_checkpoint, train_backbone, train_backbone_mixed, BackboneTrainConfig};
+use noetaryn_learn::training::mixture::MixtureState;
+use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, Event, TrainState};
 use noetaryn_store::Digest;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::data::{corpus, corpus_input, invalid, synthetic};
+use super::data::{corpus, corpus_input, invalid, mixed_corpus, synthetic, Data, MixedData};
+
+/// The data of a run: one stream, or the branches of its mixture.
+enum Input {
+    Stream(Data),
+    Mixed(MixedData),
+}
 
 #[derive(Args, Debug)]
 pub(in crate::cli) struct BackboneTrainArgs {
@@ -82,51 +91,76 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
         return Err(invalid("use the run's own synthetic data"));
     }
     let input = corpus_input(pinned, a.tokens, &a.select, a.valid_per_million)?;
-    let data = match (&a.data, &input, &a.cas) {
-        (Some(dir), None, _) => synthetic(dir, a.control, cfg.seed)?,
-        (None, Some(input), Some(cas)) => corpus(cas, input, cfg.seed, threads_or_default(a.threads), false, false)?,
+    let threads = threads_or_default(a.threads);
+    let data = match (&a.data, &input, &a.cas, &cfg.mixture) {
+        (Some(_), _, _, Some(_)) => return Err(invalid("a mixture mixes the branches of a token manifest: give --tokens")),
+        (Some(dir), None, _, None) => Input::Stream(synthetic(dir, a.control, cfg.seed)?),
+        (None, Some(input), Some(cas), None) => Input::Stream(corpus(cas, input, cfg.seed, threads, false, false)?),
+        (None, Some(input), Some(cas), Some(m)) => Input::Mixed(mixed_corpus(cas, input, &m.by, cfg.seed, threads)?),
         _ => return Err(invalid("give --data, or --tokens with --cas")),
     };
+    let (vocab, tokenizer) = match &data {
+        Input::Stream(d) => (d.vocab, d.tokenizer),
+        Input::Mixed(d) => (d.vocab, Some(d.tokenizer)),
+    };
     if resumed.is_none() {
-        cfg.tokenizer = data.tokenizer;
+        cfg.tokenizer = tokenizer;
         cfg.corpus = input;
     }
-    if cfg.backbone.vocab != data.vocab || cfg.tokenizer != data.tokenizer {
+    if cfg.backbone.vocab != vocab || cfg.tokenizer != tokenizer {
         return Err(invalid("the run's vocabulary or tokenizer differs from the data's"));
     }
     cfg.validate().map_err(|e| invalid(&e))?;
-    let (layout, mut state) = match resumed {
-        Some(loaded) => (loaded.layout, loaded.state),
+    let (layout, mut state, mixture) = match resumed {
+        Some(loaded) => (loaded.layout, loaded.state, loaded.mixture),
         None => {
             let layout = BackboneLayout::new(cfg.backbone.clone());
             let state = TrainState::initialized(layout.init(cfg.seed), cfg.seed);
-            (layout, state)
+            let windows = cfg.steps * cfg.batch_sequences as u64;
+            let mixture = match (&data, &cfg.mixture) {
+                (Input::Mixed(d), Some(m)) => Some(MixtureState::new(m, &d.branches, windows, cfg.backbone.ctx).map_err(|e| invalid(&e))?),
+                _ => None,
+            };
+            (layout, state, mixture)
         }
     };
     ensure_checkpoint_room(&ckpt, layout.parameters())?;
     let mut stepper = BackboneStepper::new(a.cuda_device, &layout, cfg.optimizer, cfg.objective, cfg.micro_batch, &state)?;
+    let (documents, stream_tokens) = match &data {
+        Input::Stream(d) => (d.documents, d.stream.len()),
+        Input::Mixed(d) => (d.branches.iter().map(|b| b.documents).sum(), d.branches.iter().map(|b| b.train.len()).sum()),
+    };
     let mut run = json!({
         "format": "noetaryn.backbone-training-run",
         "format_version": 1,
         "train_config": cfg,
         "parameters": layout.parameters(),
-        "documents": data.documents,
-        "stream_tokens": data.stream.len(),
+        "documents": documents,
+        "stream_tokens": stream_tokens,
         "backend": format!("cuda:{} FP32 prototype engine", a.cuda_device),
         "build_features": build_features(),
         "resumed_from_step": state.step,
     });
-    if let (Some(fields), Value::Object(extra)) = (run.as_object_mut(), data.record) {
+    let record = match &data {
+        Input::Stream(d) => d.record.clone(),
+        Input::Mixed(d) => d.record.clone(),
+    };
+    if let (Some(fields), Value::Object(extra)) = (run.as_object_mut(), record) {
         fields.extend(extra);
     }
     write_json(&a.out.join(format!("run-from-{}.json", state.step)), &run)?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(a.out.join("log.jsonl"))?;
     let mut stderr = io::stderr();
     let stop_at = a.stop_at.unwrap_or(u64::MAX);
-    let summary = train_backbone(&cfg, &layout, &data.stream, &data.valid, &mut state, &mut stepper, stop_at, Some(&ckpt), |e| {
+    let on_event = |e: &Event| {
         emit(&mut log, e)?;
         emit(&mut stderr, e)
-    })?;
+    };
+    let summary = match (&data, mixture) {
+        (Input::Stream(d), _) => train_backbone(&cfg, &layout, &d.stream, &d.valid, &mut state, &mut stepper, stop_at, Some(&ckpt), on_event)?,
+        (Input::Mixed(d), Some(mut m)) => train_backbone_mixed(&cfg, &layout, &d.branches, &mut m, &mut state, &mut stepper, stop_at, Some(&ckpt), on_event)?,
+        (Input::Mixed(_), None) => return Err(invalid("the checkpoint keeps no mixture state")),
+    };
     let mut out = serde_json::to_value(&summary).map_err(io::Error::other)?;
     out["peak_rss_bytes"] = json!(peak_rss_bytes());
     out["checkpoint_sha256"] = json!(Digest::of(&fs::read(&ckpt)?).to_hex());

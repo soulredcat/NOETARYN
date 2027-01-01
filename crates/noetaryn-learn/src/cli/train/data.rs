@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The data of a training run: a synthetic dataset (tokenizer v1) or the
 //! selected branches of a published token manifest (tokenizer v2) whose
-//! catalog admission is checked first.
+//! catalog admission is checked first, as one stream or as the branches of
+//! a mixture.
 
 use std::io;
 use std::path::Path;
@@ -9,6 +10,7 @@ use std::path::Path;
 use noetaryn_catalog::{Catalog, ConnectionSpec};
 use noetaryn_learn::corpus::{dataset, gate_data, tokenizer, tokens};
 use noetaryn_learn::evaluation::scoring::TokenDocs;
+use noetaryn_learn::training::mixture::Branch;
 use noetaryn_learn::training::{CorpusInput, TokenStream};
 use noetaryn_store::formats::tree::Selection;
 use noetaryn_store::{Digest, LocalCas};
@@ -112,5 +114,36 @@ pub(super) fn corpus(cas: &Path, input: &CorpusInput, seed: u64, threads: usize,
         documents: c.train_documents,
         vocab: c.tokenizer.vocab_size() as usize,
         tokenizer: Some(identity),
+    })
+}
+
+/// The branches of a mixed run and what its run record says about them.
+pub(super) struct MixedData {
+    pub(super) branches: Vec<Branch>,
+    pub(super) vocab: usize,
+    pub(super) tokenizer: Digest,
+    pub(super) record: Value,
+}
+
+/// The branches of the token input of a mixed run, cut at the facets `by`.
+pub(super) fn mixed_corpus(cas: &Path, input: &CorpusInput, by: &[String], seed: u64, threads: usize) -> io::Result<MixedData> {
+    require_corpus_admission(&input.token_manifest)?;
+    let cas = LocalCas::open(cas, Default::default()).map_err(io::Error::other)?;
+    let c = tokens::load_branches(&cas, &input.token_manifest, &input.selection, by, input.valid_per_million, seed, threads)?;
+    let identity = c.tokenizer.digest();
+    let described: Vec<Value> = c.branches.iter().map(|b| json!({
+        "name": b.name, "documents": b.documents, "stream_tokens": b.train.len(), "valid_documents": b.valid.docs.len(), "valid_bytes": b.valid.bytes,
+    })).collect();
+    Ok(MixedData {
+        record: json!({
+            "token_manifest": input.token_manifest.to_hex(),
+            "tokenizer": identity.to_hex(),
+            "branches": c.selected,
+            "valid_per_million": input.valid_per_million,
+            "mixture_branches": described,
+        }),
+        vocab: c.tokenizer.vocab_size() as usize,
+        tokenizer: identity,
+        branches: c.branches,
     })
 }

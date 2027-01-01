@@ -115,7 +115,7 @@ removed folder loses its row.
 | `crates/noetaryn-learn/src/cli/` | The `noetaryn-learn` binary: one module per command, arguments, shared helpers |
 | `crates/noetaryn-learn/src/cli/gpu_check/` | Generated numerical diagnostics and throughput measurements of the CUDA engine |
 | `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1, and the gate datasets a stage 7 gate trains on |
-| `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, assistant-answer windows |
+| `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, branches of a mixture cut at named facets, assistant-answer windows |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
 | `crates/noetaryn-learn/src/corpus/gates/` | Task generators of the stage 7 gates: bioS-form biographies, plasticity streams, synthetic recall in token ids, variable tracking, group state tracking, needles with near-duplicate distractors, grounded conversations and the training family's question wordings; multi-turn tasks and puzzles in subfolders |
 | `crates/noetaryn-learn/src/corpus/gates/turns/` | Multi-turn tasks of the working-state gate: bAbI's task forms spread over turns, goal-oriented dialogue in the bAbI dialog form, and both as documents whose turns a separator closes |
@@ -135,8 +135,9 @@ removed folder loses its row.
 | `crates/noetaryn-learn/src/compute/cuda/backbone/kernels/` | The engine's NVRTC kernels: row operations and the objective, the tiled attention core, the Gated DeltaNet-2 convolution, and the chunkwise recurrence and its adjoint over their shared chunk trees |
 | `crates/noetaryn-learn/src/compute/cuda/muon/` | The backbone's Muon/AdamW hybrid update on the device (FP32 Newton–Schulz products) and its parity check against the CPU reference |
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
-| `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend, validation in bits per byte, and resumable checkpoints |
+| `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend from one stream or a branch mixture, validation in bits per byte, and resumable checkpoints |
 | `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |
+| `crates/noetaryn-learn/src/training/mixture/` | The branch mixture of a training run: registered rules (natural, stratified, learning progress), epoch caps, deficit round-robin allotment, the exposure ledger and its checkpointed state |
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring of both families (the backbone's reference scorer under its exit rule), the one reader of frozen candidates of either family, explicit target windows, interval statistics and pre-registered verdict rules |
 | `crates/noetaryn-learn/src/support/` | Shared utilities: seeded random numbers |
 | `crates/noetaryn/` | Crate: the `noetaryn` command line over frozen checkpoints (local only) |

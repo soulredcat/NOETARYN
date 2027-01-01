@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The deterministic training loop of the backbone and its validation.
+//! The deterministic training loop of the backbone and its validation, over
+//! one stream or the branches of a mixture (mixed.rs).
 
 use std::io;
 use std::path::Path;
@@ -11,9 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::backbone::{BackboneLayout, Loss};
 use crate::evaluation::scoring::{LanguageMetrics, TokenDocs};
 use crate::evaluation::windows::sliding_windows;
+use crate::training::mixture::{Exposure, MixtureState};
 use crate::training::{Event, StepRecord, TokenStream, TrainState, ValidRecord, IGNORE_TARGET};
 
-use super::{save_backbone_checkpoint, BackboneTrainConfig};
+use super::{save_mixed_checkpoint, BackboneTrainConfig};
 
 /// A compute backend of backbone training.
 pub trait BackboneBackend {
@@ -42,6 +44,10 @@ pub struct BackboneSummary {
     /// Exit-weighted next-token loss (nats) of the last batch.
     pub final_train_loss: f64,
     pub final_valid: Option<LanguageMetrics>,
+    /// The exposure ledger of a mixed run: every branch and what it was
+    /// trained on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<Vec<(String, Exposure)>>,
 }
 
 fn invalid_data(msg: &str) -> io::Error {
@@ -63,20 +69,64 @@ pub fn train_backbone(
     checkpoint: Option<&Path>,
     mut on_event: impl FnMut(&Event) -> io::Result<()>,
 ) -> io::Result<BackboneSummary> {
-    let (target, ctx) = (stop_at.min(cfg.steps), cfg.backbone.ctx);
-    let span = ctx + 1;
-    if stream.len() <= span {
+    if stream.len() <= cfg.backbone.ctx + 1 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "token stream shorter than one window"));
     }
+    train_loop(cfg, layout, &mut Stream { stream, valid }, state, backend, stop_at, checkpoint, &mut on_event)
+}
+
+/// Where the windows of a run come from and how it is validated.
+pub(super) trait Source {
+    /// Fills `windows` with windows of `span` tokens drawn by `state`.
+    fn fill(&mut self, state: &mut TrainState, windows: &mut [Vec<u32>], span: usize);
+    /// Validation at `step`, with `windows` windows still to come.
+    fn validate(&mut self, backend: &mut dyn BackboneBackend, cfg: &BackboneTrainConfig, step: u64, windows: u64, on_event: &mut dyn FnMut(&Event) -> io::Result<()>) -> io::Result<LanguageMetrics>;
+    /// The mixture state a checkpoint keeps.
+    fn mixture(&self) -> Option<&MixtureState>;
+}
+
+/// One stream with its validation documents.
+struct Stream<'a> {
+    stream: &'a TokenStream,
+    valid: &'a TokenDocs,
+}
+
+impl Source for Stream<'_> {
+    fn fill(&mut self, state: &mut TrainState, windows: &mut [Vec<u32>], span: usize) {
+        for w in windows {
+            self.stream.window(state.sampler.index(self.stream.len() - span + 1), span, w);
+        }
+    }
+
+    fn validate(&mut self, backend: &mut dyn BackboneBackend, cfg: &BackboneTrainConfig, _: u64, _: u64, _: &mut dyn FnMut(&Event) -> io::Result<()>) -> io::Result<LanguageMetrics> {
+        backbone_language(backend, cfg.backbone.ctx, cfg.micro_batch, self.valid)
+    }
+
+    fn mixture(&self) -> Option<&MixtureState> {
+        None
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn train_loop(
+    cfg: &BackboneTrainConfig,
+    layout: &BackboneLayout,
+    source: &mut dyn Source,
+    state: &mut TrainState,
+    backend: &mut dyn BackboneBackend,
+    stop_at: u64,
+    checkpoint: Option<&Path>,
+    on_event: &mut dyn FnMut(&Event) -> io::Result<()>,
+) -> io::Result<BackboneSummary> {
+    let (target, ctx) = (stop_at.min(cfg.steps), cfg.backbone.ctx);
+    let span = ctx + 1;
     let tokens_per_step = (cfg.batch_sequences * ctx) as u64;
     let (start_step, started) = (state.step, Instant::now());
     let (mut window_started, mut window_tokens) = (Instant::now(), 0u64);
     let (mut last_loss, mut final_valid) = (f64::NAN, None);
     let mut windows = vec![Vec::with_capacity(span); cfg.batch_sequences];
     while state.step < target {
-        for w in &mut windows {
-            stream.window(state.sampler.index(stream.len() - span + 1), span, w);
-        }
+        source.fill(state, &mut windows, span);
         let lr = cfg.lr_at(state.step);
         let (loss, grad_norm) = backend.step(&windows, state.step, lr)?;
         let loss = loss.nll / loss.count.max(1) as f64;
@@ -93,7 +143,8 @@ pub fn train_backbone(
             (window_started, window_tokens) = (Instant::now(), 0);
         }
         if due(cfg.eval_every) {
-            let metrics = backbone_language(backend, ctx, cfg.micro_batch, valid)?;
+            let remaining = (cfg.steps - step) * cfg.batch_sequences as u64;
+            let metrics = source.validate(backend, cfg, step, remaining, on_event)?;
             if !metrics.bits_per_byte.is_finite() {
                 return Err(invalid_data("nonfinite validation metric"));
             }
@@ -102,7 +153,7 @@ pub fn train_backbone(
         }
         if let Some(path) = checkpoint.filter(|_| due(cfg.checkpoint_every)) {
             backend.sync(state)?;
-            let sha256 = save_backbone_checkpoint(path, cfg, layout, state)?;
+            let sha256 = save_mixed_checkpoint(path, cfg, layout, state, source.mixture())?;
             on_event(&Event::Checkpoint { step, sha256 })?;
         }
     }
@@ -119,6 +170,7 @@ pub fn train_backbone(
         tokens_per_second: tokens_trained as f64 / seconds.max(1e-9),
         final_train_loss: last_loss,
         final_valid,
+        exposure: source.mixture().map(|m| m.names.iter().cloned().zip(m.exposure.iter().copied()).collect()),
     })
 }
 

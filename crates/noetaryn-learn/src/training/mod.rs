@@ -7,10 +7,13 @@
 //! training, [`crate::compute::cpu::reference`] for verification. Checkpoints carry
 //! parameters, optimizer moments, step and the data-sampler state, so a
 //! resumed run continues the same trajectory bit for bit on the same backend.
+//! A run may mix the branches of its knowledge tree by a registered rule
+//! ([`mixture`]).
 
 pub mod backbone;
 mod batch;
 mod checkpoint;
+pub mod mixture;
 mod packed;
 mod run;
 mod state;

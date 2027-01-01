@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reading a token manifest from the CAS: tokenizer, knowledge tree, the
-//! shards of the selected branches, validation split.
+//! shards of the selected branches, validation split, and the same grouped
+//! into the branches of a training mixture.
 
+use std::collections::BTreeMap;
 use std::io;
 
 use noetaryn_store::formats::tokenshard::{TokenDtype, TokenShard, HEADER_BYTES};
-use noetaryn_store::formats::tree::{load_tree, Counts, Selection, Tree, TREE_FORMAT};
+use noetaryn_store::formats::tree::{load_tree, Counts, Facet, Selection, Tree, TREE_FORMAT};
 use noetaryn_store::manifest::{walk_leaves, MAX_MANIFEST_BYTES};
 use noetaryn_store::{Digest, LocalCas, MappedObject, Manifest, ManifestKind, ObjectRef, ObjectStore};
 use noetaryn_tokenizer::bpe::Bpe;
 
 use crate::compute::cpu::parallel::par_map;
 use crate::evaluation::scoring::TokenDocs;
+use crate::training::mixture::Branch;
 use crate::training::{DocumentSpan, TokenBytes, TokenStream};
 
 use super::assistant_ranges;
@@ -121,7 +124,15 @@ fn tree_of(cas: &LocalCas, root: &Manifest) -> io::Result<(Tree, Vec<ObjectRef>)
     Ok((tree, shards))
 }
 
-fn load_selected(cas: &LocalCas, tokens: &Digest, selection: &Selection, valid_per_million: u32, seed: u64, threads: usize, dialogue_only: bool) -> io::Result<CorpusTokens> {
+/// The verified shards of the selected branches of a token manifest, each
+/// with the path of its node, and what the selection took.
+struct Selected {
+    bpe: Bpe,
+    shards: Vec<(Vec<Facet>, Shard)>,
+    branches: Branches,
+}
+
+fn read_selected(cas: &LocalCas, tokens: &Digest, selection: &Selection, valid_per_million: u32, threads: usize, dialogue_only: bool) -> io::Result<Selected> {
     if valid_per_million > 1_000_000 {
         return Err(bad("valid_per_million must be at most 1000000"));
     }
@@ -143,8 +154,8 @@ fn load_selected(cas: &LocalCas, tokens: &Digest, selection: &Selection, valid_p
     }
     let (tree, shards) = tree_of(cas, &root)?;
     let (nodes, selected) = selection.nodes(&tree).map_err(|e| bad(e.to_string()))?;
-    let leaves: Vec<&ObjectRef> = nodes.iter().flat_map(|n| &shards[n.own_shards().start as usize..n.own_shards().end as usize]).collect();
-    let read = |leaf: &&ObjectRef| -> io::Result<Shard> {
+    let leaves: Vec<(&[Facet], &ObjectRef)> = nodes.iter().flat_map(|n| shards[n.own_shards().start as usize..n.own_shards().end as usize].iter().map(|l| (n.path.as_slice(), l))).collect();
+    let read = |leaf: &ObjectRef| -> io::Result<Shard> {
         let bytes = cas.map_verified(&leaf.sha256).map_err(io::Error::other)?;
         let shard = TokenShard::parse(&bytes).map_err(|e| bad(e.to_string()))?;
         if shard.tokenizer != identity || shard.vocab_size != bpe.vocab_size() || shard.dtype != TokenDtype::U16 {
@@ -178,22 +189,75 @@ fn load_selected(cas: &LocalCas, tokens: &Digest, selection: &Selection, valid_p
         let counts = (shard.document_count, shard.token_count);
         Ok(Shard { bytes, spans, valid, counts })
     };
-    let (mut segments, mut spans, mut valid, mut read_counts) = (Vec::new(), Vec::new(), TokenDocs::default(), (0, 0));
-    for (i, shard) in par_map(&leaves, threads, || (), |(), leaf| read(leaf)).into_iter().enumerate() {
-        let shard = shard?;
+    let mut read_shards = Vec::with_capacity(leaves.len());
+    for ((path, _), shard) in leaves.iter().zip(par_map(&leaves, threads, || (), |(), (_, leaf)| read(leaf))) {
+        read_shards.push((path.to_vec(), shard?));
+    }
+    let read_counts = read_shards.iter().fold((0, 0), |(d, t), (_, s)| (d + s.counts.0, t + s.counts.1));
+    if read_counts != (selected.documents, selected.tokens) {
+        return Err(bad("the selected shards do not hold the documents and tokens their tree records"));
+    }
+    let branches = Branches { selection: selection.clone(), nodes: tree.nodes().len(), depth: tree.depth(), selected };
+    Ok(Selected { bpe, shards: read_shards, branches })
+}
+
+/// The training stream of `shards` in the order of `seed`, how many
+/// training documents it holds, and their validation documents.
+fn assemble(shards: Vec<Shard>, seed: u64) -> io::Result<(TokenStream, usize, TokenDocs)> {
+    let (mut segments, mut spans, mut valid) = (Vec::new(), Vec::new(), TokenDocs::default());
+    for (i, shard) in shards.into_iter().enumerate() {
         let segment = u32::try_from(i).map_err(|_| bad("too many token shards"))?;
         spans.extend(shard.spans.into_iter().map(|(at, len)| DocumentSpan { segment, len, at }));
         segments.push(TokenBytes::Mapped(shard.bytes));
         valid.docs.extend(shard.valid.docs);
         valid.bytes += shard.valid.bytes;
-        read_counts = (read_counts.0 + shard.counts.0, read_counts.1 + shard.counts.1);
     }
-    if read_counts != (selected.documents, selected.tokens) {
-        return Err(bad("the selected shards do not hold the documents and tokens their tree records"));
+    let documents = spans.len();
+    Ok((TokenStream::new(segments, spans, seed), documents, valid))
+}
+
+fn load_selected(cas: &LocalCas, tokens: &Digest, selection: &Selection, valid_per_million: u32, seed: u64, threads: usize, dialogue_only: bool) -> io::Result<CorpusTokens> {
+    let s = read_selected(cas, tokens, selection, valid_per_million, threads, dialogue_only)?;
+    let (train, train_documents, valid) = assemble(s.shards.into_iter().map(|(_, shard)| shard).collect(), seed)?;
+    Ok(CorpusTokens { tokenizer: s.bpe, train, train_documents, valid, branches: s.branches })
+}
+
+/// The name of the branch of a document at `path` under the facets `by`:
+/// `facet=value` for each, comma-joined, where each repetition of a facet
+/// name takes its next occurrence on the path and a missing one `(none)`.
+pub fn branch_name(path: &[Facet], by: &[String]) -> String {
+    let named = by.iter().enumerate().map(|(k, name)| {
+        let nth = by[..k].iter().filter(|n| *n == name).count();
+        let value = path.iter().filter(|f| f.name() == name).nth(nth).map_or("(none)", |f| f.value());
+        format!("{name}={value}")
+    });
+    named.collect::<Vec<_>>().join(",")
+}
+
+/// The training documents of the branches `selection` of a token manifest
+/// grouped into mixture branches by the facets `by` (see [`branch_name`]),
+/// in the order of their names, each with its own stream in the order of
+/// `seed` and its validation documents under the same split as [`load`].
+pub fn load_branches(cas: &LocalCas, tokens: &Digest, selection: &Selection, by: &[String], valid_per_million: u32, seed: u64, threads: usize) -> io::Result<CorpusBranches> {
+    let s = read_selected(cas, tokens, selection, valid_per_million, threads, false)?;
+    let mut groups: BTreeMap<String, Vec<Shard>> = BTreeMap::new();
+    for (path, shard) in s.shards {
+        groups.entry(branch_name(&path, by)).or_default().push(shard);
     }
-    let train_documents = spans.len();
-    let branches = Branches { selection: selection.clone(), nodes: tree.nodes().len(), depth: tree.depth(), selected };
-    Ok(CorpusTokens { tokenizer: bpe, train: TokenStream::new(segments, spans, seed), train_documents, valid, branches })
+    let mut branches = Vec::with_capacity(groups.len());
+    for (name, shards) in groups {
+        let (train, documents, valid) = assemble(shards, seed)?;
+        branches.push(Branch { name, train, documents, valid });
+    }
+    Ok(CorpusBranches { tokenizer: s.bpe, branches, selected: s.branches })
+}
+
+/// The mixture branches of a token manifest and what its selection took.
+#[derive(Debug)]
+pub struct CorpusBranches {
+    pub tokenizer: Bpe,
+    pub branches: Vec<Branch>,
+    pub selected: Branches,
 }
 
 /// A verified token shard: its training documents as `(byte, tokens)`, its

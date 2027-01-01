@@ -11,6 +11,7 @@ use crate::corpus::tokenizer;
 use crate::evaluation::scoring::{language_tokens, LanguageMetrics, ModelScorer, TokenDocs};
 use crate::evaluation::windows::dialogue_tokens;
 use crate::model::{Layout, ModelConfig};
+use super::mixture::MixtureRecord;
 use super::StepBatch;
 use crate::support::rng::Rng;
 
@@ -197,6 +198,8 @@ pub struct ValidRecord {
 pub enum Event {
     Step(StepRecord),
     Valid(ValidRecord),
+    /// The branches of a mixed run at an evaluation.
+    Mixture(MixtureRecord),
     Checkpoint { step: u64, sha256: String },
 }
 
