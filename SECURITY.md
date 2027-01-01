@@ -20,4 +20,4 @@ Reports are acknowledged and assessed. Fixes are published in this repository; t
 Only the latest commit of `main` is supported. There are no released binaries.
 
 ## Security boundaries the project maintains
-The candidate system never controls exam data, hidden seeds, evaluation metrics, signing keys, acceptance thresholds, evaluation results or promotion decisions (GOAL.md, section 13). Weight updates happen only in human-authorized research jobs (GOAL.md, section 14).
+The candidate system never controls exam data, hidden seeds, evaluation metrics, signing keys, acceptance thresholds, evaluation results or promotion decisions. Weight updates happen only in human-authorized research jobs.

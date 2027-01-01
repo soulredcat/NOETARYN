@@ -6,7 +6,7 @@ NOETARYN aims to contribute scientifically useful research through reviewed publ
 Credentials and `.env` files; training data; test and evaluation data, including held-out and exam split seeds; model weights, checkpoints and optimizer states; object stores and catalog backups; raw hardware inventory and the hardware specifications of test and development machines (CPU, GPU, memory, storage devices; ADR-020); and anything the owner designates "super core". These stay in the private workspace. Test code and data-generator code are public; the data they produce is not.
 
 ## Licensing
-The material published in this repository is licensed under the Apache License 2.0 (LICENSE, NOTICE; DECISIONS.md ADR-024), from the licensing commit onward. Licensing the public software grants no rights to the separately maintained private materials listed above. Those are not published, and the license does not apply to them.
+The material published in this repository is licensed under the Apache License 2.0 (LICENSE, NOTICE; ADR-024), from the licensing commit onward. Licensing the public software grants no rights to the separately maintained private materials listed above. Those are not published, and the license does not apply to them.
 
 The categories are kept distinct:
 - **Open-source software:** everything in this repository.

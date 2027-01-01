@@ -2,7 +2,7 @@
 
 **Beyond memorization. Towards general intelligence.**
 
-NOETARYN is an independent research initiative investigating artificial general intelligence (AGI) through a brain-inspired cognitive architecture: learning mechanisms, differentiated memory, reasoning, knowledge acquisition and cross-domain generalization. The charter is [GOAL.md](GOAL.md). The long-term research objective is general intelligence, not a claim that AGI has been achieved.
+NOETARYN is an independent research initiative investigating artificial general intelligence (AGI) through a brain-inspired cognitive architecture: learning mechanisms, differentiated memory, reasoning, knowledge acquisition and cross-domain generalization. Its charter, decisions and experiment records up to December 2026 remain in the Git history (commit e1c71db). The long-term research objective is general intelligence, not a claim that AGI has been achieved.
 
 Research explores learning and reasoning from first principles, with locally developed models and evidence-driven evaluation.
 
@@ -13,7 +13,7 @@ Research explores learning and reasoning from first principles, with locally dev
 - Which architectures offer the best measured capability at a given resource budget?
 
 ## Status
-**Early research initiative.** The durable storage and catalog foundation (G0-D), from-scratch neural baselines on a native CUDA backend (G1, G1b) and an independent evaluator are implemented and tested; see PROGRESS.md. No AGI, superintelligence, or trained foundation-model release is claimed. Results will be published selectively when reviewed, with reproducibility details and limitations where appropriate.
+**Early research initiative.** The durable storage and catalog foundation (G0-D), from-scratch neural baselines on a native CUDA backend (G1, G1b) and an independent evaluator are implemented and tested; their records are in the Git history up to commit e1c71db. No AGI, superintelligence, or trained foundation-model release is claimed. Results will be published selectively when reviewed, with reproducibility details and limitations where appropriate.
 
 ## Source code
 Since 2026-12-17 the research source code is developed in this repository (owner decision; see [PUBLICATION.md](PUBLICATION.md)). Credentials, private data, raw hardware inventory and blind evaluation material are never committed here.
@@ -32,7 +32,7 @@ Since 2026-12-17 the research source code is developed in this repository (owner
 | `db/migrations`, `contracts` | SQL schema and storage contract |
 | `noetaryn`, `tests`, `tools` | G0 Python reference harness and contract tests |
 | `docs` | Architecture, storage, data, evaluation, safety, hardware and research gates |
-| `PROGRESS.md`, `EXPERIMENTS.md`, `DECISIONS.md`, `ISSUES.md` | Evidence log, experiments, architecture decisions and open issues |
+| `AGENTS.md` | Instructions for contributors and coding agents, and the folder map that `tools/checks/layout.py` enforces |
 
 Requirements: Rust 1.89+, PostgreSQL 18 client and server tools (`pg_config --bindir` or `NOETARYN_PG_BINDIR`), Python 3.11+. No containers.
 

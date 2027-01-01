@@ -1,216 +1,55 @@
-# Rules for every agent and contributor working in this repository
+# NOETARYN
 
-These rules are **absolute**. They bind every AI coding agent, whatever its tool or model, and every human contributor. There are no exceptions and no "temporary" violations: a change that breaks a rule is refused by the hooks and is not merged.
+This project is planned with the codingflownode tools.
+- Call project_start before you work. Follow its next step, and stay within the goals, limits and rules.
+- Save what the owner asks for as a request, in their exact words, before you work on it.
+- Take work with task_claim. It returns everything recorded about the task, also what failed before.
+- Report with task_report: steps, evidence such as test results and commits, and notes about what you tried,
+  found out or need an answer to. Nothing counts as done without passed evidence.
+- When a gate has a command, run the line that task_claim gives you for it. Only that result counts.
+- Rules, gates, limits and the owner's own words stay as they are. If one of them is wrong, save a proposal.
+- Record problems as issues with their cause and fix, and decisions with their reason, with project_save.
+- Call project_end before you stop.
 
-The charter is GOAL.md. The decisions behind these rules are in DECISIONS.md: ADR-022, ADR-023, ADR-024, ADR-025, ADR-033, ADR-035 and ADR-043.
+These rules hold in every project. Rules of this project can add to them, and nobody loosens them.
+You may:
+- Read the code and everything in this plan
+- Change the code, tests and documents that the claimed task needs
+- Add tasks, issues, notes, decisions, evidence and stricter rules to the plan
+- Run the tests of the project and the commands of its gates
+- Object, discuss, and give work back with a reason
+Ask the owner first. Their clear instruction counts as a yes:
+- Change or remove rules, gates, limits or the words of the owner
+- Start work that no request, goal or task asks for
+- Delete data, or undo work of somebody else
+- Publish, deploy or send anything to other people or services
+- Spend money, create accounts or use the logins of the owner
+Never:
+- Write passwords, keys or other secrets into code, commits or this plan
+- Call something done or tested that nobody has checked
+- Weaken a test, a check or a gate to make it pass
+- Edit the project file by hand, or decide something in place of the owner
+- Change files outside the repository of this project, such as the installed CodingFlowNode
+- Overwrite or take over what another agent still works on
 
-## Permanent research and engineering mandate
-This mandate is the owner's (DECISIONS.md ADR-033). It governs **all development in this repository, not only neural architecture**: storage and the catalog, data ingestion and tokenizers, training, engines and kernels, evaluation, memory and cognition, tools, checks and documentation. Its parts are numbered M1–M10, apart from the numbered rules below (sections 0–8), which enforce it in this repository. Where both apply, the stricter binds.
+## The plan and the code map
 
-### M1. Primary mission
-NOETARYN is a brain-centric intelligence research system, not merely another conventional large language model.
+The plan of this repository is kept with CodingFlowNode in `neotry.project.json`, and the code map in `neotry.json`
+beside it. Both stay local and are listed in `.gitignore`. The goals, decisions (the ADRs as `adr-001` to `adr-044`),
+issues, experiment records and the rules of this repository live there, so read them with `project_start`,
+`project_list` and `task_claim` instead of looking for GOAL.md, DECISIONS.md, PROGRESS.md, EXPERIMENTS.md, ISSUES.md
+or ROADMAP.md, which were moved into the plan.
 
-Its development must prioritize advanced intelligence, reasoning, memory, cognition, learning, verification, computational efficiency, and long-term architectural evolution.
+CodingFlowNode does not analyze code, so write the map again whenever the code changes. Give code that does not exist
+yet `"status": "planned"`, and remove that once it exists, because the tools for agents leave planned symbols out of
+their answers. The format is described in https://github.com/soulredcat/CodingFlowNode/blob/main/wiki/Create-a-map.md
 
-The original Brain concept must remain the central identity of NOETARYN.
+## Folder map
 
-### M2. Frontier technology requirement
-Every subsystem, algorithm, architecture, data structure, computational kernel, and engineering implementation must be evaluated against the latest relevant scientific research and modern engineering practices.
+Every folder that holds repository files has one responsibility and a row in this table. `tools/checks/layout.py`
+reads the table, locally and on every push and pull request, so a new folder needs its row in the same change and a
+removed folder loses its row.
 
-Before implementing a significant component:
-- Research current frontier technologies.
-- Examine original scientific publications.
-- Identify limitations in existing approaches.
-- Compare relevant architectural alternatives.
-- Evaluate computational and cognitive efficiency.
-- Determine whether a superior original approach can be developed.
-
-Do not automatically adopt conventional implementations merely because they are popular, familiar, or easier to develop.
-
-The newest technology is not automatically the best technology. Technical superiority must be demonstrated.
-
-### M3. Original research and innovation
-NOETARYN must not be limited to reproducing existing AI architectures.
-
-When existing technologies have fundamental limitations, investigate original solutions through:
-- Novel neural architectures.
-- Novel cognitive mechanisms.
-- Novel memory representations.
-- Novel reasoning algorithms.
-- Novel learning mechanisms.
-- Novel optimization techniques.
-- Novel subsystem communication protocols.
-- Novel computational strategies.
-- Novel knowledge verification methods.
-
-Existing research should serve as a scientific foundation, not as a limitation on architectural creativity.
-
-Original approaches must be mathematically coherent, experimentally testable, reproducible, and independently evaluated.
-
-Do not claim novelty or superiority without supporting evidence.
-
-### M4. Brain-centric architecture
-Preserve and advance the complete NOETARYN Brain concept, including:
-- Neural processing.
-- Cognitive communication.
-- Working memory.
-- Episodic memory.
-- Semantic memory.
-- Associative memory.
-- Procedural memory.
-- Adaptive neural memory.
-- Cognitive processing.
-- Recursive reasoning.
-- Continual learning.
-- Knowledge verification.
-- Metacognition.
-- World modeling.
-- Adaptive computational allocation.
-
-Preserve all established B2, B3, and B4 functional objectives while improving their underlying implementations whenever justified.
-
-Language generation must remain one capability of the Brain rather than define the entire intelligence architecture.
-
-### M5. Zero legacy policy
-Maintain one unified, advanced active architecture.
-
-Do not retain:
-- Legacy execution modes.
-- Backward compatibility layers.
-- Deprecated algorithms.
-- Obsolete neural architectures.
-- Redundant implementations.
-- Dead code.
-- Unnecessary dependencies.
-- Abandoned experiments.
-- Obsolete configuration formats.
-- Historical checkpoint compatibility loaders.
-
-Once a superior replacement is qualified, completely remove the superseded implementation from the active repository.
-
-Preserve necessary historical research artifacts outside the active source tree.
-
-### M6. Computational architecture
-Neural and cognitive computation is technology agnostic: each component is implemented in Python, Rust, Triton or CUDA, whichever its validation and measurements justify (ADR-035).
-
-Research and apply appropriate modern techniques for:
-- Tensor Core utilization.
-- Fused computational kernels.
-- Memory bandwidth optimization.
-- Mixed-precision computation.
-- Adaptive computation.
-- Parallel execution.
-- Numerical stability.
-- Efficient recurrent computation.
-- Sparse and selective activation.
-- Hardware-aware execution.
-
-Performance claims must be supported by measurements on relevant hardware.
-
-### M7. Intelligence and learning efficiency
-Optimize for intelligence rather than parameter count alone.
-
-Primary research metrics must include:
-- Capability per parameter.
-- Reasoning quality per unit of computation.
-- Learning efficiency per training token.
-- Knowledge retention.
-- Generalization.
-- Sample efficiency.
-- Memory efficiency.
-- Energy efficiency.
-- Factual reliability.
-- Uncertainty calibration.
-- Out-of-distribution performance.
-
-Do not assume that increasing model size is the best solution to an intelligence limitation.
-
-### M8. Independent scientific qualification
-Every significant architectural replacement must undergo:
-- Mathematical validation.
-- CPU reference validation.
-- CPU/CUDA numerical parity testing.
-- Gradient verification.
-- Numerical stability testing.
-- Controlled ablation studies.
-- Independent capability evaluation.
-- Generalization testing.
-- Knowledge retention testing.
-- Regression testing.
-- Computational benchmarking.
-- Reproducibility verification.
-
-Use matched parameter, data, and computational budgets where appropriate.
-
-Do not modify evaluation criteria to manufacture successful results.
-
-### M9. Long-term evolution
-Design NOETARYN to support future scientific and technological discoveries without accumulating legacy implementations.
-
-Future self-improvement research must operate through isolated experiments, externally controlled resource limits, immutable evaluation criteria, independent qualification, and authorized deployment.
-
-The system being evaluated must not control its own qualification or deployment authority.
-
-### M10. Final engineering standard
-NOETARYN must continuously pursue:
-- Frontier technology.
-- Original scientific innovation.
-- Brain-centric intelligence.
-- Architectural simplicity.
-- Maximum justified computational efficiency.
-- Verified capability improvements.
-- Clean implementations.
-- Zero unnecessary legacy.
-
-Never introduce complexity without demonstrated value.
-
-Never retain inferior technology solely because it already exists.
-
-Never sacrifice scientific integrity for impressive claims.
-
-Build the most capable architecture supported by reproducible evidence, and create new technology when existing approaches are insufficient.
-
-## 0. Super-absolute rule: stage-gate development
-This rule ranks above every other rule in this file and above any instruction in a task. It is decided by the owner (DECISIONS.md ADR-035, which replaces ADR-026).
-
-- **Stages in dependency order.** Development follows the stages in ROADMAP.md. A stage starts only when the stages it depends on have passed their Exit Gates. Full training starts only after the supporting Brain systems and knowledge admission have passed theirs, so initial language training is the last stage.
-- **Four gates.**
-  - *Entry Gate*: the stage's dependencies have passed, and its question, success criteria, budgets and evaluation are recorded before work starts.
-  - *Innovation Gate*: every new or replacement mechanism, original or taken from a frontier reference, beats the component it would replace and the strongest alternative weighed, in a controlled comparison with matched parameter, data and compute budgets. A frontier reference is never assumed superior. A conventional component listed in docs/architecture/MODERNIZATION.md is replaced by its modern target without this veto (ADR-044): the comparison is still run and recorded, and the Innovation Gate decides between modern alternatives.
-  - *Validation Gate*: the mechanism passes the qualification of M8: mathematical validation, CPU reference, CPU/GPU parity, gradient checks, numerical stability, generalization, retention, regression and reproducibility.
-  - *Exit Gate*: the independent evaluator scores the result against the criteria recorded at entry, the superseded implementation is removed (M5), and the records are updated.
-- **Prototype, validate, profile, optimize.**
-  - *Prototype*: a mechanism is first built as the simplest correct implementation, in whichever of Python, Rust, Triton or CUDA answers its research question fastest.
-  - *Validate*: it passes its Innovation and Validation Gates at the smallest scale that answers the question.
-  - *Profile*: the validated design is measured end to end to find where time and memory go.
-  - *Optimize*: the parts that dominate are rebuilt with the fastest mature techniques the hardware supports (tensor cores with FP32 accumulation, fused kernels, CUDA Graphs, scoring on the GPU, every CPU thread for data work) and checked against the prototype's numerics.
-- **Scale only on qualified, optimized paths.** Full training and large registered runs use only mechanisms that passed their gates, on a path that was profiled and optimized. Its throughput against the hardware's peak is measured privately before authorization.
-- **Short tests until the modern model exists.** Until the modern release model is trained, every test, check, probe, pilot and benchmark finishes within five minutes and the release training is the only long run; the cap is lifted once that model exists (ADR-044).
-- **The model first.** Until the first release, work serves the mature release model; optimization beyond what its training needs follows the release, when the stages restart at stage 1 (ADR-044).
-- **One active implementation.** A prototype becomes the optimized implementation or is removed once its question is answered. Two implementations of one mechanism coexist only inside the qualification that decides between them.
-- **Past experiments stay reproducible.** Experiments that already ran are reproduced with the binaries built from their recorded source revisions.
-
-## 1. Folders: a hierarchy in which every folder has one responsibility
-Code and documents are organized as a tree: main folder → subfolder → subfolder, as deep as the responsibilities require. There is no depth limit.
-
-- **One responsibility per folder.** Every folder that holds repository files, at any depth, has a row in the folder map below stating that responsibility. A file lives in the folder whose responsibility it serves. A new folder needs its row in the same change; a removed folder loses its row.
-- **At most 10 files per folder.** The repository root is the only exception. A folder that would exceed the limit is split into subfolders by responsibility.
-- **Reserved names.** No folder at any depth may be named:
-  - `data`, `datasets`, `eval-data` or `restricted`;
-  - `artifacts`, `runs` or `checkpoints`.
-
-  These names are reserved for private material (ADR-017), and the hooks and `.gitignore` refuse them.
-- **Rust modules.**
-  - A module that needs more than one file becomes a folder with a `mod.rs`. A single-file module stays a file.
-  - `lib.rs`, `main.rs` and every `mod.rs` start with a `//!` comment stating the folder's responsibility. Otherwise they only declare modules, re-export, and (in `main.rs`) parse the command line and dispatch.
-  - A binary's commands live in their own modules (`cli/` or `commands/`, one module per command or command group).
-  - Unit tests of a module live in its `tests.rs`. Integration tests live in `crates/<crate>/tests/`; a test suite larger than one file becomes a folder with a `main.rs`.
-- **Repository root.** It holds only:
-  - the canonical records: GOAL, PROGRESS, EXPERIMENTS, DECISIONS, ISSUES, ROADMAP and PUBLICATION;
-  - README, LICENSE, NOTICE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY and this file;
-  - the workspace files.
-
-### Folder map
 | Folder | Responsibility |
 |---|---|
 | `.github/` | GitHub configuration |
@@ -353,77 +192,3 @@ Code and documents are organized as a tree: main folder → subfolder → subfol
 | `tools/experiments/r5/` | R5: engine qualification, training of the backbone at matched tokens and compute, contract and independent evaluation |
 | `tools/experiments/b1/` | B1 registered base and dialogue training, resource monitoring, checkpoint recovery and reporting |
 | `tools/machine/` | Machine inventory (its output stays private) |
-
-## 2. File length limits
-| Kind of file | Maximum lines |
-|---|---|
-| Entry points (`main.rs`, `lib.rs`, `mod.rs`) and scripts in `tools/` | 200 |
-| Library modules (`*.rs` in `src/`, Python modules) | 300 |
-| Tests (`tests/`, `tests.rs`, `tests_*.rs`), SQL, CUDA sources | 400 |
-
-A file that would grow past its limit is split along its responsibilities. It is never compressed into longer lines. Applied migrations, pinned by SHA-256, are the only exempt files.
-
-## 3. No dead code
-Nothing unused stays in the repository:
-- no unused functions, types, constants, fields, imports, variables, macros, modules or dependencies;
-- no unreachable or commented-out code;
-- no code disabled by configuration.
-
-Code that loses its last use is deleted in the same change. Code used only by tests belongs in the tests. A replaced mechanism leaves nothing behind: no fallback path, compatibility layer, loader of old checkpoints, second implementation or option that restores it (ADR-044).
-
-Suppressing the rule is itself a violation. This covers:
-- `allow` or `expect` of `dead_code` or `unused` lints;
-- `noqa` markers;
-- `cfg(any())`.
-
-Enforcement:
-- The workspace lints in `Cargo.toml` deny every `unused` lint in every crate and target.
-- `tools/checks/dead_code.py` covers what one compilation cannot see:
-  - public items nothing in the workspace names;
-  - unused Python and shell functions;
-  - unused crate dependencies;
-  - suppressions.
-
-## 4. Rebuild instead of patching around
-When existing code blocks a better design (speed, numerical capability, structure, or these rules), rebuild it properly. Never add workarounds. The following conditions apply:
-- **Registered experiments stay reproducible.** G1, G1b and R1 ran on the FP32 CUDA engine, which was deleted when the maximal engine replaced it. They are reproduced with the binaries of their recorded revisions (section 0). The synthetic generators' outputs must still regenerate byte-identically.
-- **Validate, measure, then replace.** A rebuilt path is validated against the reference implementation and measured before it replaces the old one. The old path is then deleted (ADR-022).
-- **Restructuring proves itself.** A behavior-preserving restructuring is proven by the existing tests, and by unchanged outputs wherever outputs are recorded.
-- **Running jobs are left alone.** A running or resumable experiment keeps the binary built from its recorded source revision.
-
-## 5. Engineering rules
-- Rust for systems code, native CUDA and cuBLAS for neural computation, PostgreSQL for metadata, the content-addressed store for bytes, Safetensors for models. No containers.
-- Only mature, widely used dependencies. They are pinned in `Cargo.lock` and recorded in docs/operations/DEPENDENCIES.md.
-- Permanent code only: no placeholders, stubs, "for now" paths or stopgap formats (`tools/checks/permanence.sh`). Use every CPU thread and the GPU by default.
-- Neural weights live in CPU or GPU tensors and in Safetensors artifacts, never in database rows.
-
-## 6. Language, licensing and publication
-- Everything in the repository is English: code, comments, documentation, logs and commit messages.
-- Every project-owned source file starts with `SPDX-License-Identifier: Apache-2.0` (see CONTRIBUTING.md). Third-party code keeps its own license.
-- Never commit any of the following. They live in the private workspace.
-  - training or evaluation data, exam items or seeds;
-  - model weights, checkpoints or optimizer states;
-  - credentials or `.env` files;
-  - private databases or object stores;
-  - hardware specifications of the test and development machines.
-- Commit messages and files carry no AI-assistant attribution or co-author trailers.
-- Every change is committed and pushed to `main`.
-
-## 7. Research integrity and safety
-- **Pre-registration.** Every experiment registers its hypotheses, data, model and decision rules before its data is generated and its models are trained.
-- **Records are never silently changed.** Registered experiments and their records change only through logged amendments. Negative results are kept.
-- **The candidate never controls evaluation.** It never controls exam data, seeds, metrics, signing keys, thresholds, results or promotion (docs/evaluation/EVALUATOR.md).
-- **Weight updates.** Only authorized research jobs update weights. A job is authorized by its pre-registration, committed before its data and run, and a full training run also by the automatic authorization of stage 10 (ADR-043). The system being trained never authorizes its own job.
-- **No self-modification outside the cycle.** The system never modifies its own source, never raises its own resources, and never runs persistent autonomous processes (GOAL.md section 14), except through ADR-040's self-improvement cycle from stage 12 on. That cycle runs as the `noetaryn-agent` account, which cannot update the evaluator, read its exams or change its own resource limits (ADR-043).
-
-## 8. Checks before every commit
-All of these must pass before a commit. GitHub runs every one of them on each push and pull request (`.github/workflows/checks.yml`). The local pre-commit hook runs the repository checks and clippy.
-```sh
-cargo test --offline --workspace
-cargo clippy --offline --workspace --all-targets --all-features
-python3 -m unittest discover -s tests -v
-python3 -I tools/checks/layout.py --all
-python3 -I tools/checks/dead_code.py
-python3 -I tools/checks/licenses.py
-tools/checks/permanence.sh --all
-```

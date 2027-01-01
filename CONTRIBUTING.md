@@ -1,6 +1,6 @@
 # Contributing to NOETARYN
 
-NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NOTICE). The charter is GOAL.md; architecture decisions are in DECISIONS.md.
+NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NOTICE). The charter and the architecture decisions up to December 2026 are in the Git history (commit e1c71db); the instructions for contributors and coding agents and the folder map are in AGENTS.md.
 
 ## Licensing of contributions
 - Under Section 5 of the Apache License 2.0, any contribution you intentionally submit for inclusion is licensed under Apache-2.0, without additional terms. No separate contributor agreement is used.
@@ -20,8 +20,8 @@ NOETARYN is research software licensed under the Apache License 2.0 (LICENSE, NO
 These stay outside the public repository (PUBLICATION.md); the Apache-2.0 license does not extend to them.
 
 ## Engineering rules
-- **Super-absolute: stage-gate development** (AGENTS.md section 0, ADR-035). Stages follow ROADMAP.md in dependency order, each behind Entry and Exit Gates, and every new mechanism passes an Innovation Gate and a Validation Gate. A mechanism is prototyped, validated, profiled and then optimized; full training runs only on qualified, optimized paths.
-- The repository rules in AGENTS.md are absolute, for people and AI agents alike. They cover the folder map and hierarchy, the file length limits, no dead code, and rebuilding instead of patching around. Run every check listed there before submitting; GitHub runs them on each push and pull request.
+- **Gates.** Work is planned with CodingFlowNode (AGENTS.md): a task counts as done only with passed evidence, and a gate with a command runs that command itself. A mechanism is prototyped, validated, profiled and then optimized; full training runs only on validated, optimized paths.
+- The repository rules are absolute, for people and AI agents alike: every folder has one responsibility and a row in the folder map of AGENTS.md, a folder holds at most 10 files outside the root, source files stay within 200 lines for entry points and tools scripts, 300 for library modules and 400 for tests, SQL and CUDA, there is no dead code, and code is rebuilt instead of patched around. `tools/checks/` enforces them. Run the checks of `.github/workflows/checks.yml` before submitting; GitHub runs them on each push and pull request.
 - All repository text is English: code, comments, documentation and commit messages (ADR-021).
 - Code is permanent (ADR-022). No placeholders, stopgaps or simulated features. A research prototype is a real, tested implementation that answers one question; it becomes the optimized implementation or is removed once the question is answered (ADR-035). A faster path replaces a slower one only after it is validated against the reference implementation and measured.
 - Before submitting, run the tests and the lints:

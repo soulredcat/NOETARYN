@@ -23,3 +23,10 @@ eval-data/
 *.arrow
 *.npy
 *.ckpt
+# The CodingFlowNode plan, code map, map indexer and MCP settings of this checkout stay local:
+# the plan records hardware details, which are never published (ADR-020).
+/neotry.json
+/neotry.project.json
+/neotry.cfn
+/.mcp.json
+/.cfn/

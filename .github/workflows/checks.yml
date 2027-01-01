@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# The repository rules of AGENTS.md, enforced for every push and pull request.
+# The repository rules (the folder map of AGENTS.md and tools/checks), enforced for every push and pull request.
 name: checks
 on:
   push:
