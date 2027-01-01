@@ -156,7 +156,7 @@ pub(super) fn forward(dev: &Dev, x: &Dims, ch: Chains, s: &RecurScratch, i: Inpu
 
 /// Adjoint of [`forward`] for the output gradient `dout`: overwrites the
 /// input gradients `g`.
-pub(super) fn backward(dev: &Dev, x: &Dims, ch: Chains, s: &RecurScratch, i: Inputs, t: &RecurTape, dout: u64, g: Inputs) -> Result<(), GpuError> {
+pub(super) fn backward(dev: &Dev, x: &Dims, ch: Chains, s: &RecurScratch, i: Inputs, t: &RecurTape, (dout, g): (u64, Inputs)) -> Result<(), GpuError> {
     let sh = shared(x.gk);
     prepare(dev, x, ch, s, i)?;
     let inputs = [dout, i.v, i.write, s.qg.ptr, s.bkg.ptr, s.tm.ptr, s.am.ptr, s.kl.ptr, s.kb.ptr, s.gl.ptr, s.gb.ptr].map(A::P);

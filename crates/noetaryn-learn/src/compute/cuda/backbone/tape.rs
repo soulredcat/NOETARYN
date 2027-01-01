@@ -8,9 +8,9 @@
 use crate::backbone::{BackboneLayout, Mixer, Stage};
 
 use super::super::{Buf, GpuError};
+use super::attention;
 use super::device::Dev;
 use super::recur::RecurTape;
-use super::stack::uses;
 
 /// The batch shape and every width the kernels use.
 #[derive(Debug, Clone, Copy)]
@@ -60,11 +60,6 @@ impl Dims {
     pub fn wide(&self) -> usize {
         [self.d, self.f, self.hq(), self.hkv(), self.hk(), self.hv()].into_iter().max().unwrap_or(1)
     }
-
-    /// Attention probabilities of the batch (seqs × heads × T × T).
-    pub fn probs(&self) -> usize {
-        self.seqs * self.heads * self.t * self.t
-    }
 }
 
 /// A stack output with its key rows and their inverse norms.
@@ -99,7 +94,8 @@ pub(super) struct AttnTape {
     pub kn: Normed,
     pub qr: Buf<f32>,
     pub kr: Buf<f32>,
-    pub probs: Buf<f32>,
+    /// Each query's log-sum-exp of its scores (`rows × heads`).
+    pub lse: Buf<f32>,
     pub y: Buf<f32>,
     pub gated: Buf<f32>,
 }
@@ -172,8 +168,9 @@ impl StackTape {
                     let (hq, hkv) = (x.hq(), x.hkv());
                     let proj = [dev.buf(x.rows * hq)?, dev.buf(x.rows * hkv)?, dev.buf(x.rows * hkv)?, dev.buf(x.rows * hq)?];
                     let (qn, kn) = (Normed::new(dev, x.rows * x.heads, x.dim)?, Normed::new(dev, x.rows * x.kvh, x.dim)?);
-                    let (qr, kr, probs) = (dev.buf(x.rows * hq)?, dev.buf(x.rows * hkv)?, dev.buf(x.probs())?);
-                    Mix::Attention(Box::new(AttnTape { proj, qn, kn, qr, kr, probs, y: dev.buf(x.rows * hq)?, gated: dev.buf(x.rows * hq)? }))
+                    attention::fits(x.dim)?;
+                    let (qr, kr, lse) = (dev.buf(x.rows * hq)?, dev.buf(x.rows * hkv)?, dev.buf(x.rows * x.heads)?);
+                    Mix::Attention(Box::new(AttnTape { proj, qn, kn, qr, kr, lse, y: dev.buf(x.rows * hq)?, gated: dev.buf(x.rows * hq)? }))
                 }
                 Some(Mixer::Delta) => Mix::Delta(Box::new(DeltaTape::new(dev, x)?)),
             };
@@ -232,7 +229,6 @@ pub(super) struct Scratch {
     pub dh: Buf<f32>,
     pub w: Vec<Buf<f32>>,
     pub contrib: Buf<f32>,
-    pub dprobs: Buf<f32>,
 }
 
 /// General scratch buffers per sublayer backward (delta.rs needs the most).
@@ -252,7 +248,6 @@ impl Scratch {
         let dvals = dev.upload(&dv.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let dkeys = dev.upload(&dkey.iter().map(|b| b.ptr).collect::<Vec<u64>>())?;
         let contrib = dev.buf((x.rows * x.wide()).max(x.seqs * x.wide() * x.taps))?;
-        let dprobs = dev.buf(if uses(layout, Mixer::Attention) { x.probs() } else { 1 })?;
-        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib, dprobs })
+        Ok(Self { dv, dkey, dvals, dkeys, dx: dev.buf(x.rows * x.d)?, dh: dev.buf(x.rows * x.d)?, w, contrib })
     }
 }

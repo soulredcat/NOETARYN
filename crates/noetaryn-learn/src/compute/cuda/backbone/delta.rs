@@ -122,7 +122,7 @@ pub(super) fn backward(c: &Ctx<'_>, off: &[usize], hn: u64, t: &DeltaTape, dout:
     // The recurrence: gradients of q, k, the erase gate and α per key
     // channel, of the write gate and v per value.
     let grads = Inputs { q: w(7), k: w(8), v: w(6), erase: w(9), write: w(5), alpha: w(10) };
-    recur::backward(dev, &x, chains(c), c.recur, inputs(t), &t.recur, w(3), grads)?;
+    recur::backward(dev, &x, chains(c), c.recur, inputs(t), &t.recur, (w(3), grads))?;
     // Decay: the bias gradient per channel, `a_log` per head.
     let args = [A::P(w(10)), A::P(t.alpha.ptr), A::P(t.decay.ptr), A::P(t.u.ptr), A::P(c.at(off[11])), long(rows * hk), int(hk), int(x.gk), A::P(w(11)), A::P(s.contrib.ptr)];
     dev.each("decay_backward", rows * hk, &args)?;

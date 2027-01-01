@@ -14,7 +14,11 @@ fn layout(steps: Steps) -> BackboneLayout {
 }
 
 fn shaped(steps: Steps, ctx: usize, delta: DeltaShape) -> BackboneLayout {
-    BackboneLayout::new(BackboneConfig {
+    BackboneLayout::new(config(steps, ctx, delta))
+}
+
+fn config(steps: Steps, ctx: usize, delta: DeltaShape) -> BackboneConfig {
+    BackboneConfig {
         vocab: 300,
         ctx,
         d_model: 16,
@@ -26,7 +30,7 @@ fn shaped(steps: Steps, ctx: usize, delta: DeltaShape) -> BackboneLayout {
         d_ff: 24,
         recursion: Recursion { inner: 2, outer: 2, halt_threshold: 0.5 },
         steps,
-    })
+    }
 }
 
 #[test]
@@ -42,6 +46,100 @@ fn engine_gradient_matches_the_reference() {
         layout.perturb(&mut params, &mut Rng::stream(5, "engine-test"), 0.1);
         let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 3, 9).unwrap();
         assert!(report.passed, "{steps:?}: {report:?}");
+    }
+}
+
+/// Attention over several tiles in the whole engine: 100 positions (three
+/// full tiles of 32 and a partial one), RoPE windows of 40 that cross tile
+/// boundaries, NoPE layers over the whole causal context, three query heads
+/// per key/value head, with isolated steps the holes of trace steps, and
+/// head dimensions that fill one partial, several and all four column
+/// groups of a thread's output block.
+#[test]
+fn the_attention_spans_tiles() {
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    for (steps, head_dim) in [(Steps::Shared, 6), (Steps::Isolated, 6), (Steps::Isolated, 40), (Steps::Shared, 64)] {
+        let mut config = config(steps, 100, DeltaShape { heads: 2, key_dim: 4, value_dim: 6, conv: 3 });
+        config.attention = AttentionShape { heads: 6, kv_heads: 2, head_dim, window: 40, rope_base: 10_000.0 };
+        let layout = BackboneLayout::new(config);
+        let mut params = layout.init(8);
+        layout.perturb(&mut params, &mut Rng::stream(8, "attention-tile-test"), 0.1);
+        let report = parity(&layout, &params, Objective { entropy: 0.1, deep_supervision: 0.3 }, 0, 2, 13).unwrap();
+        assert!(report.passed, "{steps:?}, head dimension {head_dim}: {report:?}");
+    }
+}
+
+/// The slots of [`the_attention_core_follows_the_slots`]: 70 rows that
+/// continue the plain positions (the last 30 a long trace step), then a new
+/// step whose positions restart at 40 and whose hole skips rows 40 to 69.
+fn slot(i: usize) -> (i32, [i32; 2]) {
+    if i < 70 { (i as i32, [0, 0]) } else { (i as i32 - 30, [40, 70]) }
+}
+
+/// The attention core and its adjoint against an f64 reference on slots
+/// where later rows of a query tile see keys its first rows do not: under a
+/// window of 24, rows 64 to 67 of the third query tile see no key before
+/// 41, while row 70 sees keys 17 to 39, in the first two key tiles.
+#[test]
+fn the_attention_core_follows_the_slots() {
+    use super::attention::{core_backward, core_forward, Core};
+    let _lock = device_lock();
+    if libraries_present().is_err() {
+        eprintln!("SKIPPED: CUDA libraries not present");
+        return;
+    }
+    let (t, heads, kvh, dim, window) = (96, 4, 2, 8, 24);
+    let sees = |i: usize, j: usize| {
+        let ((pi, hole), (pj, _)) = (slot(i), slot(j));
+        j <= i && !(hole[0] as usize <= j && j < hole[1] as usize) && pi - pj < window
+    };
+    let mut rng = Rng::stream(4, "attention-core-test");
+    let mut draw = |n: usize| (0..n).map(|_| (2.0 * rng.f64() - 1.0) as f32 as f64).collect::<Vec<f64>>();
+    let (q, k, v, dy) = (draw(t * heads * dim), draw(t * kvh * dim), draw(t * kvh * dim), draw(t * heads * dim));
+    let (mut y, mut dq, mut dk, mut dv) = (vec![0.0; q.len()], vec![0.0; q.len()], vec![0.0; k.len()], vec![0.0; v.len()]);
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let scale = f64::from(1.0 / (dim as f32).sqrt());
+    for i in 0..t {
+        for h in 0..heads {
+            let (at, kv) = ((i * heads + h) * dim, |j: usize| (j * kvh + h / (heads / kvh)) * dim);
+            let keys: Vec<usize> = (0..t).filter(|&j| sees(i, j)).collect();
+            let s: Vec<f64> = keys.iter().map(|&j| dot(&q[at..at + dim], &k[kv(j)..kv(j) + dim]) * scale).collect();
+            let top = s.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let z: f64 = s.iter().map(|x| (x - top).exp()).sum();
+            let p: Vec<f64> = s.iter().map(|x| (x - top).exp() / z).collect();
+            let dp: Vec<f64> = keys.iter().map(|&j| dot(&dy[at..at + dim], &v[kv(j)..kv(j) + dim])).collect();
+            let delta: f64 = p.iter().zip(&dp).map(|(a, b)| a * b).sum();
+            for (n, &j) in keys.iter().enumerate() {
+                let ds = p[n] * (dp[n] - delta) * scale;
+                for e in 0..dim {
+                    y[at + e] += p[n] * v[kv(j) + e];
+                    dq[at + e] += ds * k[kv(j) + e];
+                    dk[kv(j) + e] += ds * q[at + e];
+                    dv[kv(j) + e] += p[n] * dy[at + e];
+                }
+            }
+        }
+    }
+    let stream = cudarc::driver::CudaContext::new(0).unwrap().default_stream();
+    let mut dev = device::Dev::new(stream.clone(), 1).unwrap();
+    let slots: Vec<(i32, [i32; 2])> = (0..t).map(slot).collect();
+    let [pos, hole0, hole1] = [0, 1, 2].map(|f| dev.upload(&slots.iter().map(|s| [s.0, s.1[0], s.1[1]][f]).collect::<Vec<i32>>()).unwrap());
+    let [qb, kb, vb, gb] = [&q, &k, &v, &dy].map(|x| dev.upload(&x.iter().map(|&a| a as f32).collect::<Vec<f32>>()).unwrap());
+    let [yb, lse, delta] = [q.len(), t * heads, t * heads].map(|n| dev.buf(n).unwrap());
+    let grads = [q.len(), k.len(), v.len()].map(|n| dev.buf(n).unwrap());
+    let core = Core { pos: pos.ptr, hole0: hole0.ptr, hole1: hole1.ptr, seqs: 1, t, heads, kvh, dim, window };
+    let qkv = [qb.ptr, kb.ptr, vb.ptr];
+    core_forward(&dev, &core, qkv, yb.ptr, lse.ptr).unwrap();
+    core_backward(&dev, &core, qkv, (yb.ptr, lse.ptr), gb.ptr, delta.ptr, grads.each_ref().map(|b| b.ptr)).unwrap();
+    let host = |b: &super::super::Buf<f32>| stream.clone_dtoh(&b._slice).unwrap().into_iter().map(f64::from).collect::<Vec<f64>>();
+    let worst = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())).fold(0.0, f64::max);
+    assert!(worst(&y, &host(&yb)) < 1e-5, "outputs differ by {}", worst(&y, &host(&yb)));
+    for (name, (want, got)) in ["q", "k", "v"].iter().zip([&dq, &dk, &dv].into_iter().zip(&grads)) {
+        assert!(worst(want, &host(got)) < 1e-4, "d{name} differs by {}", worst(want, &host(got)));
     }
 }
 
@@ -121,7 +219,7 @@ fn the_recurrence_follows_chains_across_chunks() {
     let io = |b: &[&super::super::Buf<f32>]| Inputs { q: b[0].ptr, k: b[1].ptr, v: b[2].ptr, erase: b[3].ptr, write: b[4].ptr, alpha: b[5].ptr };
     let (inputs, chains) = (io(&bufs.iter().collect::<Vec<_>>()), Chains { pred: rows.ptr, branch: flags.ptr });
     recur::forward(&dev, &shape, chains, &scratch, inputs, &tape, out.ptr).unwrap();
-    recur::backward(&dev, &shape, chains, &scratch, inputs, &tape, bufs[6].ptr, io(&grads.iter().collect::<Vec<_>>())).unwrap();
+    recur::backward(&dev, &shape, chains, &scratch, inputs, &tape, (bufs[6].ptr, io(&grads.iter().collect::<Vec<_>>()))).unwrap();
     let host = |b: &super::super::Buf<f32>| stream.clone_dtoh(&b._slice).unwrap().into_iter().map(f64::from).collect::<Vec<f64>>();
     let worst = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())).fold(0.0, f64::max);
     assert!(worst(&want, &host(&out)) < 1e-5, "outputs differ by {}", worst(&want, &host(&out)));
