@@ -203,6 +203,10 @@ pub(super) enum Cmd {
     /// against finite differences on every CPU core, tensor by tensor, and
     /// with isolated steps and byte tokens step invariance (BACKBONE.md).
     BackboneCheck(BackboneCheckArgs),
+    /// Measure the reference's own conditioning on a declared shape: the
+    /// sensitivity of its objective and gradient to relative roundoff of
+    /// the parameters, and the Gated DeltaNet-2 readouts below ε.
+    BackboneConditioning(conditioning::ConditioningArgs),
     /// Train the backbone on the CUDA engine from a run configuration, with
     /// validation and resumable checkpoints.
     BackboneTrain(BackboneTrainArgs),

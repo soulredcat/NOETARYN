@@ -6,6 +6,7 @@ use std::fs;
 
 use super::*;
 use crate::compute::cpu::reference::{self, ReferenceStepper};
+use crate::support::worst::max_error;
 use crate::evaluation::scoring::{language, ModelScorer, TokenDocs};
 use crate::corpus::tokenizer::encode_document;
 use crate::model::{Layout, ModelConfig, Steps};
@@ -175,7 +176,7 @@ fn training_follows_the_oracle_trajectory() {
     let on_device = mixed.language(&layout, &a, &TokenDocs::bytes_v1(&docs), 1, false).unwrap().bits_per_byte;
     let on_cpu = language(&mut ModelScorer { layout: &layout, params: &a.params }, &docs, 2).unwrap().bits_per_byte;
     assert!((on_device - on_cpu).abs() < 1e-6 * on_cpu, "validation {on_device} vs {on_cpu}");
-    let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w).fold(0.0, f64::max);
+    let worst = max_error(got.iter().zip(&want).map(|(g, w)| (g - w).abs() / w));
     eprintln!("losses {:.4} -> {:.4} (oracle {:.4} -> {:.4}); worst relative step-loss gap {worst:.3e}", got[0], got[got.len() - 1], want[0], want[want.len() - 1]);
     assert_eq!(got.len(), want.len());
     assert!(worst < 5e-3, "loss trajectory departs from the oracle by {worst}");

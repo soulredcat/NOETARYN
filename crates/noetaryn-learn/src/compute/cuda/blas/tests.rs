@@ -7,6 +7,7 @@ use std::sync::Arc;
 use cudarc::driver::{CudaContext, CudaSlice, CudaStream, DevicePtr};
 
 use super::*;
+use crate::support::worst::max_error;
 use crate::compute::cpu::kernels::{gelu, gelu_grad};
 use crate::compute::cuda::{device_lock, libraries_present};
 use crate::support::rng::Rng;
@@ -65,7 +66,7 @@ fn product(g: &Gemm, a: &[f32], b: &[f32]) -> Vec<f64> {
 
 fn max_rel(got: &[f32], want: &[f64]) -> f64 {
     let scale = want.iter().fold(0f64, |s, w| s.max(w.abs())).max(1e-30);
-    got.iter().zip(want).map(|(g, w)| (f64::from(*g) - w).abs() / scale).fold(0.0, f64::max)
+    max_error(got.iter().zip(want).map(|(g, w)| (f64::from(*g) - w).abs() / scale))
 }
 
 #[test]

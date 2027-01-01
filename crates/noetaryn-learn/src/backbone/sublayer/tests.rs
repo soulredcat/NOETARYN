@@ -4,6 +4,7 @@
 use super::chunked::{recur_chunked, recur_chunked_backward};
 use super::recurrence::{recur, recur_backward, Inputs};
 use crate::support::rng::Rng;
+use crate::support::worst::max_error;
 
 /// Sequences of 20 rows built as isolated trace steps build them: the
 /// steps of one trace continue from row 4, later ones from row 15, and the
@@ -59,7 +60,7 @@ pub(crate) fn sequential(x: [&[f64]; 6], dout: &[f64], pred: &[Option<usize>], d
 }
 
 fn worst(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())).fold(0.0, f64::max)
+    max_error(a.iter().zip(b).map(|(x, y)| (x - y).abs() / (1.0 + x.abs())))
 }
 
 #[test]

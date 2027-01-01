@@ -4,6 +4,7 @@
 
 mod args;
 mod common;
+mod conditioning;
 mod dispatch;
 mod gpu_check;
 mod inspect_dialogue;

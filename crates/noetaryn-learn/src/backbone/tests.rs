@@ -298,3 +298,33 @@ fn the_backbone_read_as_an_encoder_feeds_the_placer() {
     assert!(placer.config.features_of("text").is_err(), "an encoder placer reads features, not text");
     assert!(placer.descend(&[(8, 1.0)]).is_err(), "a feature outside the width");
 }
+
+#[test]
+fn conditioning_measures_every_tensor_and_readout() {
+    let (layout, p) = perturbed(config(11, 6, Steps::Shared));
+    let mut rng = Rng::new(3);
+    let mut windows: Vec<Vec<u32>> = (0..4).map(|_| (0..7).map(|_| rng.below(11) as u32).collect()).collect();
+    let others = windows.split_off(2);
+    let measure = |roundoff: f64, group: Option<&str>| conditioning(&layout, &p, (&windows, &others), WEIGHTS, roundoff, group, 2, 1, 2);
+    let still = measure(0.0, None);
+    assert_eq!((still.objective, still.max_gradient), (0.0, 0.0), "no roundoff moves nothing");
+    // The same draws, scaled: in the linear regime the gradient moves in
+    // proportion to the roundoff.
+    let (small, large) = (measure(1e-9, None), measure(1e-8, None));
+    let ratio = large.max_gradient / small.max_gradient;
+    assert!(small.max_gradient > 0.0 && (9.9..10.1).contains(&ratio), "{ratio}");
+    assert_eq!((large.tensors.len(), large.sampling.len()), (layout.tensors.len(), layout.tensors.len()));
+    assert!(large.sampling == still.sampling && large.sampling.iter().any(|s| s.1 > 0.0), "other windows move the gradient, whatever the roundoff");
+    // The first block's depth mixture has one source, so no gradient.
+    assert_eq!(large.sampling.iter().find(|s| s.0 == "prelude.0.mix.res.w").map(|s| s.1), Some(0.0));
+    assert!(large.noise_ratio > 0.0 && (9.9..10.1).contains(&(large.noise_ratio / small.noise_ratio)), "the ratio scales with the roundoff");
+    // Each outer step applies the core's two delta mixers three times and
+    // the coda's once: 21 applications of 6 rows and 2 heads per window.
+    let census = &large.readouts;
+    assert_eq!(census.readouts, 2 * 21 * 6 * 2);
+    assert!(census.below.windows(2).all(|w| w[0] <= w[1]) && census.min_rms <= census.median_rms, "{census:?}");
+    let attention = measure(1e-8, Some(".attn."));
+    let expected: usize = layout.tensors.iter().filter(|t| t.name.contains(".attn.")).map(|t| t.len()).sum();
+    assert_eq!(attention.perturbed_parameters, expected);
+    assert!(expected > 0 && expected < large.perturbed_parameters);
+}

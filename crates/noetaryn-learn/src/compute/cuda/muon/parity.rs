@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::backbone::{update, BackboneLayout, Hybrid};
 use crate::support::rng::Rng;
+use crate::support::worst::{exceeds, max_error, worse};
 use crate::training::TrainState;
 
 use super::super::{err, GpuError};
@@ -53,7 +54,7 @@ pub fn parity(layout: &BackboneLayout, params: &[f32], cfg: Hybrid, device: usiz
         let want = update(&cfg, layout, &grad, &mut state, LR);
         // SAFETY: the four buffers hold `layout.total` FP32 values on `stream`.
         let got = unsafe { engine.run(ptr(&device_params), ptr(&device_grad), ptr(&m), ptr(&v), step as u64, LR) }?;
-        report.max_norm_error = report.max_norm_error.max((got - want).abs() / want.max(f64::MIN_POSITIVE));
+        report.max_norm_error = worse(report.max_norm_error, (got - want).abs() / want.max(f64::MIN_POSITIVE));
         let (p, mh, vh) = (stream.clone_dtoh(&device_params).map_err(err)?, stream.clone_dtoh(&m).map_err(err)?, stream.clone_dtoh(&v).map_err(err)?);
         let unit = (f64::from(cfg.grad_clip) / want).min(1.0) as f32;
         for t in &layout.tensors {
@@ -61,14 +62,14 @@ pub fn parity(layout: &BackboneLayout, params: &[f32], cfg: Hybrid, device: usiz
             let delta = |x: &[f32]| -> Vec<f64> { x[span.clone()].iter().zip(&before[span.clone()]).map(|(a, b)| f64::from(*a) - f64::from(*b)).collect() };
             let (reference, device) = (delta(&state.params), delta(&p));
             let scale = reference.iter().fold(f64::MIN_POSITIVE, |s, x| s.max(x.abs()));
-            let error = reference.iter().zip(&device).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / scale;
-            if error > report.max_update_error {
+            let error = max_error(reference.iter().zip(&device).map(|(a, b)| (a - b).abs())) / scale;
+            if exceeds(error, report.max_update_error) {
                 (report.max_update_error, report.worst) = (error, t.name.clone());
             }
             for (host, dev, floor) in [(&state.m, &mh, unit), (&state.v, &vh, unit * unit * 1e-3)] {
                 for i in span.clone() {
                     let e = f64::from((host[i] - dev[i]).abs()) / f64::from(host[i].abs().max(floor));
-                    report.max_moment_error = report.max_moment_error.max(e);
+                    report.max_moment_error = worse(report.max_moment_error, e);
                 }
             }
         }

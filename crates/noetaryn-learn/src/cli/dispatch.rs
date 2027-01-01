@@ -170,6 +170,7 @@ pub(crate) fn run(cli: Cli) -> io::Result<()> {
         }
         Cmd::Verdict { runs, protocol, out } => run_verdict(&runs, &protocol, &out)?,
         Cmd::BackboneCheck(a) => backbone_check(a)?,
+        Cmd::BackboneConditioning(a) => conditioning::run(a)?,
         Cmd::BackboneTrain(a) => run_backbone_train(a)?,
         Cmd::BackboneProfile(a) => backbone_profile(a)?,
         Cmd::Summarize { evals, out } => {

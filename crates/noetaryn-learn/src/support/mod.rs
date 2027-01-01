@@ -2,3 +2,4 @@
 //! Shared utilities.
 
 pub mod rng;
+pub mod worst;

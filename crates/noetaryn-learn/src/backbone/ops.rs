@@ -2,7 +2,7 @@
 //! f64 primitives of the backbone's CPU reference: matrix products with
 //! their adjoints, RMS and L2 normalization, and the scalar nonlinearities.
 
-const EPS: f64 = 1e-6;
+pub(super) const EPS: f64 = 1e-6;
 
 pub(super) fn sigmoid(x: f64) -> f64 {
     if x >= 0.0 {

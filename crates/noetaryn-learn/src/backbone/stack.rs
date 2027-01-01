@@ -55,6 +55,16 @@ impl StackTape {
     pub(super) fn inputs(&self) -> impl Iterator<Item = &[f64]> {
         self.subs.iter().map(|(_, s)| s.hn.y.as_slice())
     }
+
+    /// The mean square of every Gated DeltaNet-2 readout of this
+    /// application, head by head and row by row.
+    pub(super) fn readout_squares(&self, value_dim: usize) -> impl Iterator<Item = f64> + '_ {
+        self.subs.iter().filter_map(move |(_, s)| match &s.kind {
+            Kind::Delta(c) => Some(c.readout_squares(value_dim)),
+            _ => None,
+        })
+        .flatten()
+    }
 }
 
 /// Runs `stage` on `u` (`rows × d`); returns its output and its tape.

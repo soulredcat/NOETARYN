@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use noetaryn_learn::compute::cpu::reference::{self, ReferenceStepper};
 use noetaryn_learn::compute::cuda::blas;
+use noetaryn_learn::support::worst::max_error;
 use noetaryn_learn::compute::cuda::infer::{InferEngine, EVALUATION_SHARE};
 use noetaryn_learn::compute::cuda::mixed::{MixedEngine, MixedStepper};
 use noetaryn_learn::corpus::tokenizer::BOS;
@@ -48,7 +49,7 @@ fn evaluation(layout: &Layout, params: &[f32], rng: &mut Rng, device: usize) -> 
     let mut gpu = InferEngine::new(layout, params, device, EVALUATION_SHARE)?;
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let (want, got) = (cpu.doc_bits(&docs, threads)?, gpu.doc_bits(&docs, 1)?);
-    let worst = want.iter().zip(&got).map(|(w, g)| (w.0 - g.0).abs() / w.0.abs().max(1e-30)).fold(0f64, f64::max);
+    let worst = max_error(want.iter().zip(&got).map(|(w, g)| (w.0 - g.0).abs() / w.0.abs().max(1e-30)));
     let (want, got) = (cpu.greedy(&prompts, GENERATED, threads)?, gpu.greedy(&prompts, GENERATED, 1)?);
     Ok(json!({
         "documents": docs.len(),
@@ -108,7 +109,7 @@ pub(crate) fn run(model: ModelConfig, seed: u64, (batch, steps): (usize, u64), b
     };
     let (ref_state, ref_losses) = trajectory(&mut ReferenceStepper::new(&cfg, &layout))?;
     let (gpu_state, gpu_losses) = trajectory(&mut MixedStepper::new(&cfg, &layout, &fresh, device)?)?;
-    let max_loss_diff = ref_losses.iter().zip(&gpu_losses).map(|(a, b)| (a - b).abs()).fold(0f64, f64::max);
+    let max_loss_diff = max_error(ref_losses.iter().zip(&gpu_losses).map(|(a, b)| (a - b).abs()));
 
     // 3. Evaluation of the trained weights on the device against the CPU scorer.
     let evaluation = evaluation(&layout, &gpu_state.params, &mut data, device)?;

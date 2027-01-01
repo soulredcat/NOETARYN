@@ -37,6 +37,14 @@ pub(in crate::backbone) struct DeltaCache {
     gated: Vec<f64>,
 }
 
+impl DeltaCache {
+    /// The mean square of each head's readout at each row, before the
+    /// output normalization.
+    pub(in crate::backbone) fn readout_squares(&self, value_dim: usize) -> impl Iterator<Item = f64> + '_ {
+        self.o.chunks_exact(value_dim).map(move |r| r.iter().map(|v| v * v).sum::<f64>() / value_dim as f64)
+    }
+}
+
 fn widths(g: DeltaShape) -> [usize; PROJECTIONS] {
     let (k, v) = (g.heads * g.key_dim, g.heads * g.value_dim);
     [k, k, v, k, v, k, v]

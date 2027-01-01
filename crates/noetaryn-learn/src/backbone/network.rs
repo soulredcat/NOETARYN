@@ -94,6 +94,16 @@ pub(crate) fn loss(layout: &BackboneLayout, p64: &[f64], window: &[u32], targets
     objective(&mut logits(layout, p64, &pass), &lambda, targets.unwrap_or(&window[1..]), scale, weights, false).0
 }
 
+/// The mean square of every Gated DeltaNet-2 readout of a pass over
+/// `tokens`, before its output normalization, in the order of the pass.
+pub(crate) fn readout_squares(layout: &BackboneLayout, p64: &[f64], tokens: &[u32]) -> Vec<f64> {
+    let slots = slots_of(layout, tokens);
+    let pass = run(&Ctx { layout, p: p64, slots: &slots }, tokens);
+    let vd = layout.config.delta.value_dim;
+    let tapes = std::iter::once(&pass.prelude).chain(pass.outer.iter().flat_map(|o| o.z.iter().chain([&o.y, &o.coda])));
+    tapes.flat_map(|t| t.readout_squares(vd)).collect()
+}
+
 /// Inference of one sequence under the exit rule.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inference {

@@ -7,6 +7,7 @@ use cudarc::driver::{CudaContext, CudaSlice, CudaStream, DevicePtr};
 
 use super::*;
 use crate::compute::cuda::{device_lock, libraries_present};
+use crate::support::worst::max_error;
 use crate::support::rng::Rng;
 
 /// FP32 → BF16 bits, round to nearest even (finite inputs).
@@ -99,13 +100,11 @@ fn reference(s: Shape, hd: usize, qkv: &[f64], dy: &[f64], holes: &[u32]) -> (Ve
 fn max_rel(got: &[u16], want: &[f64], pick: impl Fn(usize) -> bool) -> f64 {
     let idx: Vec<usize> = (0..want.len()).filter(|&i| pick(i)).collect();
     let scale = idx.iter().fold(0f64, |s, &i| s.max(want[i].abs())).max(1e-4);
-    idx.iter()
-        .map(|&i| {
-            assert_ne!(got[i], UNSET, "entry {i} was not written");
-            assert!(value(got[i]).is_finite(), "entry {i} is nonfinite");
-            (value(got[i]) - want[i]).abs() / scale
-        })
-        .fold(0.0, f64::max)
+    max_error(idx.iter().map(|&i| {
+        assert_ne!(got[i], UNSET, "entry {i} was not written");
+        assert!(value(got[i]).is_finite(), "entry {i} is nonfinite");
+        (value(got[i]) - want[i]).abs() / scale
+    }))
 }
 
 /// Random BF16 `qkv` (queries scaled by `sharp`) and `dy`, as bits and values.
@@ -144,7 +143,7 @@ fn check(stream: &Arc<CudaStream>, hd: usize, s: Shape, sharp: f64, seed: u64, h
     let (y, lse, dqkv) = reference(s, hd, &qv, &dv, &holes);
     let ey = max_rel(&r.y, &y, |_| true);
     assert!(r.lse.iter().all(|x| x.is_finite()), "nonfinite log-sum-exp");
-    let el = r.lse.iter().zip(&lse).map(|(g, w)| (f64::from(*g) - w).abs()).fold(0.0, f64::max);
+    let el = max_error(r.lse.iter().zip(&lse).map(|(g, w)| (f64::from(*g) - w).abs()));
     let part = |p: usize| max_rel(&r.dqkv, &dqkv, |i| (i % (3 * d)) / d == p);
     let (eq, ek, ev) = (part(0), part(1), part(2));
     eprintln!("hd {hd} {s:?} sharp {sharp} holes {}: y {ey:.2e} lse {el:.2e} dq {eq:.2e} dk {ek:.2e} dv {ev:.2e}", !holes.is_empty());

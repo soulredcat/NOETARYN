@@ -131,7 +131,7 @@ pub(super) fn train_loop(
         let (loss, grad_norm) = backend.step(&windows, state.step, lr)?;
         let loss = loss.nll / loss.count.max(1) as f64;
         if !loss.is_finite() || !grad_norm.is_finite() {
-            return Err(invalid_data("nonfinite training metric"));
+            return Err(invalid_data(&format!("nonfinite training metric at step {}: loss {loss}, gradient norm {grad_norm}", state.step + 1)));
         }
         state.step += 1;
         (last_loss, window_tokens) = (loss, window_tokens + tokens_per_step);
