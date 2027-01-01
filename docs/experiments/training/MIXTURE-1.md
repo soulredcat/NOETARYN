@@ -79,7 +79,7 @@ Nine runs of 131 million tokens and six pilot runs of 13 million, on one GPU. Th
 2. The pilot of the learning rate and depth runs and writes its choice.
 3. The nine runs train.
 4. `validate-corpus` scores every final checkpoint on every branch of the hold-out manifest.
-5. A CodingFlowNode gate applies the rules above to the scores with a command, so only its run counts (dec-cfn-gates), and the result is reported on t-adaptive-mixture.
+5. A CodingFlowNode gate applies the rules above to the scores with `python3 -I tools/experiments/training/verdict.py mixture-1 SCORES.json`, so only its run counts (dec-cfn-gates). The script holds these rules in code, fixed with this registration and tested on generated scores (tests/test_training_verdict.py), and the result is reported on t-adaptive-mixture.
 
 ## Limitations
 - The comparison runs at one small scale. A winner is re-checked as an arm of the base pilot (t-pilot) before the base training relies on it.

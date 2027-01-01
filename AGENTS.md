@@ -197,4 +197,5 @@ removed folder loses its row.
 | `tools/experiments/backbone/` | The backbone's disclosed three-seed pilot (learning rate and recursion depth, ADR-028) |
 | `tools/experiments/r5/` | R5: engine qualification, training of the backbone at matched tokens and compute, contract and independent evaluation |
 | `tools/experiments/b1/` | B1 registered base and dialogue training, resource monitoring, checkpoint recovery and reporting |
+| `tools/experiments/training/` | The registered decision rules of the training-data comparisons (MIXTURE-1, TIERS-1), applied to the runs' scores |
 | `tools/machine/` | Machine inventory (its output stays private) |

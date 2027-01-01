@@ -66,7 +66,7 @@ Nine runs of at most 131 million tokens on one GPU. They start only after the ow
 1. The corpus and the hold-out exist, and the tiers' token counts give B.
 2. The nine runs train.
 3. `validate-corpus` scores every final checkpoint on the hold-out manifest, whole and per tier.
-4. A CodingFlowNode gate applies the rules above to the scores with a command, so only its run counts (dec-cfn-gates), and the result is reported on t-tier-comparison.
+4. A CodingFlowNode gate applies the rules above to the scores with `python3 -I tools/experiments/training/verdict.py tiers-1 SCORES.json`, so only its run counts (dec-cfn-gates). The script holds these rules in code, fixed with this registration and tested on generated scores (tests/test_training_verdict.py), and the result is reported on t-tier-comparison.
 
 ## Limitations
 - **One small scale.** The default selection is re-checked as an arm of the base pilot (t-pilot) before the base training relies on it.
