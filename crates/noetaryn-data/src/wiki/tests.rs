@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Wikipedia markup, parser and index rejection tests.
+//! Wikipedia markup, parser, index rejection and category link tests.
 
-use super::{markup::normalize, read, xml::pages};
+use super::categories::links;
+use super::{categorized, item, markup::normalize, read, xml::pages, Categorized};
 use std::io::Cursor;
 
 #[test]
@@ -17,12 +18,12 @@ fn markup_keeps_labels_paragraphs_and_lists() {
 #[test]
 fn reject_bad_xml_unsafe_entities_and_wrong_ids() {
     let valid = "<mediawiki><page><ns>0</ns><id>5</id><revision><id>6</id><text>Text &amp; &#65;</text></revision></page></mediawiki>";
-    assert!(pages(valid.as_bytes(), &[5]).is_ok());
-    assert!(pages(valid.as_bytes(), &[6]).is_err());
-    assert!(pages(valid.as_bytes(), &[5, 6]).is_err());
-    assert!(pages(valid.replace("</page>", "").as_bytes(), &[5]).is_err());
-    assert!(pages(valid.replace("&amp;", "&external;").as_bytes(), &[5]).is_err());
-    assert!(pages(format!("<!DOCTYPE mediawiki>{valid}").as_bytes(), &[5]).is_err());
+    assert!(pages(valid.as_bytes(), &[5], &item).is_ok());
+    assert!(pages(valid.as_bytes(), &[6], &item).is_err());
+    assert!(pages(valid.as_bytes(), &[5, 6], &item).is_err());
+    assert!(pages(valid.replace("</page>", "").as_bytes(), &[5], &item).is_err());
+    assert!(pages(valid.replace("&amp;", "&external;").as_bytes(), &[5], &item).is_err());
+    assert!(pages(format!("<!DOCTYPE mediawiki>{valid}").as_bytes(), &[5], &item).is_err());
 }
 
 #[test]
@@ -31,7 +32,7 @@ fn refuse_bad_index_or_compressed_input() {
         let mut input = Cursor::new(b"garbage");
         let mut budget = 1000;
         let idx = Box::new(Cursor::new(index.as_bytes()));
-        assert!(read(&mut input, 7, idx, &mut budget, |_| Ok(())).is_err());
+        assert!(read(&mut input, 7, idx, &mut budget, &item, |_| Ok(())).is_err());
     }
 }
 
@@ -55,9 +56,33 @@ fn multistream_header_and_footer_can_be_separate_unindexed_streams() {
     let len = bytes.len() as u64;
     let mut budget = 1 << 20;
     let mut ids = Vec::new();
-    read(&mut Cursor::new(bytes), len, Box::new(Cursor::new(compress(&index))), &mut budget, |item| {
+    read(&mut Cursor::new(bytes), len, Box::new(Cursor::new(compress(&index))), &mut budget, &item, |item| {
         ids.push(item.key);
         Ok(())
     }).unwrap();
     assert_eq!(ids, ["7", "8"]);
+}
+
+#[test]
+fn category_links_are_those_that_categorize_the_page() {
+    let text = "Text [[Category:Quantum_mechanics|Sort]] [[ category : quantum  mechanics ]] [[:Category:Only a link]] \
+        [[Light]] <!-- [[Category:Commented]] --> <NoWiki>[[Category:Escaped]]</nowiki> \
+        [[File:X.png|thumb|A caption [[Category:In a caption]]]] [[Category:Bad|x]] [[Category:A#b]] [[Category:Unclosed";
+    assert_eq!(links(text), ["Quantum mechanics", "In a caption", "Bad"]);
+    assert!(links("<!-- unclosed [[Category:X]]").is_empty());
+}
+
+#[test]
+fn pages_contribute_articles_and_category_pages() {
+    let page = |ns: &str, title: &str, text: &str| {
+        let xml = format!("<mediawiki><page><title>{title}</title><ns>{ns}</ns><id>9</id><revision><text>{text}</text></revision></page></mediawiki>");
+        pages(xml.as_bytes(), &[9], &categorized).map(|mut p| p.remove(0))
+    };
+    let article = Categorized::Article { id: 9, categories: vec!["Physics".into()] };
+    assert_eq!(page("0", "Light", "Light. [[Category:physics]]").unwrap(), article);
+    let category = Categorized::Category { name: "Quantum mechanics".into(), parents: vec!["Physics".into()] };
+    assert_eq!(page("14", "Category:Quantum mechanics", "[[Category:Physics]]").unwrap(), category);
+    assert_eq!(page("0", "Old", "#REDIRECT [[Light]] [[Category:Physics]]").unwrap(), Categorized::Other);
+    assert_eq!(page("1", "Talk:Light", "[[Category:Physics]]").unwrap(), Categorized::Other);
+    assert!(page("14", "Physics", "").is_err(), "a category page needs its namespace in the title");
 }

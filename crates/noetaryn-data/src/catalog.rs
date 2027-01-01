@@ -54,7 +54,7 @@ pub async fn stage(db: &mut Catalog, cas: Arc<LocalCas>, plan: &Plan) -> Result<
     Ok(json!({"records": records, "scope":TRANSFORM}))
 }
 
-async fn require_review(db: &Catalog, plan: &Plan) -> Result<()> {
+pub(crate) async fn require_review(db: &Catalog, plan: &Plan) -> Result<()> {
     for source in &plan.sources {
         for (_, b) in source.blobs() {
             if !db.reviewed(&intake(source, b)?).await? {

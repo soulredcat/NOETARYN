@@ -11,6 +11,7 @@ members = [
     "crates/noetaryn-eval",
     "crates/noetaryn-cognition",
     "crates/noetaryn-admission",
+    "crates/noetaryn-place",
     "crates/noetaryn-verify",
     "crates/noetaryn-random",
     "crates/noetaryn",
@@ -34,6 +35,7 @@ noetaryn-tokenizer = { path = "crates/noetaryn-tokenizer" }
 noetaryn-text = { path = "crates/noetaryn-text" }
 noetaryn-cognition = { path = "crates/noetaryn-cognition" }
 noetaryn-admission = { path = "crates/noetaryn-admission" }
+noetaryn-place = { path = "crates/noetaryn-place" }
 noetaryn-random = { path = "crates/noetaryn-random" }
 noetaryn-verify = { path = "crates/noetaryn-verify" }
 noetaryn-eval = { path = "crates/noetaryn-eval" }

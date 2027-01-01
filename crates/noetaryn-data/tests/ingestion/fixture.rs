@@ -34,7 +34,7 @@ pub fn blob(dir: &Path, name: &str, bytes: &[u8]) -> Value {
            "bytes":bytes.len(), "acquired_unix":1700000000})
 }
 
-fn bz(text: &str) -> Vec<u8> {
+pub fn bz(text: &str) -> Vec<u8> {
     let mut child = Command::new("/usr/bin/bzip2").arg("-c").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();

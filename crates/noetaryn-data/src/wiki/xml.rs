@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Parse whole pages from a bounded multistream range. Match page IDs in
 //! index order and never confuse revision or contributor IDs with page IDs.
+//! A visitor turns each page into what its reader needs.
 
 use quick_xml::{events::Event, Reader};
 
@@ -10,11 +11,13 @@ use noetaryn_text::Body;
 use crate::item::Item;
 use crate::source::Result;
 
+/// One page of the dump, as its XML gives it.
 #[derive(Default)]
-struct Page {
+pub(crate) struct Page {
     id: String,
-    namespace: String,
-    text: String,
+    pub namespace: String,
+    pub title: String,
+    pub text: String,
     redirect: bool,
 }
 
@@ -26,36 +29,37 @@ impl Page {
         match (path.len(), path[2].as_slice()) {
             (3, b"id") => Some(&mut self.id),
             (3, b"ns") => Some(&mut self.namespace),
+            (3, b"title") => Some(&mut self.title),
             (4, b"revision") if path[3] == b"text" => Some(&mut self.text),
             _ => None,
         }
     }
 
-    fn finish(self, expected: Option<&u64>) -> Result<Item> {
-        let id = self.id.trim().parse::<u64>()?;
-        if expected != Some(&id) {
-            return Err("page IDs do not match the multistream index".into());
-        }
-        let key = id.to_string();
-        Ok(if self.namespace.trim() != "0" {
-            Item::reject(key, "namespace")
-        } else if self.redirect
-            || self
-                .text
-                .trim_start()
-                .get(..9)
-                .is_some_and(|s| s.eq_ignore_ascii_case("#redirect"))
-        {
-            Item::reject(key, "redirect")
-        } else if let Some(text) = normalize(&self.text) {
-            Item::new(key, Body::Article { text })
-        } else {
-            Item::reject(key, "markup")
-        })
+    /// A redirect by its element or by its text.
+    pub fn is_redirect(&self) -> bool {
+        self.redirect || self.text.trim_start().get(..9).is_some_and(|s| s.eq_ignore_ascii_case("#redirect"))
     }
 }
 
-pub(super) fn pages(bytes: &[u8], ids: &[u64]) -> Result<Vec<Item>> {
+/// The ingestion item of a page: its normalized article, or the reason it
+/// is refused.
+pub(crate) fn item(id: u64, page: Page) -> Result<Item> {
+    let key = id.to_string();
+    Ok(if page.namespace.trim() != "0" {
+        Item::reject(key, "namespace")
+    } else if page.is_redirect() {
+        Item::reject(key, "redirect")
+    } else if let Some(text) = normalize(&page.text) {
+        Item::new(key, Body::Article { text })
+    } else {
+        Item::reject(key, "markup")
+    })
+}
+
+/// A visitor of pages by their identity.
+pub(crate) type Visit<'a, T> = &'a (dyn Fn(u64, Page) -> Result<T> + Sync);
+
+pub(super) fn pages<T>(bytes: &[u8], ids: &[u64], visit: Visit<T>) -> Result<Vec<T>> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().expand_empty_elements = true;
     let mut path = Vec::<Vec<u8>>::new();
@@ -82,7 +86,12 @@ pub(super) fn pages(bytes: &[u8], ids: &[u64]) -> Result<Vec<Item>> {
             }
             Event::End(_) => {
                 if path.len() == 2 && path[1] == b"page" {
-                    items.push(std::mem::take(&mut page).finish(ids.get(items.len()))?);
+                    let page = std::mem::take(&mut page);
+                    let id = page.id.trim().parse::<u64>()?;
+                    if ids.get(items.len()) != Some(&id) {
+                        return Err("page IDs do not match the multistream index".into());
+                    }
+                    items.push(visit(id, page)?);
                 }
                 path.pop();
             }

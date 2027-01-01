@@ -7,8 +7,7 @@ use std::process::{Command, Stdio};
 
 use rayon::prelude::*;
 
-use super::xml;
-use crate::item::Item;
+use super::xml::{self, Visit};
 use crate::source::{line, Result};
 
 const PACKED: usize = 16 << 20;
@@ -50,7 +49,7 @@ struct Range {
 }
 
 impl Range {
-    fn decode(&self, budget: u64) -> Result<(Vec<Item>, u64)> {
+    fn decode<T>(&self, budget: u64, visit: Visit<T>) -> Result<(Vec<T>, u64)> {
         let mut xml = vec![];
         if !self.first {
             xml.extend_from_slice(b"<mediawiki>");
@@ -66,16 +65,19 @@ impl Range {
         if !self.last {
             xml.extend_from_slice(b"</mediawiki>");
         }
-        Ok((xml::pages(&xml, &self.ids)?, bytes))
+        Ok((xml::pages(&xml, &self.ids, visit)?, bytes))
     }
 }
 
-pub(crate) fn read(
+/// Reads every indexed page of a multistream dump through `visit`, and
+/// passes the results to `push` in the dump's order.
+pub(crate) fn read<T: Send>(
     input: &mut dyn Read,
     bytes: u64,
     index: Box<dyn Read + Send>,
     budget: &mut u64,
-    mut push: impl FnMut(Item) -> Result<()>,
+    visit: Visit<T>,
+    mut push: impl FnMut(T) -> Result<()>,
 ) -> Result<()> {
     let mut index = BufReader::new(index);
     let mut process = |stream: &mut dyn Read| {
@@ -115,7 +117,7 @@ pub(crate) fn read(
                 start = offset;
             }
             if batch.len() >= rayon::current_num_threads() || packed >= 32 << 20 || page.is_none() {
-                let results: Vec<_> = batch.par_iter().map(|r| r.decode(*budget)).collect();
+                let results: Vec<_> = batch.par_iter().map(|r| r.decode(*budget, visit)).collect();
                 for result in results {
                     let (items, used) = result?;
                     *budget = budget.checked_sub(used).ok_or("decoded byte budget exceeded")?;

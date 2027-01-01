@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand};
 use noetaryn_catalog::{Catalog, ConnectionSpec};
-use noetaryn_data::{fit_reference, fit_tokenizer, ingest, split, stage, tokenize, FitOptions, Plan, ReferenceOptions};
+use noetaryn_data::{fit_reference, fit_tokenizer, ingest, label_subjects, split, stage, tokenize, FitOptions, Plan, ReferenceOptions};
 use noetaryn_store::platform::{parallel::available_jobs, sys::resource_usage};
 use noetaryn_store::{Digest, LocalCas};
 use noetaryn_tokenizer::bpe::VOCAB_SIZE;
@@ -43,6 +43,9 @@ enum CatalogAction {
         #[arg(long)]
         reference: Digest,
     },
+    /// Label every article of the plan's one Wikipedia dump with a subject of
+    /// subject tree 1, from its category links, and publish the labels.
+    LabelSubjects(Planned),
     /// Fit the admission engine's reference model under policy `uka-2` on a
     /// seeded sample of a training pool and publish it.
     FitReference {
@@ -145,7 +148,7 @@ fn export_pool(cas: &PathBuf, pool: &Digest, start: Instant) -> Res<()> {
 
 async fn run(action: CatalogAction) -> Res<serde_json::Value> {
     let common = match &action {
-        CatalogAction::Stage(p) | CatalogAction::Ingest { planned: p, .. } => &p.common,
+        CatalogAction::Stage(p) | CatalogAction::LabelSubjects(p) | CatalogAction::Ingest { planned: p, .. } => &p.common,
         CatalogAction::Split { common, .. }
         | CatalogAction::FitReference { common, .. }
         | CatalogAction::FitTokenizer { common, .. }
@@ -156,6 +159,7 @@ async fn run(action: CatalogAction) -> Res<serde_json::Value> {
     let mut db = Catalog::open(&spec).await?;
     Ok(match action {
         CatalogAction::Stage(p) => stage(&mut db, cas, &read_plan(p.plan)?).await?,
+        CatalogAction::LabelSubjects(p) => label_subjects(&mut db, cas, read_plan(p.plan)?, jobs).await?,
         CatalogAction::Ingest { planned, reference } => ingest(&mut db, cas, read_plan(planned.plan)?, reference, jobs).await?,
         CatalogAction::FitReference { pool, seed, per_million, .. } => {
             fit_reference(&mut db, cas, pool, ReferenceOptions { seed, per_million }, jobs).await?

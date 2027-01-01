@@ -188,6 +188,7 @@ pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<
                 source.file.bytes,
                 cas.open(&idx.sha256)?,
                 &mut budget,
+                &wiki::item,
                 &mut push,
             )?;
         } else {
