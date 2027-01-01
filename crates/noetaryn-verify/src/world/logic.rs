@@ -11,7 +11,11 @@
 //! Variants of one draw form contrastive pairs: `Negated` asks the
 //! complement of the statement, and `Weakened` states the last rule of the
 //! planted chain with an existential quantifier ("some people who ..."),
-//! which is no rule, so the engine decides without it.
+//! which is no rule, so the engine decides without it. `Antonym` asks the
+//! antonym of the statement's attribute under the open world. Both items of
+//! such a pair declare the two attributes disjoint, one rule each way, since
+//! the engine has no contraposition, so the antonym is refuted exactly when
+//! the statement is proved.
 
 use super::seeded::{name, Seeded, Templates};
 
@@ -19,6 +23,8 @@ use crate::rules::{close, Answer, Atom, Literal, Rule, Term, Theory, World};
 use serde::{Deserialize, Serialize};
 
 const ATTRIBUTES: [&str; 8] = ["big", "red", "kind", "round", "cold", "quiet", "young", "rough"];
+/// The antonym of each attribute, a predicate of its own after the relations.
+const ANTONYMS: [&str; 8] = ["small", "green", "cruel", "square", "hot", "loud", "old", "smooth"];
 /// Binary relations: the singular and the plural form.
 const RELATIONS: [(&str, &str); 2] = [("likes", "like"), ("sees", "see")];
 const ENTITIES: u32 = 3;
@@ -37,6 +43,7 @@ pub enum Variant {
     Plain,
     Negated,
     Weakened,
+    Antonym,
 }
 
 /// A rule-base item.
@@ -56,23 +63,34 @@ fn unary(positive: bool, p: usize, t: Term) -> Literal {
     Literal { positive, atom: Atom { predicate: p as u32, args: vec![t] } }
 }
 
+fn antonym(positive: bool, p: usize, t: Term) -> Literal {
+    unary(positive, ATTRIBUTES.len() + RELATIONS.len() + p, t)
+}
+
 fn binary(positive: bool, r: usize, a: Term, b: Term) -> Literal {
     Literal { positive, atom: Atom { predicate: (ATTRIBUTES.len() + r) as u32, args: vec![a, b] } }
 }
 
 /// Draws an item whose planted chain has `depth` rules (at most 7).
 pub fn logic_item(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templates: Templates) -> Option<LogicItem> {
-    build(g, depth, world, sampling, templates, Variant::Plain)
+    build(g, depth, world, sampling, templates, Variant::Plain, false)
 }
 
 /// The plain item of a draw and its `variant`; `None` if the draw has no
-/// rule to weaken or its theory is not stratified.
+/// rule to weaken, asks an antonym under the closed world, or its theory is
+/// not stratified.
 pub fn logic_pair(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templates: Templates, variant: Variant) -> Option<(LogicItem, LogicItem)> {
+    if variant == Variant::Antonym && world == World::Closed {
+        return None;
+    }
     let mut twin = g.clone();
-    Some((build(g, depth, world, sampling, templates, Variant::Plain)?, build(&mut twin, depth, world, sampling, templates, variant)?))
+    let declared = variant == Variant::Antonym;
+    Some((build(g, depth, world, sampling, templates, Variant::Plain, declared)?, build(&mut twin, depth, world, sampling, templates, variant, declared)?))
 }
 
-fn build(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templates: Templates, variant: Variant) -> Option<LogicItem> {
+/// With `declared`, the theory declares the chain's end and one more
+/// attribute disjoint from their antonyms.
+fn build(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templates: Templates, variant: Variant, declared: bool) -> Option<LogicItem> {
     let mut chain: Vec<usize> = (0..ATTRIBUTES.len()).collect();
     for i in (1..chain.len()).rev() {
         chain.swap(i, g.below(i as u64 + 1) as usize);
@@ -120,6 +138,14 @@ fn build(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templat
             rules.push(Rule { head: unary(!negated, b, X), body: vec![unary(true, a, X), unary(world == World::Open || g.chance(0.7), *g.pick(chain), X)] });
         }
     }
+    let end = *chain.last().expect("a chain has an end");
+    if declared {
+        let more = (end + 1 + g.below(ATTRIBUTES.len() as u64 - 1) as usize) % ATTRIBUTES.len();
+        for p in [end, more] {
+            rules.push(Rule { head: antonym(false, p, X), body: vec![unary(true, p, X)] });
+            rules.push(Rule { head: unary(false, p, X), body: vec![antonym(true, p, X)] });
+        }
+    }
     facts.sort();
     facts.dedup();
     let weak = match variant {
@@ -128,7 +154,10 @@ fn build(g: &mut Seeded, depth: usize, world: World, sampling: Sampling, templat
         _ => None,
     };
     let theory = Theory { facts, rules };
-    let statement = unary(variant != Variant::Negated, *chain.last().expect("a chain has an end"), Term::Const(asked));
+    let statement = match variant {
+        Variant::Antonym => antonym(true, end, Term::Const(asked)),
+        _ => unary(variant != Variant::Negated, end, Term::Const(asked)),
+    };
     let verdict = close(&theory, world, 1 << 20).ok()?.answer(&statement)?;
     let depth = verdict.proofs.first().and_then(|p| p.depth());
     let template = templates.draw(g, 4);
@@ -143,15 +172,17 @@ fn phrase(l: &Literal, names: &[String], plural: bool) -> String {
         Term::Var(_) => String::new(),
     };
     let p = l.atom.predicate as usize;
-    match (p < ATTRIBUTES.len(), l.positive, plural) {
-        (true, true, false) => format!("is {}", ATTRIBUTES[p]),
-        (true, false, false) => format!("is not {}", ATTRIBUTES[p]),
-        (true, true, true) => format!("are {}", ATTRIBUTES[p]),
-        (true, false, true) => format!("are not {}", ATTRIBUTES[p]),
-        (false, true, false) => format!("{} {}", RELATIONS[p - ATTRIBUTES.len()].0, arg(1)),
-        (false, true, true) => format!("{} {}", RELATIONS[p - ATTRIBUTES.len()].1, arg(1)),
-        (false, false, false) => format!("does not {} {}", RELATIONS[p - ATTRIBUTES.len()].1, arg(1)),
-        (false, false, true) => format!("do not {} {}", RELATIONS[p - ATTRIBUTES.len()].1, arg(1)),
+    let word = if p < ATTRIBUTES.len() { Some(ATTRIBUTES[p]) } else { p.checked_sub(ATTRIBUTES.len() + RELATIONS.len()).map(|a| ANTONYMS[a]) };
+    let relation = || RELATIONS[p - ATTRIBUTES.len()];
+    match (word, l.positive, plural) {
+        (Some(w), true, false) => format!("is {w}"),
+        (Some(w), false, false) => format!("is not {w}"),
+        (Some(w), true, true) => format!("are {w}"),
+        (Some(w), false, true) => format!("are not {w}"),
+        (None, true, false) => format!("{} {}", relation().0, arg(1)),
+        (None, true, true) => format!("{} {}", relation().1, arg(1)),
+        (None, false, false) => format!("does not {} {}", relation().1, arg(1)),
+        (None, false, true) => format!("do not {} {}", relation().1, arg(1)),
     }
 }
 

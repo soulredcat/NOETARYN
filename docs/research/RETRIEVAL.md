@@ -104,7 +104,14 @@ The thresholds are fixed in the pre-registration after a disclosed pilot, and ne
 
 The biography generator (`corpus::gates::biography` in `noetaryn-learn`): bioS's six attributes and vocabulary sizes (200 cities, 300 universities, 100 majors, 263 employers, each employer in one city), invented names and places, unique full names across blocks, shuffled order and full-name wordings, and training and held-out templates for biographies and questions.
 
-The two-hop set comes from the same generator: a biography without the employer's city (`biography_of`) and a record of each employer's city (`employer_record`), so a question of the work city is answered only by composing the person's record with the employer's. The retraction set uses TOFU's protocol on biography people: 200 people, forget splits of 1%, 5% and 10%, and the FULL, DEL-ON and DEL-OFF audit; its 24 questions per person are the generator's four forms of each of the six attributes, instead of TOFU's 20 written questions. The year-swap set uses the claim world's timelines (`world::ripple` in `noetaryn-verify`): a store of the records valid at one year, queried, then replaced by the store of a later year and queried again on the slots whose value changed.
+The two-hop set comes from the same generator: a biography without the employer's city (`biography_of`) and a record of each employer's city (`employer_record`), so a question of the work city is answered only by composing the person's record with the employer's.
+
+The retraction set (`corpus::gates::retraction`) uses TOFU's protocol on biography people, for the FULL, DEL-ON and DEL-OFF audit:
+- 200 people with one stored record each, and a seeded forget order whose first 1%, 5% and 10% form the forget splits, each containing the smaller, as TOFU's do;
+- 24 questions per person instead of TOFU's 20 written ones: each of the six attributes in two training wordings and the two held-out ones;
+- the type prior of each attribute, computed exactly from the generator: the probability of its most likely value, which bounds an answer that ignores the person. It is 1/200 for the birth city and about 1/67,000 for the birth date; for the work city it is the share of the busiest city's employers.
+
+The year-swap set (`Timelines::swap` in `world::ripple` of `noetaryn-verify`) uses the claim world's true timelines. The store of the facts valid in one year is replaced by the store of a later year. Every slot of the later store is asked once, without a year, so the store in use decides the answer, and each question says whether its slot kept its value, changed it, or first held one in between. Decision rule 3 reads the changed and added slots.
 
 ## Validation Gate (stage 7)
 - Indexes rebuild from the catalog bit for bit, and a tombstoned record disappears from every index.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Seeded random numbers for the claim world: SplitMix64 (Steele, Lea and
 //! Flood, OOPSLA 2014), with independent streams named by a label, so that
-//! training items and the evaluator's exams draw from separate seeds and a
+//! training items and a gate's exams draw from separate seeds and a
 //! world reproduces from its seed alone; and the draw of a wording among a
 //! kind's training or held-out templates.
 

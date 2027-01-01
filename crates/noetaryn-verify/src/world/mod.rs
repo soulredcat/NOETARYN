@@ -13,7 +13,8 @@
 //!   primary records, copiers and falsifiers;
 //! - `status`: the gold statuses of its claims, and items to verify;
 //! - `ripple`: direct, inverse, two-hop and alias queries over its true
-//!   timelines, for continual learning.
+//!   timelines, for continual learning, and year swaps of the store of one
+//!   year for a later one's, for retrieval.
 
 mod arith;
 mod catalog;

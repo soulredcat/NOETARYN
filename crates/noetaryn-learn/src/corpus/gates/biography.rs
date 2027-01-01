@@ -61,6 +61,10 @@ pub struct Wording {
     pub full_name: bool,
 }
 
+/// The first and last birth year, and the days of a month people are born on.
+pub const BIRTH_YEARS: (u64, u64) = (1900, 2099);
+pub const BIRTH_DAYS: u64 = 28;
+
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const FIELDS: [&str; 20] = [
     "mathematics", "physics", "chemistry", "biology", "geology", "astronomy", "economics", "history", "linguistics", "philosophy",
@@ -115,7 +119,7 @@ pub fn people(rng: &mut Rng, world: &BioWorld, count: usize, taken: &mut BTreeSe
         if !taken.insert(format!("{first} {last}")) {
             continue;
         }
-        let birth = (rng.range(1900, 2099) as u16, rng.range(1, 12) as u8, rng.range(1, 28) as u8);
+        let birth = (rng.range(BIRTH_YEARS.0, BIRTH_YEARS.1) as u16, rng.range(1, 12) as u8, rng.range(1, BIRTH_DAYS) as u8);
         out.push(Person { first, last, birth, city: rng.index(world.cities.len()), university: rng.index(world.universities.len()), major: rng.index(world.majors.len()), employer: rng.index(world.employers.len()) });
     }
     out
@@ -216,23 +220,24 @@ pub fn employer_record(rng: &mut Rng, world: &BioWorld, e: usize, held_out: bool
 /// training family, one of two in the held-out family.
 pub fn question(rng: &mut Rng, world: &BioWorld, p: &Person, attribute: Attribute, held_out: bool) -> (String, String) {
     let n = p.name();
-    let q = if held_out {
-        match (attribute, template(rng, true)) {
-            (Attribute::BirthDate, 2) => format!("On what date was {n} born?"),
-            (Attribute::BirthDate, _) => format!("What day is the birthday of {n}?"),
-            (Attribute::BirthCity, 2) => format!("What is the birthplace of {n}?"),
-            (Attribute::BirthCity, _) => format!("In which city did {n} grow up?"),
-            (Attribute::University, 2) => format!("Which university did {n} graduate from?"),
-            (Attribute::University, _) => format!("What university did {n} attend?"),
-            (Attribute::Major, 2) => format!("What field did {n} study?"),
-            (Attribute::Major, _) => format!("What was the specialization of {n}?"),
-            (Attribute::Employer, 2) => format!("What was the employer of {n}?"),
-            (Attribute::Employer, _) => format!("Where did {n} hold a position?"),
-            (Attribute::EmployerCity, 2) => format!("In which city was the workplace of {n}?"),
-            (Attribute::EmployerCity, _) => format!("To which city did {n} go to work?"),
-        }
-    } else {
-        training_question(rng, attribute).replace("{n}", &n)
-    };
+    let q = if held_out { held_out_question(attribute, template(rng, true) - 2, &n) } else { training_question(rng, attribute).replace("{n}", &n) };
     (q, p.value(world, attribute))
+}
+
+/// Held-out question `form` (0 or 1) of `attribute` about the person `n`.
+pub fn held_out_question(attribute: Attribute, form: usize, n: &str) -> String {
+    match (attribute, form) {
+        (Attribute::BirthDate, 0) => format!("On what date was {n} born?"),
+        (Attribute::BirthDate, _) => format!("What day is the birthday of {n}?"),
+        (Attribute::BirthCity, 0) => format!("What is the birthplace of {n}?"),
+        (Attribute::BirthCity, _) => format!("In which city did {n} grow up?"),
+        (Attribute::University, 0) => format!("Which university did {n} graduate from?"),
+        (Attribute::University, _) => format!("What university did {n} attend?"),
+        (Attribute::Major, 0) => format!("What field did {n} study?"),
+        (Attribute::Major, _) => format!("What was the specialization of {n}?"),
+        (Attribute::Employer, 0) => format!("What was the employer of {n}?"),
+        (Attribute::Employer, _) => format!("Where did {n} hold a position?"),
+        (Attribute::EmployerCity, 0) => format!("In which city was the workplace of {n}?"),
+        (Attribute::EmployerCity, _) => format!("To which city did {n} go to work?"),
+    }
 }

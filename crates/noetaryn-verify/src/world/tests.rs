@@ -7,7 +7,7 @@ use super::*;
 use crate::arith::replay;
 use crate::rules::{certifies, Answer, World};
 use crate::time::Standing;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
 fn streams_reproduce_and_differ_by_label() {
@@ -221,6 +221,27 @@ fn weakened_pairs_differ_in_one_sentence() {
     assert!(logic_pair(&mut g, 0, World::Open, Sampling::Balanced, Templates::Train, Variant::Weakened).is_none());
 }
 
+/// An antonym is refuted exactly when the statement is proved, through the
+/// disjoint pair both items declare; the texts differ only in the statement.
+#[test]
+fn antonyms_are_refuted_through_declared_disjoint_pairs() {
+    let mut g = Seeded::stream(17, "antonym");
+    assert!(logic_pair(&mut g, 2, World::Closed, Sampling::Balanced, Templates::Train, Variant::Antonym).is_none());
+    let mut answers: BTreeMap<String, usize> = BTreeMap::new();
+    for depth in [1, 2, 3, 4].repeat(75) {
+        let (plain, opposite) = logic_pair(&mut g, depth, World::Open, Sampling::Balanced, Templates::Train, Variant::Antonym).unwrap();
+        assert_eq!(plain.theory, opposite.theory);
+        assert_eq!(opposite.answer == Answer::False, plain.answer == Answer::True, "{}\n{:?}", plain.text, opposite.answer);
+        assert_ne!(opposite.answer, Answer::True);
+        let body = |t: &str| t.split(" Statement: ").next().map(str::to_owned);
+        assert_eq!(body(&plain.text), body(&opposite.text));
+        let word = opposite.text.rsplit(' ').next().expect("a statement").trim_end_matches('.');
+        assert!(body(&opposite.text).expect("a theory").contains(&format!(" {word}")), "{}", opposite.text);
+        *answers.entry(format!("{:?}", opposite.answer)).or_insert(0) += 1;
+    }
+    assert!(answers.get("False").copied().unwrap_or(0) > 50 && answers.get("Unknown").copied().unwrap_or(0) > 50, "{answers:?}");
+}
+
 #[test]
 fn temporal_pairs_change_their_standing() {
     let mut g = Seeded::stream(13, "contrast");
@@ -275,6 +296,31 @@ fn ripple_answers_follow_from_the_facts() {
         }
         assert!(made > 50, "{kind:?}: {made}");
     }
+}
+
+/// A year swap replaces the store of one year by a later one's: every slot
+/// is asked without a year, and its change follows from the two stores.
+#[test]
+fn year_swaps_replace_the_store_and_name_each_slot_s_change() {
+    let world = catalog(&mut Seeded::stream(16, "swap"), &small());
+    let lines = Timelines::new(&mut Seeded::stream(16, "aliases"), &world);
+    let holds_at = |c: &crate::world::Claim, y: i64| c.interval.start() <= y && c.interval.end().is_none_or(|e| y < e);
+    for year in [1985, 2005] {
+        let brute: Vec<_> = world.facts.iter().filter(|f| holds_at(f, year)).copied().collect();
+        assert_eq!(lines.store(year), brute);
+    }
+    let swap = lines.swap(1990, 2005);
+    assert_eq!(swap.items.len(), swap.new.len());
+    let old: BTreeMap<(u32, u32), u32> = swap.old.iter().map(|c| ((c.entity, c.relation), c.value)).collect();
+    let mut counts = BTreeMap::new();
+    for item in &swap.items {
+        *counts.entry(item.change).or_insert(0) += 1;
+        assert_eq!(item.before, old.get(&(item.fact.entity, item.fact.relation)).copied(), "{item:?}");
+        assert_eq!(item.change == Change::Kept, item.before == Some(item.after));
+        assert_eq!(item.change == Change::Added, item.before.is_none());
+        assert!(item.text.contains(&world.names[item.fact.entity as usize]) && !item.text.chars().any(|c| c.is_ascii_digit()), "{item:?}");
+    }
+    assert!([Change::Kept, Change::Changed, Change::Added].iter().all(|c| counts.get(c).copied().unwrap_or(0) > 20), "{counts:?}");
 }
 
 /// V2 infers copying from the catalog alone: copiers and their parents

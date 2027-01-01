@@ -6,6 +6,13 @@
 //! it is (inverse), the value of a relation of that value (two hops), or a
 //! direct query that names the entity by its alias. Answers are sets, since
 //! many entities may share a value, and come from the facts alone.
+//!
+//! A year swap, in the form of Atlas's temporal index swap (Izacard et al.,
+//! arXiv:2208.03299), is the retrieval gate's measure of knowledge growth
+//! (docs/research/RETRIEVAL.md): the store of the facts true in one year is
+//! replaced by the store of a later year, without retraining. Its questions
+//! name no year, so the store in use decides the answer, and each says
+//! whether its slot kept its value, changed it or first held one.
 
 use super::catalog::{Catalog, Claim};
 use super::seeded::{name, Seeded};
@@ -29,6 +36,34 @@ pub struct RippleItem {
     pub year: i64,
     pub answer: BTreeSet<u32>,
     pub premises: Vec<Claim>,
+}
+
+/// How a slot's value moves between the two stores of a year swap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Change {
+    Kept,
+    Changed,
+    Added,
+}
+
+/// A question of a year swap: the value of one slot, `before` in the
+/// earlier store (none if the slot held nothing yet) and `after` in the
+/// later one, which holds `fact`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SwapItem {
+    pub text: String,
+    pub change: Change,
+    pub before: Option<u32>,
+    pub after: u32,
+    pub fact: Claim,
+}
+
+/// The stores of two years and a question for every slot of the later one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YearSwap {
+    pub old: Vec<Claim>,
+    pub new: Vec<Claim>,
+    pub items: Vec<SwapItem>,
 }
 
 /// The true facts by (entity, relation), and an alias for every entity.
@@ -60,6 +95,34 @@ impl<'a> Timelines<'a> {
     /// The fact holding for (entity, relation) in `year`.
     fn at(&self, entity: u32, relation: u32, year: i64) -> Option<&'a Claim> {
         self.by_slot.get(&(entity, relation))?.iter().copied().find(|f| f.interval.start() <= year && f.interval.end().is_none_or(|e| year < e))
+    }
+
+    /// The store of `year`: the true fact of every slot that holds one then.
+    pub fn store(&self, year: i64) -> Vec<Claim> {
+        self.by_slot.keys().filter_map(|&(entity, relation)| self.at(entity, relation, year)).copied().collect()
+    }
+
+    /// The year swap from the store of `before` to the store of `after`. A
+    /// slot never stops holding a value, so the earlier store's slots are
+    /// all among the later one's.
+    pub fn swap(&self, before: i64, after: i64) -> YearSwap {
+        assert!(before < after, "a swap moves forward in time");
+        let (old, new) = (self.store(before), self.store(after));
+        let names = &self.catalog.names;
+        let items = new
+            .iter()
+            .map(|&fact| {
+                let was = self.at(fact.entity, fact.relation, before).map(|c| c.value);
+                let change = match was {
+                    None => Change::Added,
+                    Some(v) if v == fact.value => Change::Kept,
+                    Some(_) => Change::Changed,
+                };
+                let text = format!("Who is the {} of {}?", relation_name(fact.relation), names[fact.entity as usize]);
+                SwapItem { text, change, before: was, after: fact.value, fact }
+            })
+            .collect();
+        YearSwap { old, new, items }
     }
 
     /// Draws a query of `kind`; `None` if the drawn fact has no second hop.

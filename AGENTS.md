@@ -113,7 +113,7 @@ removed folder loses its row.
 | `crates/noetaryn-verify/` | Crate: the exact engines of knowledge verification (stage 7) |
 | `crates/noetaryn-verify/src/` | Library root, rational arithmetic claims with replayable traces, validity intervals and Allen's relations, grounded argumentation, claim statuses from strengths and V2's support discounted for source dependence |
 | `crates/noetaryn-verify/src/rules/` | First-order rule bases in the style of ProofWriter under the closed or the open world: strata, the least-depth closure, answers with proofs, proof replay |
-| `crates/noetaryn-verify/src/world/` | The claim world of the verification gate: seeded streams and invented names, arithmetic, rule-base and temporal items with truth from the exact engines, the catalog of sources with its gold statuses, ripple queries for continual learning, training and held-out wordings |
+| `crates/noetaryn-verify/src/world/` | The claim world of the verification gate: seeded streams and invented names, arithmetic, rule-base and temporal items with truth from the exact engines, the catalog of sources with its gold statuses, ripple queries for continual learning, year swaps of the store for retrieval, antonyms declared disjoint, training and held-out wordings |
 | `crates/noetaryn-verify/src/logic/` | Propositional entailment: formulas and the Tseitin encoding, a DPLL search that returns models or tree-resolution refutations, the refutation checker |
 | `crates/noetaryn-random/` | Crate: the shared seeded generator core |
 | `crates/noetaryn-random/src/` | SplitMix64 and its finalizer, with their pinned outputs |
@@ -129,7 +129,8 @@ removed folder loses its row.
 | `crates/noetaryn-learn/src/corpus/` | The dataset files built from generated text, encoded with tokenizer v1, and the gate datasets a stage 7 gate trains on |
 | `crates/noetaryn-learn/src/corpus/tokens/` | Training input from published token manifests (tokenizer v2): verified shard mappings, the validation hold-out, branches of a mixture cut at named facets, assistant-answer windows |
 | `crates/noetaryn-learn/src/corpus/synth/` | Synthetic English grammar and reasoning task generators |
-| `crates/noetaryn-learn/src/corpus/gates/` | Task generators of the stage 7 gates: bioS-form biographies, plasticity streams, synthetic recall in token ids, variable tracking, group state tracking, needles with near-duplicate distractors, grounded conversations and the training family's question wordings; multi-turn tasks and puzzles in subfolders |
+| `crates/noetaryn-learn/src/corpus/gates/` | Task generators of the stage 7 gates: bioS-form biographies, plasticity streams, synthetic recall in token ids, variable tracking, group state tracking, needles with near-duplicate distractors, grounded conversations and the training family's question wordings; multi-turn tasks, puzzles and retraction sets in subfolders |
+| `crates/noetaryn-learn/src/corpus/gates/retraction/` | Retraction sets in TOFU's form over biography people: nested forget splits, four question forms per attribute and the exact type prior, for the retrieval gate's deletion audit |
 | `crates/noetaryn-learn/src/corpus/gates/turns/` | Multi-turn tasks of the working-state gate: bAbI's task forms spread over turns, goal-oriented dialogue in the bAbI dialog form, and both as documents whose turns a separator closes |
 | `crates/noetaryn-learn/src/corpus/gates/puzzles/` | Puzzles of the working-state gate that need search: mazes with a long, unique shortest path, Sudoku beyond singles |
 | `crates/noetaryn-learn/src/model/` | Transformer layout, CPU forward and backward passes, isolated trace steps (the rule and its positions and attention holes), n-gram baseline |

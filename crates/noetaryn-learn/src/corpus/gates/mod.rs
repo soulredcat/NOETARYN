@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Generators of the stage 7 gates' tasks (docs/architecture/BRAIN.md). The
-//! independent evaluator draws its exams from them with seeds it keeps
-//! private (ADR-017), so publishing a generator does not publish the data.
+//! Generators of the stage 7 gates' tasks (docs/architecture/BRAIN.md). A
+//! gate draws its data from them with the seed its pre-registration fixes,
+//! so the data is reproducible from the published generator and the seed.
 //!
 //! * Biographies in the form of bioS, with questions per attribute, for the
-//!   retrieval and continual-learning gates.
+//!   retrieval and continual-learning gates, and retraction sets over them
+//!   in the form of TOFU, for the retrieval gate's deletion audit.
 //! * Plasticity streams: input- and label-permuted re-mappings of one base
 //!   mapping, for the continual-learning gate.
 //! * Turn tasks: bAbI's first five task forms with their facts spread over
@@ -28,6 +29,7 @@ mod needles;
 mod plasticity;
 mod puzzles;
 mod recall;
+mod retraction;
 #[cfg(test)]
 mod tests;
 mod tracking;
@@ -41,6 +43,7 @@ pub use needles::*;
 pub use plasticity::*;
 pub use puzzles::*;
 pub use recall::*;
+pub use retraction::*;
 pub use tracking::*;
 pub use turns::*;
 pub use wordings::*;
