@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bind human review to the immutable source description. Publish raw
 //! parents before the derived pool and preserve withdrawals across retries.
-//! A pool's parents are its raw manifests and the admission reference that
-//! decided its documents; its attributes name the policy by identity.
+//! A pool's parents are its raw manifests, the pool it extends if any, and
+//! the admission reference that decided its documents; its attributes name
+//! the policy by identity.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use noetaryn_catalog::{Catalog, ProvenanceRecord, RightsStatus, Verification};
 use noetaryn_store::platform::parallel::available_jobs;
-use noetaryn_store::{Digest, Encoding, EncodedManifest, LocalCas, ManifestKind, ObjectStore, SegmentedBuilder};
+use noetaryn_store::manifest::walk_leaves;
+use noetaryn_store::{Digest, Encoding, EncodedManifest, LocalCas, ManifestKind, ObjectRef, ObjectStore, SegmentedBuilder};
 use serde_json::{json, Value};
 
 use crate::pipeline::{build, Pool, SHARD};
 use crate::reference::load_engine;
 use crate::source::{Blob, Plan, Result, Source};
+use crate::tokens::catalog::require_admitted;
+use crate::tokens::pool::manifest;
 
 const TRANSFORM: &str = "noetaryn.b1.pool/1";
 
@@ -73,7 +77,7 @@ struct Admission {
     reference: Digest,
 }
 
-fn store_pool(cas: &LocalCas, pool: &Pool, raw: &[Digest], admission: &Admission) -> Result<Digest> {
+fn store_pool(cas: &LocalCas, pool: &Pool, raw: &[Digest], extends: Option<Digest>, admission: &Admission) -> Result<Digest> {
     let mut attributes = BTreeMap::from([
         ("format".into(), TRANSFORM.to_string()),
         ("encoding".into(), "utf8-jsonl".into()),
@@ -88,17 +92,45 @@ fn store_pool(cas: &LocalCas, pool: &Pool, raw: &[Digest], admission: &Admission
     for (n, parent) in raw.iter().enumerate() {
         attributes.insert(format!("source.{n}"), parent.to_hex());
     }
-    let parents = raw.iter().copied().chain([admission.reference]).collect();
+    if let Some(extended) = extends {
+        attributes.insert("extends".into(), extended.to_hex());
+        attributes.insert("extends.documents".into(), pool.extended_documents.to_string());
+    }
+    let parents = raw.iter().copied().chain(extends).chain([admission.reference]).collect();
     let mut tree = SegmentedBuilder::new(ManifestKind::Dataset, parents, attributes)?;
     let mut store = |doc: EncodedManifest| -> Result<()> {
         cas.put_bytes(&doc.bytes)?;
         Ok(())
     };
-    for (_, reference) in &pool.shards {
+    for reference in pool.carried.iter().chain(pool.shards.iter().map(|(_, r)| r)) {
         tree.push(reference.clone(), &mut store)?;
     }
     let root = tree.finish(&mut store)?;
     Ok(cas.put_bytes(&root.bytes)?.digest)
+}
+
+/// Every leaf of the pool a run extends, in order, once the pool is
+/// admitted, unsplit and decided under the run's own policy, reference and
+/// deduplication, so that its documents and the new ones form one pool.
+async fn extended(db: &Catalog, cas: &LocalCas, pool: Digest, admission: &Admission) -> Result<Vec<ObjectRef>> {
+    require_admitted(db, &[pool]).await?;
+    let root = manifest(cas, &pool)?;
+    let expected = [
+        ("format", TRANSFORM.to_string()),
+        ("split", "unsplit".into()),
+        ("admission.policy_sha256", admission.policy_sha256.to_hex()),
+        ("admission.reference", admission.reference.to_hex()),
+        ("dedup", noetaryn_text::dedup_policy()),
+    ];
+    if root.kind != ManifestKind::Dataset || expected.iter().any(|(k, v)| root.attributes.get(*k) != Some(v)) {
+        return Err(format!("pool {pool} is not an unsplit pool of this run's policy, reference and deduplication").into());
+    }
+    let mut leaves = Vec::new();
+    walk_leaves(&root, &mut |d: &Digest| manifest(cas, d), &mut |r: &ObjectRef| {
+        leaves.push(r.clone());
+        Ok(())
+    })?;
+    Ok(leaves)
 }
 
 /// Read only approved CAS objects and decide every unit with the engine of
@@ -112,6 +144,11 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, reference:
     require_review(db, &plan).await?;
     let (mut engine, policy_sha256) = load_engine(db, &cas, &reference).await?;
     let admission = Admission { policy: engine.policy().id.clone(), policy_sha256, reference };
+    let extends = plan.extends;
+    let carried = match extends {
+        Some(pool) => extended(db, &cas, pool, &admission).await?,
+        None => vec![],
+    };
     let mut parents = vec![];
     for source in &plan.sources {
         let raw = source.raw()?.encode()?;
@@ -121,7 +158,7 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, reference:
     let store = cas.clone();
     let (plan, pool) = tokio::task::spawn_blocking(move || -> Result<_> {
         let workers = rayon::ThreadPoolBuilder::new().num_threads(jobs).build()?;
-        let pool = workers.install(|| build(&plan, &store, &mut engine))?;
+        let pool = workers.install(|| build(&plan, &store, &mut engine, carried))?;
         Ok((plan, pool))
     })
     .await??;
@@ -146,12 +183,13 @@ pub async fn ingest(db: &mut Catalog, cas: Arc<LocalCas>, plan: Plan, reference:
             return Err("derived shard has a conflicting rights decision".into());
         }
     }
-    let root = store_pool(&cas, &pool, &parents, &admission)?;
+    let root = store_pool(&cas, &pool, &parents, extends, &admission)?;
     require_review(db, &plan).await?;
     let receipt = db.publish_tree(cas, root, Verification::Full, jobs).await?;
     Ok(json!({
         "manifest": root, "parents": parents, "reference": reference, "policy": admission.policy,
         "policy_sha256": policy_sha256, "newly_published": receipt.newly_published,
         "audit": pool.audit, "shards": pool.shards.len(), "jobs": jobs, "dedup_scratch_bytes": pool.dedup_scratch_bytes,
+        "extends": extends, "extended_documents": pool.extended_documents,
     }))
 }

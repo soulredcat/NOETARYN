@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Ordered reduction of parallel source batches through the admission
 //! engine. Pack records by origin and role before durable writes. Exact and
-//! near duplicates of admitted documents are found first; the engine decides
-//! the rest, and only approved documents are retained and indexed. The
+//! near duplicates of admitted documents are found first, those of the pool
+//! a run extends included; the engine decides the rest, and only approved
+//! documents are retained and indexed. The
 //! decision ledger holds every unit's decision, reasons and signals, never
 //! raw text.
 
@@ -12,11 +13,12 @@ use std::time::Instant;
 use noetaryn_admission::{ClaimReport, Engine, Kind as UnitKind, Signals, Unit, Verdict};
 use rayon::prelude::*;
 use noetaryn_store::{Digest, Encoding, LocalCas, ObjectRef, ObjectStore};
-use noetaryn_text::{Document, Index};
+use noetaryn_text::{Document, Index, Signature, DOCUMENT_ROLES};
 use serde::Serialize;
 
 use crate::item::Item;
 use crate::source::{Kind, Plan, Result};
+use crate::tokens::pool::records;
 use crate::{dialogue, wiki};
 
 pub(crate) const SHARD: usize = 8 << 20;
@@ -37,6 +39,10 @@ pub(crate) struct Audit {
 
 pub(crate) struct Pool {
     pub audit: Audit,
+    /// Every leaf of the pool this run extends, carried first.
+    pub carried: Vec<ObjectRef>,
+    /// The documents among them, each in the deduplication index.
+    pub extended_documents: usize,
     pub shards: Vec<(usize, ObjectRef)>,
     pub dedup_scratch_bytes: u64,
 }
@@ -101,14 +107,25 @@ struct Ledger<'a> {
     tier: Option<String>,
 }
 
-pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine) -> Result<Pool> {
+pub(crate) fn build(plan: &Plan, cas: &LocalCas, engine: &mut Engine, carried: Vec<ObjectRef>) -> Result<Pool> {
     let mut pool = Pool {
         audit: Audit::default(),
+        carried,
+        extended_documents: 0,
         shards: vec![],
         dedup_scratch_bytes: 0,
     };
     let mut budget = plan.max_decoded_bytes;
     let mut index = Index::new(&cas.root().join("staging"))?;
+    for leaf in pool.carried.iter().filter(|l| DOCUMENT_ROLES.contains(&l.role.as_str())) {
+        for doc in records(cas, leaf)? {
+            doc.verify()?;
+            if index.insert(Signature::new(doc.content_sha256, &doc.body.text(), doc.body.is_dialogue()))?.is_some() {
+                return Err(format!("the extended pool holds a duplicate of {}", doc.content_sha256).into());
+            }
+            pool.extended_documents += 1;
+        }
+    }
     let mut decided: Vec<Digest> = Vec::new();
     let started = Instant::now();
     for (origin, source) in plan.sources.iter().enumerate() {

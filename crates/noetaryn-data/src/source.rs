@@ -18,6 +18,11 @@ pub struct Plan {
     pub(crate) max_records: usize,
     pub(crate) max_decoded_bytes: u64,
     pub(crate) sources: Vec<Source>,
+    /// An admitted, unsplit pool of the same admission policy, reference
+    /// and deduplication that this run extends: its documents are carried
+    /// into the new pool, and every new unit is deduplicated against them.
+    #[serde(default)]
+    pub(crate) extends: Option<Digest>,
 }
 
 #[derive(Debug, Deserialize)]

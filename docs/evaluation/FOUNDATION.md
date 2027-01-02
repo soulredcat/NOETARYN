@@ -110,7 +110,7 @@ NOE's own training starts only when its foundation is finished and rates at leas
 
 ## Scores of 2027-01-02
 
-NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions are below 7, so the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
+NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions were below 7; deduplication has since been scored again, so six are, the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
 
 How the rule for scores between anchors was applied: only the criteria of the upper anchor that the lower anchor does not already ask for are counted, which is the stricter of its two readings. For throughput, whose anchors are thresholds, each third of the interval between two thresholds counts as a third of the criteria.
 
@@ -118,7 +118,7 @@ How the rule for scores between anchors was applied: only the criteria of the up
 |---|---|---|---|
 | 1. Data intake and rights | 6 | Readers for the forms of the approved sources | t-kemaai-readers |
 | 2. Quality filter | 7 | — | — |
-| 3. Deduplication | 6 | Deduplication across ingestion runs | t-global-dedup |
+| 3. Deduplication | 7 | — | — |
 | 4. Organization and mixture | 6 | Selection of annealing data designed | t-wsd-anneal |
 | 5. Tokenizer | 5 | Compression measured on held-out English, near a published figure | t-tokenizer |
 | 6. Architecture | 7 | — | — |
@@ -140,10 +140,11 @@ How the rule for scores between anchors was applied: only the criteria of the up
 - Missing for 10: the matched-compute comparisons of the filtered pool and of the top tier have not been run (MIXTURE-1, TIERS-1).
 - Limits: A1 measured policy `uka-1` with a reference model that was lost with the private data, so A1 is run again once the reference is refitted on the approved sources. Its weakest classes are fragment lists (31.2% detected) and abridged reordering (41.2%), the subject of t-admission-policy.
 
-### 3. Deduplication: 6
+### 3. Deduplication: 7
 
 - Met: exact duplicates by SHA-256 content identity and near duplicates by MinHash (16 bands of 4 rows over 5-word sets) confirmed by an exact Jaccard similarity of at least 80%. On generated groups the index makes the same decisions as an exhaustive search, finding all 30 planted near copies and all 30 exact copies (`lsh_matches_exhaustive_greedy_decisions_on_generated_groups`). At the threshold the bands find a pair with probability 0.9998.
-- Missing: the index covers the sources of one ingestion run. A dataset ingested later is not checked against documents already admitted, and datasets will change during development (req-dynamic-datasets). 2 of the 3 criteria of 7 are met.
+- Met since the first scoring: deduplication across ingestion runs and sources. A run that extends an admitted pool seeds its index with every document of that pool (DATA.md). A later dataset with exact copies of two admitted dialogues and a near copy of an admitted article, each of which the same run alone admits, has all three refused and each named by the document it repeats (`an_extension_admits_no_copy_of_what_was_admitted_before`). All 3 criteria of 7 are met.
+- Missing for 10: deduplication of repeated substrings and line-level removal of boilerplate.
 
 ### 4. Organization and mixture: 6
 

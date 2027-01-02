@@ -104,7 +104,7 @@ removed folder loses its row.
 | `crates/noetaryn-text/src/` | Document records and content identity, near-duplicate detection with compressed scratch storage, verified pool streams |
 | `crates/noetaryn-data/src/wiki/` | Indexed Wikipedia decompression, XML pages, wikitext normalization and the category links of raw pages |
 | `crates/noetaryn-data/tests/` | Integration test suites of the crate |
-| `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, reference fitting, training pools, tokenization, subject labels and placement, recovery and throughput on generated fixtures |
+| `crates/noetaryn-data/tests/ingestion/` | End-to-end ingestion through the admission engine, runs that extend an admitted pool, reference fitting, training pools, tokenization, subject labels and placement, recovery and throughput on generated fixtures |
 | `crates/noetaryn-place/` | Crate: subject placement in the knowledge tree |
 | `crates/noetaryn-place/src/` | Library root, the reviewed subject tree with its label rule and identity, subject tree 1, the category graph, the assignment of categories to subjects and page labels, hashed and dense features, the linear placer over either (the baseline and encoder arms), the certified threshold per group, the stored placer and the placement policy |
 | `crates/noetaryn-admission/` | Crate: the Unified Knowledge Admission Engine (ADR-038) |
