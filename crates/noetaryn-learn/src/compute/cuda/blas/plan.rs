@@ -19,6 +19,27 @@ use super::*;
 /// The most candidate algorithms asked of cuBLASLt's heuristic.
 const CANDIDATES: usize = 16;
 
+/// The numerical implementation of BF16 products on tensor cores, in
+/// cuBLASLt's flags (`cublasLtNumericalImplFlags_t`): HMMA (`0x2`), an FP32
+/// accumulator (`0x2 << 8`) and BF16 inputs (`0x2 << 16`). Under
+/// `CUBLAS_COMPUTE_32F_FAST_16BF` cuBLASLt also offers FP32 (`0x80201`) and
+/// TF32 (`0x40202`) algorithms, so [`Elem::F32AsBf16`] keeps only these.
+const BF16_TENSOR_CORES: u64 = 0x02 | 0x02 << 8 | 0x02 << 16;
+/// The flags' operation, accumulator and input fields.
+const IMPLEMENTATION_FIELDS: u64 = 0xff_ffff;
+
+/// The numerical implementation flags of an algorithm, `None` when cuBLASLt
+/// cannot report them.
+fn implementation(algo: &sys::cublasLtMatmulAlgo_t) -> Option<u64> {
+    let (mut flags, mut written) = (0u64, 0usize);
+    // SAFETY: the attribute is a uint64_t and the output buffer has that
+    // size; the algorithm is live for the query.
+    let status = unsafe {
+        sys::cublasLtMatmulAlgoCapGetAttribute(algo, sys::cublasLtMatmulAlgoCapAttributes_t::CUBLASLT_ALGO_CAP_NUMERICAL_IMPL_FLAGS, (&raw mut flags).cast(), size_of::<u64>(), &mut written)
+    };
+    (status == sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS && written == size_of::<u64>()).then_some(flags & IMPLEMENTATION_FIELDS)
+}
+
 pub(super) struct Plan {
     pub(super) desc: sys::cublasLtMatmulDesc_t,
     /// cuBLASLt's first operand: the row-major B.
@@ -28,6 +49,8 @@ pub(super) struct Plan {
     pub(super) d: sys::cublasLtMatrixLayout_t,
     /// The algorithm issued: the heuristic's first choice unless measured.
     pub(super) algo: sys::cublasLtMatmulAlgo_t,
+    /// The numerical implementation every algorithm must have (`None`: any).
+    required: Option<u64>,
     /// Every algorithm that can run the product within the workspace, in the
     /// heuristic's order.
     pub(super) candidates: Vec<sys::cublasLtMatmulAlgo_t>,
@@ -48,6 +71,9 @@ impl Plan {
     /// or ranking between handles even for an unchanged operation.
     pub(super) fn supports_algorithm(&self, handle: sys::cublasLtHandle_t, algo: &sys::cublasLtMatmulAlgo_t, workspace: usize) -> bool {
         use sys::cublasLtMatmulAlgoCapAttributes_t as C;
+        if !self.implements(algo) {
+            return false;
+        }
         use sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS;
         // SAFETY: the heuristic result is plain output data.
         let mut result = unsafe { std::mem::zeroed::<sys::cublasLtMatmulHeuristicResult_t>() };
@@ -77,13 +103,19 @@ impl Plan {
         // The transpose attributes are cublasOperation_t, an int32: CUBLAS_OP_N = 0, CUBLAS_OP_T = 1.
         let op = |t: bool| i32::from(t);
         let (m, n, k) = (g.m as u64, g.n as u64, g.k as u64);
-        let desc = lt::create_matmul_desc(sys::cublasComputeType_t::CUBLAS_COMPUTE_32F, CUDA_R_32F).map_err(err)?;
+        if g.out == Elem::F32AsBf16 {
+            return Err(GpuError(format!("{g:?}: F32AsBf16 is an operand type, not a result type")));
+        }
+        use sys::cublasComputeType_t::{CUBLAS_COMPUTE_32F, CUBLAS_COMPUTE_32F_FAST_16BF};
+        let compute = if g.input == Elem::F32AsBf16 { CUBLAS_COMPUTE_32F_FAST_16BF } else { CUBLAS_COMPUTE_32F };
+        let desc = lt::create_matmul_desc(compute, CUDA_R_32F).map_err(err)?;
         let algo = sys::cublasLtMatmulAlgo_t { data: [0; 8] };
-        let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo, candidates: Vec::new() };
+        let required = (g.input == Elem::F32AsBf16).then_some(BF16_TENSOR_CORES);
+        let mut plan = Self { desc, lt_a: null_mut(), lt_b: null_mut(), d: null_mut(), algo, required, candidates: Vec::new() };
         let (lda, ldb) = (g.lda as i64, g.ldb as i64);
         let elem = |e: Elem| match e {
             Elem::Bf16 => CUDA_R_16BF,
-            Elem::F32 => CUDA_R_32F,
+            Elem::F32 | Elem::F32AsBf16 => CUDA_R_32F,
         };
         let input = elem(g.input);
         plan.lt_a = if g.tb { lt::create_matrix_layout(input, k, n, ldb) } else { lt::create_matrix_layout(input, n, k, ldb) }.map_err(err)?;
@@ -113,7 +145,7 @@ impl Plan {
         }
         use sys::cublasLtMatmulPreferenceAttributes_t as P;
         let pref = lt::create_matmul_pref().map_err(err)?;
-        let (bytes, align) = (workspace as u64, ALIGN as u32);
+        let (bytes, align, mask) = (workspace as u64, ALIGN as u32, required.unwrap_or(u64::MAX));
         // Operands may start at any 16-byte boundary (cuBLASLt otherwise assumes 256).
         let aligned = [P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_A_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_B_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_C_BYTES, P::CUBLASLT_MATMUL_PREF_MIN_ALIGNMENT_D_BYTES];
         // SAFETY: an all-zero heuristic result is plain data, overwritten by the query.
@@ -126,16 +158,22 @@ impl Plan {
         let found = unsafe {
             lt::set_matmul_pref_attribute(pref, P::CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, (&raw const bytes).cast(), size_of::<u64>())
                 .and_then(|()| aligned.iter().try_for_each(|&a| lt::set_matmul_pref_attribute(pref, a, (&raw const align).cast(), size_of::<u32>())))
+                .and_then(|()| lt::set_matmul_pref_attribute(pref, P::CUBLASLT_MATMUL_PREF_IMPL_MASK, (&raw const mask).cast(), size_of::<u64>()))
                 .and_then(|()| sys::cublasLtMatmulAlgoGetHeuristic(handle, desc, plan.lt_a, plan.lt_b, plan.d, plan.d, pref, CANDIDATES as i32, results.as_mut_ptr(), &mut count).result())
                 .map_err(err)
         };
         // SAFETY: created above and not used again.
         unsafe { lt::destroy_matmul_pref(pref) }.map_err(err)?;
         found?;
-        let usable = |r: &&sys::cublasLtMatmulHeuristicResult_t| r.state == sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS && r.workspaceSize <= workspace;
+        let usable = |r: &&sys::cublasLtMatmulHeuristicResult_t| r.state == sys::cublasStatus_t::CUBLAS_STATUS_SUCCESS && r.workspaceSize <= workspace && plan.implements(&r.algo);
         plan.candidates = results.iter().take(count.max(0) as usize).filter(usable).map(|r| r.algo).collect();
         plan.algo = *plan.candidates.first().ok_or_else(|| GpuError(format!("no cuBLASLt algorithm for {g:?}")))?;
         Ok(plan)
+    }
+
+    /// Whether an algorithm has the numerical implementation the product requires.
+    fn implements(&self, algo: &sys::cublasLtMatmulAlgo_t) -> bool {
+        self.required.is_none_or(|want| implementation(algo) == Some(want))
     }
 
     /// Points the epilogue at this call's bias and auxiliary buffers.

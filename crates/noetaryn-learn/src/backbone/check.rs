@@ -157,23 +157,56 @@ pub struct Conditioning {
     pub readouts: ReadoutCensus,
 }
 
-/// Measures [`Conditioning`] on `windows` of `ctx + 1` tokens against as
-/// many `others` with `perturbations` draws, on `threads` CPU threads.
-#[allow(clippy::too_many_arguments)]
-pub fn conditioning(layout: &BackboneLayout, params: &[f32], (windows, others): (&[Vec<u32>], &[Vec<u32>]), weights: Objective, roundoff: f64, group: Option<&str>, perturbations: usize, seed: u64, threads: usize) -> Conditioning {
+/// The perturbations of a conditioning measurement: each parameter of the
+/// tensors whose names contain `group` (all tensors without one) scaled by
+/// 1 + `roundoff` times a standard normal, in `draws` seeded draws.
+#[derive(Debug, Clone, Copy)]
+pub struct Perturbation<'a> {
+    pub roundoff: f64,
+    pub group: Option<&'a str>,
+    pub draws: usize,
+    pub seed: u64,
+}
+
+/// The reference's objective and gradient summed over the windows: at the
+/// parameters, at each perturbation, and over the other windows at the
+/// parameters.
+#[derive(Debug, Clone)]
+pub struct Sensitivity {
+    pub value: f64,
+    pub reference: Vec<f64>,
+    pub shifted: Vec<(f64, Vec<f64>)>,
+    pub other: Vec<f64>,
+    pub perturbed_parameters: usize,
+}
+
+impl Sensitivity {
+    /// The largest gap between `gradient` and the reference gradient over
+    /// the entries `span` of one tensor, relative to the reference's largest
+    /// entry there.
+    pub fn relative(&self, span: std::ops::Range<usize>, gradient: &[f64]) -> f64 {
+        let reference = &self.reference[span.clone()];
+        let gap = max_error(reference.iter().zip(&gradient[span]).map(|(x, y)| (x - y).abs()));
+        gap / reference.iter().fold(f64::MIN_POSITIVE, |m, v| m.max(v.abs()))
+    }
+}
+
+/// Runs the reference passes of [`Conditioning`] on `windows` of `ctx + 1`
+/// tokens and as many `others`, on `threads` CPU threads.
+pub fn sensitivity(layout: &BackboneLayout, params: &[f32], (windows, others): (&[Vec<u32>], &[Vec<u32>]), weights: Objective, p: Perturbation, threads: usize) -> Sensitivity {
     assert_eq!(windows.len(), others.len(), "the sampling noise compares sums of as many windows");
     let p64: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
-    let chosen: Vec<_> = layout.tensors.iter().filter(|t| group.is_none_or(|g| t.name.contains(g))).collect();
-    let mut rng = Rng::stream(seed, "backbone-conditioning");
+    let chosen: Vec<_> = layout.tensors.iter().filter(|t| p.group.is_none_or(|g| t.name.contains(g))).collect();
+    let mut rng = Rng::stream(p.seed, "backbone-conditioning");
     let mut draws = vec![p64.clone()];
-    for _ in 0..perturbations {
-        let mut p = p64.clone();
+    for _ in 0..p.draws {
+        let mut moved = p64.clone();
         for t in &chosen {
-            for v in &mut p[t.offset..t.offset + t.len()] {
-                *v *= 1.0 + roundoff * rng.normal();
+            for v in &mut moved[t.offset..t.offset + t.len()] {
+                *v *= 1.0 + p.roundoff * rng.normal();
             }
         }
-        draws.push(p);
+        draws.push(moved);
     }
     // The other windows are a last set, at the unperturbed parameters.
     let all: Vec<&Vec<u32>> = windows.iter().chain(others).collect();
@@ -187,26 +220,26 @@ pub fn conditioning(layout: &BackboneLayout, params: &[f32], (windows, others): 
             *a += b;
         }
     }
-    let (value, reference) = (sums[0].0, &sums[0].1);
-    let (shifted, other) = (&sums[1..=perturbations], &sums[perturbations + 1].1);
-    let objective = max_error(shifted.iter().map(|s| (s.0 - value).abs() / value.abs().max(f64::MIN_POSITIVE)));
-    // Each tensor's largest gap from the reference gradient, over its
-    // largest entry.
-    let gap = |b: &[f64], span: std::ops::Range<usize>| max_error(reference[span.clone()].iter().zip(&b[span]).map(|(x, y)| (x - y).abs()));
-    let per_tensor = |moved: &dyn Fn(std::ops::Range<usize>) -> f64| -> Vec<(String, f64)> {
-        let relative = |span: std::ops::Range<usize>| moved(span.clone()) / reference[span].iter().fold(f64::MIN_POSITIVE, |m, v| m.max(v.abs()));
-        layout.tensors.iter().map(|t| (t.name.clone(), relative(t.offset..t.offset + t.len()))).collect()
-    };
-    let tensors = per_tensor(&|span| max_error(shifted.iter().map(|s| gap(&s.1, span.clone()))));
-    let sampling = per_tensor(&|span| gap(other, span));
-    let ratios = tensors.iter().zip(&sampling).filter(|(_, s)| s.1 > 0.0).map(|(t, s)| (t.0.clone(), t.1 / s.1));
+    let other = sums.pop().map(|s| s.1).unwrap_or_default();
+    let (value, reference) = sums.remove(0);
+    Sensitivity { value, reference, shifted: sums, other, perturbed_parameters: chosen.iter().map(|t| t.len()).sum() }
+}
+
+/// Summarizes `s`, measured on `windows` under `p`, as [`Conditioning`],
+/// with the census of the windows' readouts.
+pub fn conditioning(layout: &BackboneLayout, params: &[f32], windows: &[Vec<u32>], s: &Sensitivity, p: Perturbation, threads: usize) -> Conditioning {
+    let objective = max_error(s.shifted.iter().map(|m| (m.0 - s.value).abs() / s.value.abs().max(f64::MIN_POSITIVE)));
+    let per_tensor = |moved: &dyn Fn(std::ops::Range<usize>) -> f64| -> Vec<(String, f64)> { layout.tensors.iter().map(|t| (t.name.clone(), moved(t.offset..t.offset + t.len()))).collect() };
+    let tensors = per_tensor(&|span| max_error(s.shifted.iter().map(|m| s.relative(span.clone(), &m.1))));
+    let sampling = per_tensor(&|span| s.relative(span, &s.other));
+    let ratios = tensors.iter().zip(&sampling).filter(|(_, n)| n.1 > 0.0).map(|(t, n)| (t.0.clone(), t.1 / n.1));
     let (noise_worst, noise_ratio) = ratios.fold((String::new(), 0.0), |(n, m), (name, r)| if exceeds(r, m) { (name, r) } else { (n, m) });
     let (worst, max_gradient) = tensors.iter().fold((String::new(), 0.0), |(n, m), (name, v)| if exceeds(*v, m) { (name.clone(), *v) } else { (n, m) });
+    let p64: Vec<f64> = params.iter().map(|&v| f64::from(v)).collect();
     let mut squares: Vec<f64> = par_map(windows, threads, || (), |_, w| readout_squares(layout, &p64, &w[..w.len() - 1])).concat();
     squares.sort_by(f64::total_cmp);
     let below = CENSUS.map(|k| squares.partition_point(|&m| m < k * EPS));
     let rms = |i: usize| squares.get(i).map_or(0.0, |m| m.sqrt());
     let readouts = ReadoutCensus { readouts: squares.len(), epsilon: EPS, below, min_rms: rms(0), median_rms: rms(squares.len() / 2) };
-    let perturbed_parameters = chosen.iter().map(|t| t.len()).sum();
-    Conditioning { roundoff, group: group.map(str::to_owned), perturbed_parameters, perturbations, objective, tensors, max_gradient, worst, sampling, noise_ratio, noise_worst, readouts }
+    Conditioning { roundoff: p.roundoff, group: p.group.map(str::to_owned), perturbed_parameters: s.perturbed_parameters, perturbations: p.draws, objective, tensors, max_gradient, worst, sampling, noise_ratio, noise_worst, readouts }
 }

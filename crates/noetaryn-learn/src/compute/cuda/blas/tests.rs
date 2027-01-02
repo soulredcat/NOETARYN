@@ -224,6 +224,35 @@ fn fp32_operands_multiply_at_full_precision_with_fused_bias_and_gelu() {
     }
 }
 
+/// FP32 operands of [`Elem::F32AsBf16`] multiply as their BF16 values
+/// rounded to nearest even: the product agrees with the FP64 product of the
+/// rounded operands to FP32 accumulation, and differs from that of the
+/// unrounded ones by BF16's roundoff (TF32 would be ten times closer).
+#[test]
+fn fp32_operands_rounded_to_bf16_multiply_as_their_rounded_values() {
+    let _device = device_lock();
+    let Some(dev) = device() else { return };
+    let mut rng = Rng::stream(8, "lt-fast-bf16");
+    let round = |v: &[f32]| v.iter().map(|&x| value(bits(x))).collect::<Vec<f32>>();
+    for (ta, tb, accumulate) in [(false, false, false), (false, true, true), (true, false, true)] {
+        let g = Gemm { input: Elem::F32AsBf16, accumulate, ..Gemm::new(96, 80, 64, ta, tb) };
+        let (ah, bh, ch) = (random(&mut rng, g.m * g.k), random(&mut rng, g.k * g.n), random(&mut rng, g.m * g.n));
+        let (a, b, d) = (dev.stream.clone_htod(&ah).unwrap(), dev.stream.clone_htod(&bh).unwrap(), dev.stream.clone_htod(&ch).unwrap());
+        // SAFETY: a, b and d hold FP32 operands at the shapes of `g`.
+        unsafe { dev.lt.run(g, Operands { a: dev.ptr(&a), b: dev.ptr(&b), d: dev.ptr(&d), ..Default::default() }) }.unwrap();
+        let summand = |p: Vec<f64>| p.into_iter().zip(&ch).map(|(v, c)| v + if accumulate { f64::from(*c) } else { 0.0 }).collect::<Vec<f64>>();
+        let got = dev.f32s(&d);
+        let rounded = max_rel(&got, &summand(product(&g, &round(&ah), &round(&bh))));
+        let unrounded = max_rel(&got, &summand(product(&g, &ah, &bh)));
+        assert!(rounded < 1e-5, "ta {ta} tb {tb}: {rounded} from the product of the rounded operands");
+        assert!(unrounded > 1e-4, "ta {ta} tb {tb}: {unrounded} from the unrounded product, below BF16's roundoff");
+    }
+    let bad = Gemm { out: Elem::F32AsBf16, ..Gemm::new(8, 8, 8, false, false) };
+    let d = dev.stream.alloc_zeros::<f32>(64).unwrap();
+    // SAFETY: the plan is refused before any operand is read.
+    assert!(unsafe { dev.lt.run(bad, Operands { a: dev.ptr(&d), b: dev.ptr(&d), d: dev.ptr(&d), ..Default::default() }) }.is_err());
+}
+
 /// A measured handle keeps what an accumulating product adds to, records
 /// its choice once, and every handle that reads the table (in this process,
 /// or from the file afresh) issues the same algorithm.

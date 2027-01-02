@@ -118,11 +118,7 @@ impl Lt {
         if self.stream.capture_status().map_err(err)? != CUstreamCaptureStatus::CU_STREAM_CAPTURE_STATUS_NONE {
             return Err(GpuError(format!("cuBLASLt product {g:?} is first issued while capturing a graph: its algorithm cannot be measured")));
         }
-        let size = match g.out {
-            Elem::Bf16 => 2,
-            Elem::F32 => 4,
-        };
-        let bytes = ((g.m - 1) * g.ldd + g.n) * size;
+        let bytes = ((g.m - 1) * g.ldd + g.n) * g.out.bytes();
         let kept = if g.accumulate && ops.c == 0 { Some(Buf::new(self.stream.alloc_zeros::<u8>(bytes).map_err(err)?, &self.stream)) } else { None };
         let copy = |dst: u64, src: u64| {
             // SAFETY: both ranges are `bytes` long and live on the stream.

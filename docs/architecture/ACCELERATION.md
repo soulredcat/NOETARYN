@@ -51,6 +51,10 @@ No experiment runs until this engine is built, validated against the oracle and 
      - Evaluation keeps the heuristic's first choice, which depends only on the device and the library version.
      - Measured privately: the training step is about a sixth shorter on both the R1 and B1 models.
    - Tests compare every epilogue with FP64 host products and check bitwise repeatability.
+   - **FP32 operands on BF16 tensor cores.** An operand type for FP32 data that cuBLASLt rounds to BF16, to nearest even, as it loads it (`CUBLAS_COMPUTE_32F_FAST_16BF`), so an engine that keeps its activations in FP32 multiplies on BF16 tensor cores without copies or conversion kernels.
+     - That compute type only permits BF16: cuBLASLt also offers full-FP32 (FMA) and TF32 algorithms under it, and at small shapes its heuristic ranks an FP32 one first, so a product's precision would follow its shape and the measured choice.
+     - The plan therefore keeps only algorithms whose numerical implementation flags are BF16 tensor cores with an FP32 accumulator (`0x20202`): in the heuristic's preference mask, among its candidates, and for a choice read from the algorithm table.
+     - A test compares the products with the FP64 products of the rounded operands (within FP32 accumulation) and of the unrounded ones (BF16's roundoff apart), at a shape where the heuristic would otherwise have chosen FP32.
 2. **Attention: built** (`compute/cuda/attention/`). NOETARYN's own kernels, compiled with NVRTC for the model's head dimension (a multiple of 16 up to 128).
    - Exact causal attention computed tile by tile in shared memory and registers, with an online softmax on BF16 tensor cores. The T×T score matrix is never stored.
    - The forward pass keeps each query's base-2 log-sum-exp, from which the backward pass rebuilds the probabilities.

@@ -305,7 +305,10 @@ fn conditioning_measures_every_tensor_and_readout() {
     let mut rng = Rng::new(3);
     let mut windows: Vec<Vec<u32>> = (0..4).map(|_| (0..7).map(|_| rng.below(11) as u32).collect()).collect();
     let others = windows.split_off(2);
-    let measure = |roundoff: f64, group: Option<&str>| conditioning(&layout, &p, (&windows, &others), WEIGHTS, roundoff, group, 2, 1, 2);
+    let measure = |roundoff: f64, group: Option<&str>| {
+        let draw = Perturbation { roundoff, group, draws: 2, seed: 1 };
+        conditioning(&layout, &p, &windows, &sensitivity(&layout, &p, (&windows, &others), WEIGHTS, draw, 2), draw, 2)
+    };
     let still = measure(0.0, None);
     assert_eq!((still.objective, still.max_gradient), (0.0, 0.0), "no roundoff moves nothing");
     // The same draws, scaled: in the linear regime the gradient moves in

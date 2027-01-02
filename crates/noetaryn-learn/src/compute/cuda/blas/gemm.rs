@@ -7,6 +7,21 @@
 pub enum Elem {
     Bf16,
     F32,
+    /// FP32 in memory, rounded to BF16 as cuBLASLt loads it
+    /// (`CUBLAS_COMPUTE_32F_FAST_16BF`): the products run on BF16 tensor
+    /// cores and accumulate in FP32. An operand type only; a result is
+    /// never of it.
+    F32AsBf16,
+}
+
+impl Elem {
+    /// Bytes of one element in memory.
+    pub fn bytes(self) -> usize {
+        match self {
+            Elem::Bf16 => 2,
+            Elem::F32 | Elem::F32AsBf16 => 4,
+        }
+    }
 }
 
 /// Work fused into a product after the FP32 accumulation.

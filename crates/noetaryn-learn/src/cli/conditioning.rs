@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use clap::Args;
-use noetaryn_learn::backbone::{conditioning, BackboneConfig, BackboneLayout, Objective};
+use noetaryn_learn::backbone::{conditioning, sensitivity, BackboneConfig, BackboneLayout, Objective, Perturbation};
 use noetaryn_learn::corpus::dataset;
 use noetaryn_learn::support::rng::Rng;
 use noetaryn_learn::training::backbone::load_backbone_checkpoint;
@@ -114,7 +114,9 @@ fn source(a: &ConditioningArgs) -> io::Result<Source> {
 pub(super) fn run(a: ConditioningArgs) -> io::Result<()> {
     let started = Instant::now();
     let s = source(&a)?;
-    let report = conditioning(&s.layout, &s.params, (&s.windows, &s.others), s.weights, a.roundoff, a.group.as_deref(), a.perturbations, a.seed, threads_or_default(a.threads));
+    let (draw, threads) = (Perturbation { roundoff: a.roundoff, group: a.group.as_deref(), draws: a.perturbations, seed: a.seed }, threads_or_default(a.threads));
+    let measured = sensitivity(&s.layout, &s.params, (&s.windows, &s.others), s.weights, draw, threads);
+    let report = conditioning(&s.layout, &s.params, &s.windows, &measured, draw, threads);
     let parameters = s.layout.parameters();
     write_json(&a.out, &json!({"source": s.record, "parameters": parameters, "seed": a.seed, "windows": a.windows, "conditioning": report, "seconds": started.elapsed().as_secs_f64()}))
 }
