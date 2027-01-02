@@ -110,7 +110,7 @@ NOE's own training starts only when its foundation is finished and rates at leas
 
 ## Scores of 2027-01-02
 
-NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions were below 7; deduplication has since been scored again, so six are, the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
+NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions were below 7; deduplication, organization and the schedule have since been scored again, so four are, the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
 
 How the rule for scores between anchors was applied: only the criteria of the upper anchor that the lower anchor does not already ask for are counted, which is the stricter of its two readings. For throughput, whose anchors are thresholds, each third of the interval between two thresholds counts as a third of the criteria.
 
@@ -119,10 +119,10 @@ How the rule for scores between anchors was applied: only the criteria of the up
 | 1. Data intake and rights | 6 | Readers for the forms of the approved sources | t-kemaai-readers |
 | 2. Quality filter | 7 | — | — |
 | 3. Deduplication | 7 | — | — |
-| 4. Organization and mixture | 6 | Selection of annealing data designed | t-wsd-anneal |
+| 4. Organization and mixture | 7 | — | — |
 | 5. Tokenizer | 5 | Compression measured on held-out English, near a published figure | t-tokenizer |
 | 6. Architecture | 7 | — | — |
-| 7. Optimizer and schedule | 6 | A continuation schedule designed and pre-registered | t-wsd-anneal |
+| 7. Optimizer and schedule | 7 | — | — |
 | 8. Numerics and kernels | 6 | BF16 qualified by matched runs | t-bf16 |
 | 9. Throughput | 4 | Model FLOPs utilization of at least 27% | t-engine-profile |
 | 10. Training robustness | 7 | — | — |
@@ -146,10 +146,11 @@ How the rule for scores between anchors was applied: only the criteria of the up
 - Met since the first scoring: deduplication across ingestion runs and sources. A run that extends an admitted pool seeds its index with every document of that pool (DATA.md). A later dataset with exact copies of two admitted dialogues and a near copy of an admitted article, each of which the same run alone admits, has all three refused and each named by the document it repeats (`an_extension_admits_no_copy_of_what_was_admitted_before`). All 3 criteria of 7 are met.
 - Missing for 10: deduplication of repeated substrings and line-level removal of boilerplate.
 
-### 4. Organization and mixture: 6
+### 4. Organization and mixture: 7
 
 - Met: the knowledge tree places every document by form, subject, quality tier and source, with a certified subject placer; registered mixing rules (natural, stratified, learning progress); epoch caps; an exposure ledger with checkpointed state, tested end to end (`a_mixed_run_records_its_branches_and_resumes_bitwise`); per-branch validation and the comparison of the rules pre-registered in MIXTURE-1.
-- Missing: the selection of annealing or decay-phase data by small measured anneals, as Llama 3 and OLMo 2 do it, is not designed. 6 of the 7 criteria of 7 are met.
+- Met since the first scoring: the selection of decay-phase data by small anneals, designed in SCHEDULE-1 part 2 (docs/experiments/training/SCHEDULE-1.md, 33eeb80). From one stable checkpoint, a control decay on the run's own mixture and one decay per candidate with 30% of every batch from it, three seeds each; a candidate is adopted when it beats the control on the whole hold-out and keeps every branch. All 7 criteria of 7 are met.
+- Missing for 10: a mixture shown by measurement to beat the natural and stratified mixtures, and annealing data chosen by anneals that have run.
 
 ### 5. Tokenizer: 5
 
@@ -161,10 +162,11 @@ How the rule for scores between anchors was applied: only the criteria of the up
 - Met: the hybrid Gated DeltaNet-2 backbone with gated grouped-query attention, QK-norm, rotary positions, adaptive SwiGLU and Attention Residuals (ADR-034), each sublayer with its exact adjoint and parity between the CUDA engine and the f64 reference; R5 pre-registers its qualification against the Transformer at matched tokens and compute, and its engine qualification is under way.
 - Missing for 10: the qualification itself, and ablations at the target scale.
 
-### 7. Optimizer and schedule: 6
+### 7. Optimizer and schedule: 7
 
 - Met: the Muon/AdamW hybrid, with its device update in parity with the reference; the learning rate chosen by the disclosed three-seed pilot of ADR-028 (its margin was within the spread between seeds, so the rate is the rule's choice, not evidence of a better rate).
-- Missing: training uses a cosine schedule whose length is fixed in advance. A schedule that lets training continue, such as warmup-stable-decay, is neither designed nor pre-registered. 2 of the 3 criteria of 7 are met.
+- Met since the first scoring: a continuation schedule. Warmup-stable-decay is a configuration of the backbone run, and `backbone-train --branch-from` starts a decay from a checkpoint of the stable phase that is byte-identical to the run planned with that length (`a_decay_branched_from_a_stable_checkpoint_is_the_run_planned_that_long`, 33eeb80). Its comparison with cosine at matched tokens is pre-registered in SCHEDULE-1 part 1. All 3 criteria of 7 are met.
+- Missing for 10: hyperparameters from scaling studies, checkpoint averaging and a batch-size schedule.
 
 ### 8. Numerics and kernels: 6
 
