@@ -107,3 +107,86 @@ NOE's own training starts only when its foundation is finished and rates at leas
 - **7.** Incremental decoding from recurrent state and a key-value cache, batched, with parity checks and a measured speedup over recomputation.
 - **4.** Recomputation of the whole window for every token.
 - **0.** None.
+
+## Scores of 2027-01-02
+
+NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions are below 7, so the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
+
+How the rule for scores between anchors was applied: only the criteria of the upper anchor that the lower anchor does not already ask for are counted, which is the stricter of its two readings. For throughput, whose anchors are thresholds, each third of the interval between two thresholds counts as a third of the criteria.
+
+| Dimension | Score | Missing for 7 | Task |
+|---|---|---|---|
+| 1. Data intake and rights | 6 | Readers for the forms of the approved sources | t-kemaai-readers |
+| 2. Quality filter | 7 | — | — |
+| 3. Deduplication | 6 | Deduplication across ingestion runs | t-global-dedup |
+| 4. Organization and mixture | 6 | Selection of annealing data designed | t-wsd-anneal |
+| 5. Tokenizer | 5 | Compression measured on held-out English, near a published figure | t-tokenizer |
+| 6. Architecture | 7 | — | — |
+| 7. Optimizer and schedule | 6 | A continuation schedule designed and pre-registered | t-wsd-anneal |
+| 8. Numerics and kernels | 6 | BF16 qualified by matched runs | t-bf16 |
+| 9. Throughput | 4 | Model FLOPs utilization of at least 27% | t-engine-profile |
+| 10. Training robustness | 7 | — | — |
+| 11. Evaluation and decontamination | 7 | — | — |
+| 12. Inference | 7 | — | — |
+
+### 1. Data intake and rights: 6
+
+- Met: provenance and SHA-256 checksums for every raw file in the object store and its raw manifests, with replaced files and corrupt objects refused (test `refuses_replaced_files_and_corrupt_cas_input`); rights reviewed per source and enforced by ingestion, which refuses a source whose license does not match its kind and requires a current review (`full_pipeline_is_repeatable_and_requires_current_review`); legal erasure that propagates through the object store, catalog tombstones and existing backups.
+- Missing: readers for the forms of the approved sources. Ingestion reads Wikipedia XML, OpenAssistant, Dolly and NOE's generated dialogue, while the approved sources are Dolma-form JSON lines with a license per document. 3 of the 4 criteria of 7 are met.
+
+### 2. Quality filter, by outcome: 7
+
+- Met: the A1 exam (E012), pre-registered before the engine existed, measured the admission engine on seven defect classes with Wilson 95% intervals against `en-v1` and the Gopher and CCNet rules. On the independent re-run the engine detected 78.1% of defective items against 67.1% for Gopher and CCNet, at a false rejection rate of 2.0% against 20.0%. Quality tiers are part of every admission policy and a facet of the knowledge tree, and TIERS-1 pre-registers their comparison at matched compute.
+- Missing for 10: the matched-compute comparisons of the filtered pool and of the top tier have not been run (MIXTURE-1, TIERS-1).
+- Limits: A1 measured policy `uka-1` with a reference model that was lost with the private data, so A1 is run again once the reference is refitted on the approved sources. Its weakest classes are fragment lists (31.2% detected) and abridged reordering (41.2%), the subject of t-admission-policy.
+
+### 3. Deduplication: 6
+
+- Met: exact duplicates by SHA-256 content identity and near duplicates by MinHash (16 bands of 4 rows over 5-word sets) confirmed by an exact Jaccard similarity of at least 80%. On generated groups the index makes the same decisions as an exhaustive search, finding all 30 planted near copies and all 30 exact copies (`lsh_matches_exhaustive_greedy_decisions_on_generated_groups`). At the threshold the bands find a pair with probability 0.9998.
+- Missing: the index covers the sources of one ingestion run. A dataset ingested later is not checked against documents already admitted, and datasets will change during development (req-dynamic-datasets). 2 of the 3 criteria of 7 are met.
+
+### 4. Organization and mixture: 6
+
+- Met: the knowledge tree places every document by form, subject, quality tier and source, with a certified subject placer; registered mixing rules (natural, stratified, learning progress); epoch caps; an exposure ledger with checkpointed state, tested end to end (`a_mixed_run_records_its_branches_and_resumes_bitwise`); per-branch validation and the comparison of the rules pre-registered in MIXTURE-1.
+- Missing: the selection of annealing or decay-phase data by small measured anneals, as Llama 3 and OLMo 2 do it, is not designed. 6 of the 7 criteria of 7 are met.
+
+### 5. Tokenizer: 5
+
+- Met: tokenizer v2 is a lossless, deterministic and versioned byte-level BPE, fitted on a seeded sample of the admitted pool (`training_pool_tokenizer_and_token_shards`).
+- Missing: no fitted tokenizer exists since the corpus was lost, and its compression has never been measured on held-out English or compared with a published figure. 1 of the 3 criteria of 7 is met.
+
+### 6. Architecture: 7
+
+- Met: the hybrid Gated DeltaNet-2 backbone with gated grouped-query attention, QK-norm, rotary positions, adaptive SwiGLU and Attention Residuals (ADR-034), each sublayer with its exact adjoint and parity between the CUDA engine and the f64 reference; R5 pre-registers its qualification against the Transformer at matched tokens and compute, and its engine qualification is under way.
+- Missing for 10: the qualification itself, and ablations at the target scale.
+
+### 7. Optimizer and schedule: 6
+
+- Met: the Muon/AdamW hybrid, with its device update in parity with the reference; the learning rate chosen by the disclosed three-seed pilot of ADR-028 (its margin was within the spread between seeds, so the rate is the rule's choice, not evidence of a better rate).
+- Missing: training uses a cosine schedule whose length is fixed in advance. A schedule that lets training continue, such as warmup-stable-decay, is neither designed nor pre-registered. 2 of the 3 criteria of 7 are met.
+
+### 8. Numerics and kernels: 6
+
+- Met: NOE's own tiled causal attention with online softmax on tensor cores, the chunkwise recurrence of Gated DeltaNet-2 and its adjoint, fused row kernels, and parity checks of each against the reference.
+- Missing: BF16 tensor-core products pass parity on trained states, but their first confirmatory matched runs failed non-inferiority (upper bound 0.000679 against a margin of 0.000618). A second study registered before its runs decides (dec-bf16-second-study). 4 of the 5 criteria of 7 are met.
+
+### 9. Throughput: 4
+
+- Measured: a full training run at the R5 shape, the only shape trained so far, reached 15.0% model FLOPs utilization against the device's FP32 peak, the precision of its default products. With BF16 products the run takes 19% less time but reaches 9.3% of the BF16 tensor-core peak, since that peak is twice as high. FLOPs are counted by `BackboneLayout::train_flops_per_token` over every application of recursion; the device and its peaks stay private (ADR-020).
+- Missing: at least 27%. The R5 shape has 10.8 million parameters, where launches and the recurrence weigh more than at a release shape, so the utilization is measured again at the candidate shapes.
+
+### 10. Training robustness: 7
+
+- Met: bit-exact resumption from checkpoints (`resumed_training_continues_the_same_trajectory`, `dialogue_training_uses_the_base_and_resumes_bitwise`, and R1's two real interruptions); determinism through fixed-order reductions, with identical pools across thread counts; runs that stop on a non-finite loss, gradient norm or validation metric, and checkpoints that refuse non-finite values; QK-norm; global gradient clipping.
+- Missing for 10: detection of loss spikes before they become non-finite, a z-loss or equivalent, no weight decay on the token embedding (it decays today), and a long run without an irrecoverable spike.
+
+### 11. Evaluation and decontamination: 7
+
+- Met: a held-out draw kept out of every training pool, with the pool checked for exact and near duplicates of it (`check_finds_held_documents_and_their_duplicates`); exams generated with exposure exclusion; Wilson intervals; decisions by rules registered before the runs. Since the independent evaluator was retired (dec-cfn-gates), the hold-out is kept apart by procedure, as OLMo 2 keeps its held-out benchmarks, and gates run the scoring commands themselves.
+- Missing for 10: n-gram decontamination against every evaluation, development sets separate from held-out ones, and a standard suite.
+
+### 12. Inference: 7
+
+- Met: an incremental decoder that holds recurrent states, attention keys and values and convolution inputs, runs several sequences together, skips halted rows, matches the reference inference under both trace rules, and answers chain probes 4.3 times faster than recomputing the window, with identical outputs.
+- Missing for 10: continuous batching, captured kernel graphs, speculative decoding and quantized weights.
+- Limit: at the R5 shape the batch scorer's parity fails (iss-infer-r5-parity) while the decoder's passes; the fix routes document scoring through the decoder.
