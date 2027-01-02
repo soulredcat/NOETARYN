@@ -40,7 +40,7 @@ impl Source for Mixed<'_> {
         let measured: Vec<Option<f64>> = valid.iter().map(|v| v.as_ref().map(|m| m.bits_per_byte)).collect();
         let round = self.state.round().to_vec();
         let mixture = cfg.mixture.as_ref().expect("a mixed run has a mixture");
-        self.state.update(mixture, &measured, windows, cfg.backbone.ctx);
+        self.state.update(mixture, &measured, windows, cfg.backbone.ctx).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
         on_event(&Event::Mixture(self.state.record(step, &valid, &round)))?;
         let scored = valid.iter().flatten();
         let bytes: u64 = scored.clone().map(|m| m.bytes).sum();

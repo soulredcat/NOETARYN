@@ -38,7 +38,7 @@ pub(super) fn capped(want: &[f64], caps: &[f64]) -> Vec<f64> {
 pub(super) fn progress(s: &mut MixtureState, measured: &[Option<f64>], rate: f64, smoothing: f64, floor: f64) -> Vec<f64> {
     let m = s.weights.len();
     let total = s.round.iter().sum::<u64>();
-    let equal = s.base(super::MixtureRule::Stratified);
+    let equal = s.base(&super::MixtureRule::Stratified);
     for (i, now) in measured.iter().enumerate() {
         let gain = match (s.last[i], *now) {
             (Some(before), Some(now)) if total > 0 => {

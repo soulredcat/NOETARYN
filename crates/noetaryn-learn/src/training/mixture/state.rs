@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{rule, Branch, Exposure, MixtureConfig, MixtureRule};
+use super::{rule, weighted, Branch, Exposure, MixtureConfig, MixtureRule};
 use crate::evaluation::scoring::LanguageMetrics;
 
 /// The mixture's state: shares, the deficit of every branch, learning
@@ -57,6 +57,18 @@ impl MixtureState {
     /// `branches`. Refused when every branch together cannot fill the run
     /// within `max_epochs` passes.
     pub fn new(cfg: &MixtureConfig, branches: &[Branch], windows: u64, ctx: usize) -> Result<Self, String> {
+        Self::starting(cfg, branches, windows, ctx, None)
+    }
+
+    /// The start of a decay of `windows` windows, branched from a run whose
+    /// mixture was `parent` over the same branches, under its own rule: it
+    /// carries the parent's exposure ledger, so its epoch caps count the
+    /// passes the parent made. Refused when `parent` mixed other branches.
+    pub fn branched(cfg: &MixtureConfig, branches: &[Branch], windows: u64, ctx: usize, parent: &MixtureState) -> Result<Self, String> {
+        Self::starting(cfg, branches, windows, ctx, Some(parent))
+    }
+
+    fn starting(cfg: &MixtureConfig, branches: &[Branch], windows: u64, ctx: usize, parent: Option<&MixtureState>) -> Result<Self, String> {
         cfg.validate()?;
         let tokens: Vec<u64> = branches.iter().map(|b| b.train.len() as u64).collect();
         let m = branches.len();
@@ -71,12 +83,29 @@ impl MixtureState {
             round: vec![0; m],
             tokens,
         };
+        if let Some(p) = parent {
+            if p.names != state.names || p.tokens != state.tokens {
+                return Err("the parent's mixture has other branches: a decay carries its ledger only over the same ones".into());
+            }
+            state.exposure.clone_from(&p.exposure);
+        }
         let caps = state.caps(cfg, windows, ctx);
         if caps.iter().sum::<f64>() < 1.0 {
             return Err(format!("the run's {windows} windows exceed {} passes over the selected branches", cfg.max_epochs));
         }
-        state.weights = rule::capped(&state.base(cfg.rule), &caps);
+        state.weights = state.capped(cfg, None, &caps)?;
         Ok(state)
+    }
+
+    /// The shares of the windows to come within `caps`: `want` capped, the
+    /// base of the rule capped without it, or the weighted rule's node by
+    /// node.
+    fn capped(&self, cfg: &MixtureConfig, want: Option<Vec<f64>>, caps: &[f64]) -> Result<Vec<f64>, String> {
+        match (&cfg.rule, want) {
+            (MixtureRule::Weighted { shares }, _) => weighted::shares(&self.names, &self.tokens, shares, caps),
+            (_, Some(want)) => Ok(rule::capped(&want, caps)),
+            (other, None) => Ok(rule::capped(&self.base(other), caps)),
+        }
     }
 
     /// The branch of the next window of `ctx` predictions.
@@ -93,7 +122,7 @@ impl MixtureState {
 
     /// The shares the rule wants before caps: natural, or equal over the
     /// branches that hold tokens.
-    pub(super) fn base(&self, rule: MixtureRule) -> Vec<f64> {
+    pub(super) fn base(&self, rule: &MixtureRule) -> Vec<f64> {
         let total: u64 = self.tokens.iter().sum();
         let live = self.tokens.iter().filter(|&&t| t > 0).count().max(1) as f64;
         self.tokens.iter().map(|&t| match rule {
@@ -111,13 +140,14 @@ impl MixtureState {
 
     /// Records the validation loss of every branch (`None` for a branch
     /// without validation documents) and sets the shares of the `windows`
-    /// windows still to come.
-    pub fn update(&mut self, cfg: &MixtureConfig, measured: &[Option<f64>], windows: u64, ctx: usize) {
+    /// windows still to come. Refused when `cfg` does not fit the branches.
+    pub fn update(&mut self, cfg: &MixtureConfig, measured: &[Option<f64>], windows: u64, ctx: usize) -> Result<(), String> {
         let caps = self.caps(cfg, windows, ctx);
         let want = match cfg.rule {
-            MixtureRule::Progress { rate, smoothing, floor } => rule::progress(self, measured, rate, smoothing, floor),
-            rule => self.base(rule),
+            MixtureRule::Progress { rate, smoothing, floor } => Some(rule::progress(self, measured, rate, smoothing, floor)),
+            _ => None,
         };
+        let next = self.capped(cfg, want, &caps)?;
         for (i, v) in measured.iter().enumerate() {
             if let Some(v) = *v {
                 self.last[i] = Some(v);
@@ -125,9 +155,10 @@ impl MixtureState {
             }
         }
         if windows > 0 {
-            self.weights = rule::capped(&want, &caps);
+            self.weights = next;
         }
         self.round.iter_mut().for_each(|r| *r = 0);
+        Ok(())
     }
 
     /// The record of an evaluation at `step` with the branches' `valid`

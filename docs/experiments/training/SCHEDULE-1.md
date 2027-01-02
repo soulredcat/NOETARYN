@@ -71,8 +71,12 @@ Part 2 runs on the rebuilt corpus, after Part 1 has made WSD the default and aft
 - **The mix binds** the admission policy, the tree and the checkpoint it was measured on; a new corpus or policy needs new anneals.
 - **The expected false adoptions** are 5% of the candidates tried, and every candidate tried is reported.
 
-### What it needs before its runs
-A branched decay with its own fixed shares: `--branch-from` keeps the parent's data today, so the candidate anneals need a fixed-share rule for the branched decay, with tests. That is part of t-anneal-data.
+### How its anneals are configured
+Every anneal is `--branch-from` the stable checkpoint with `--decay-steps D` and a `--mixture` file under the `weighted` rule (docs/architecture/DATA.md, "The branch mixture of training"), with the cut of the stable run. Let w be the stable run's shares at the checkpoint: the next shares of its last `mixture` event, or token shares if it sampled one stream.
+- **The control anneal** gives every branch its share w.
+- **The candidate anneal of c** gives c the share 0.3 + 0.7·w_c and every other branch 0.7 times its share in w. When w is the token shares, the one share of c is enough, because the weighted rule spreads the rest by tokens.
+- **The shares stay fixed** in the control as in the candidates, even when the stable run adapts its shares, so a candidate differs from the control only by c's 30%.
+- **Each anneal carries the stable run's exposure ledger**, so the epoch caps count the passes already made. An anneal whose `mixture` events show c below its share was capped, and it fails the validity rule.
 
 ## Resources
 - **Part 1.** Twenty runs of 24.6 million tokens. A run at this shape took about 14 minutes in the BF16 studies, so about five hours of one GPU. They start after the second BF16 study has freed the GPU and the owner's GPU time is given.

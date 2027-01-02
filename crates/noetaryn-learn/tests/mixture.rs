@@ -4,8 +4,9 @@
 //! evaluation records every branch, the summary holds the exposure ledger,
 //! a run stopped and resumed writes the same checkpoint as one that never
 //! stopped, a decay branched from a stable checkpoint writes the same
-//! checkpoint as the run planned with its length, and `validate-corpus`
-//! scores the backbone on a whole branch.
+//! checkpoint as the run planned with its length, a decay of a mixed run
+//! onto its own mixture or selection carries or restarts the exposure
+//! ledger, and `validate-corpus` scores the backbone on a whole branch.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,7 +21,7 @@ use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::tokens::TOKENS_FORMAT;
 use noetaryn_learn::model::Steps;
 use noetaryn_learn::training::backbone::{BackboneTrainConfig, Cooldown, Schedule};
-use noetaryn_learn::training::mixture::{MixtureConfig, MixtureRule};
+use noetaryn_learn::training::mixture::{MixtureConfig, MixtureRule, NodeShare};
 use noetaryn_learn::training::TrainState;
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
 use noetaryn_store::formats::tree::{store_chunks, TreeBuilder, TREE_FORMAT};
@@ -129,6 +130,7 @@ async fn a_mixed_run_records_its_branches_and_resumes_bitwise() {
     let pg = cluster.conninfo("noetaryn");
     let (tokens, vocab) = token_manifest(&mut db, &cas).await;
     let cfg = config(vocab);
+    let progress = cfg.mixture.clone();
     let layout = BackboneLayout::new(cfg.backbone.clone());
     let state = TrainState::initialized(layout.init(cfg.seed), cfg.seed);
     if BackboneStepper::new(0, &layout, cfg.optimizer, cfg.objective, cfg.micro_batch, &state).is_err() {
@@ -179,6 +181,32 @@ async fn a_mixed_run_records_its_branches_and_resumes_bitwise() {
     let record: Value = serde_json::from_slice(&decayed.stdout).unwrap();
     assert_eq!(record["run"]["branched_from"]["step"], 3);
     assert!(!train(&pg, &root, tokens, &branched, &from).status.success(), "a branch into a directory that holds a run");
+
+    // A decay of a mixed run onto a mixture of its own carries the parent's
+    // exposure ledger; onto a selection of its own it starts a new one.
+    let mixed = BackboneTrainConfig { mixture: progress, ..stable.clone() };
+    let (mixed_long, onto, narrowed) = (dir.path().join("mixed-long"), dir.path().join("onto"), dir.path().join("narrowed"));
+    fs::write(&file, serde_json::to_vec(&mixed).unwrap()).unwrap();
+    success(&train(&pg, &root, tokens, &mixed_long, &[&config[..], &["--stop-at", "3"]].concat()));
+    let own = dir.path().join("decay-mixture.json");
+    let history = MixtureRule::Weighted { shares: vec![NodeShare { node: "subject=history".into(), share: 0.5 }] };
+    fs::write(&own, serde_json::to_vec(&MixtureConfig { by: vec!["subject".into()], rule: history, max_epochs: 50.0 }).unwrap()).unwrap();
+    let mixed_parent = mixed_long.join("checkpoint.safetensors");
+    let from_mixed = ["--branch-from", mixed_parent.to_str().unwrap(), "--decay-steps", "2"];
+    let carried = train(&pg, &root, tokens, &onto, &[&from_mixed[..], &["--mixture", own.to_str().unwrap()]].concat());
+    success(&carried);
+    let record: Value = serde_json::from_slice(&carried.stdout).unwrap();
+    assert_eq!(record["run"]["branched_from"]["mixture"], "carried");
+    let windows = |r: &Value| r["exposure"].as_array().unwrap().iter().map(|e| e[1]["windows"].as_u64().unwrap()).sum::<u64>();
+    assert_eq!(windows(&record), 20, "12 windows of the parent and 8 of the decay");
+    let log = fs::read_to_string(onto.join("log.jsonl")).unwrap();
+    let weights: Vec<f64> = log.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["event"] == "mixture").map(|e| e["branches"][1]["weight"].as_f64().unwrap()).collect();
+    assert!(!weights.is_empty() && weights.iter().all(|w| (w - 0.5).abs() < 1e-9), "{weights:?}");
+    let renewed = train(&pg, &root, tokens, &narrowed, &[&from_mixed[..], &["--select", "subject=chemistry,physics"]].concat());
+    success(&renewed);
+    let record: Value = serde_json::from_slice(&renewed.stdout).unwrap();
+    assert_eq!((&record["run"]["branched_from"]["mixture"], windows(&record)), (&Value::from("new"), 8));
+    assert_eq!(record["run"]["mixture_branches"].as_array().unwrap().len(), 2);
 
     // A comparison's decision set: every document of one branch, scored by
     // the backbone on the device under its exit rule.

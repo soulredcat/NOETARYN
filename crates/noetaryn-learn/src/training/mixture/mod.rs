@@ -12,9 +12,15 @@
 //! others (UniMax). Shares change only at evaluations and only from the
 //! branches' validation loss, and the whole state is kept in checkpoints, so
 //! a resumed run makes the same decisions as one that never stopped.
+//!
+//! The weighted rule gives shares at any node of the cut tree and spreads
+//! them below by the natural rule (weighted.rs). A decay branched from a
+//! stable checkpoint may cut and mix its own data; it carries the parent's
+//! exposure ledger when it keeps the parent's data and cut.
 
 mod rule;
 mod state;
+mod weighted;
 #[cfg(test)]
 mod tests;
 
@@ -40,7 +46,7 @@ pub struct MixtureConfig {
 }
 
 /// The rule that sets the branches' shares.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MixtureRule {
     /// Shares proportional to the branches' training tokens.
@@ -54,6 +60,23 @@ pub enum MixtureRule {
     /// smoothed over rounds by `smoothing`. A share `floor` of the windows
     /// stays spread equally over every branch.
     Progress { rate: f64, smoothing: f64, floor: f64 },
+    /// Shares given at nodes of the cut tree. A node is the leading
+    /// `facet=value` parts of branch names, such as `subject=science` or
+    /// `subject=science,subject=physics`, and its `share` is the part of
+    /// its parent's windows it gets; the root's are all windows. What a
+    /// node's weighted children leave goes to its other children in
+    /// proportion to their tokens, the natural rule, and epoch caps move a
+    /// capped node's excess to its siblings before any leaves its parent.
+    /// The shares do not change at evaluations.
+    Weighted { shares: Vec<NodeShare> },
+}
+
+/// The share of a node of the cut tree within its parent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeShare {
+    pub node: String,
+    pub share: f64,
 }
 
 impl MixtureConfig {
@@ -64,12 +87,13 @@ impl MixtureConfig {
         if !(self.max_epochs.is_finite() && self.max_epochs > 0.0) {
             return Err("max_epochs must be positive".into());
         }
-        if let MixtureRule::Progress { rate, smoothing, floor } = self.rule {
-            if !(rate.is_finite() && rate > 0.0) || !(0.0..1.0).contains(&smoothing) || !(floor > 0.0 && floor <= 1.0) {
-                return Err("progress: rate > 0, 0 <= smoothing < 1 and 0 < floor <= 1".into());
+        match &self.rule {
+            MixtureRule::Progress { rate, smoothing, floor } if !(rate.is_finite() && *rate > 0.0) || !(0.0..1.0).contains(smoothing) || !(*floor > 0.0 && *floor <= 1.0) => {
+                Err("progress: rate > 0, 0 <= smoothing < 1 and 0 < floor <= 1".into())
             }
+            MixtureRule::Weighted { shares } => weighted::validate(&self.by, shares),
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 

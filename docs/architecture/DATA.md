@@ -65,8 +65,15 @@ A backbone run may mix the branches of its knowledge tree instead of sampling on
 ```
 
 - **Branch names.** Each facet in `by` takes the value of its next occurrence on a document's path. `["subject"]` gives branches such as `subject=physics`, and `["subject", "subject"]` gives `subject=physics,subject=optics`. A path without the facet gives `(none)`.
-- **Rules.** `natural` gives shares in proportion to tokens, and `stratified` equal shares. `progress` moves shares at every evaluation toward the branches whose validation loss changes most per share of the round, whether falling or rising, and keeps `floor` spread equally.
-- **Cap.** Under every rule, a branch is trained at most `max_epochs` times over its tokens. The excess goes to the others, and a run that cannot fill its windows within the cap is refused.
+- **Rules.** `natural` gives shares in proportion to tokens, and `stratified` equal shares. `progress` moves shares at every evaluation toward the branches whose validation loss changes most per share of the round, whether falling or rising, and keeps `floor` spread equally. `weighted` gives fixed shares at nodes of the cut tree, each the part of its parent's windows it gets, and spreads what they leave by tokens:
+
+  ```json
+  "rule": {"kind": "weighted", "shares": [{"node": "subject=science", "share": 0.3}, {"node": "subject=science,subject=physics", "share": 0.5}]}
+  ```
+
+  Under `by: ["subject", "subject"]` this gives science 30% of the windows and physics half of that. Science's other subfields share the other 15% by their tokens, and the other fields the 70% by theirs. A node names the facets of `by` in their order, and the shares of one node's children add up to at most 1.
+- **Cap.** Under every rule, a branch is trained at most `max_epochs` times over its tokens. The excess goes to the others, and a run that cannot fill its windows within the cap is refused. Under `weighted` the excess goes to the capped node's siblings first, so it stays within the node's parent while they have room.
+- **Decays of their own data.** `--branch-from <checkpoint> --decay-steps <n>` decays on the parent's data and mixture unless it names its own: `--select` selects other branches of the same token manifest, and `--mixture <file>` gives the decay its own mixture configuration. The run record's `branched_from.mixture` says how the mixture started. `continued`: the parent's data and mixture, and its state goes on. `carried`: the parent's data and cut under another rule; the decay's ledger starts from the parent's, so the caps count the parent's passes. `new`: another selection or cut, whose ledger counts the decay's windows only. `stream`: no mixture. The steps before the branch point stay the parent's.
 - **Windows.** They are allotted by deficit round-robin and read from each branch's stream as a cycle.
 - **Validation and records.** Each evaluation scores every branch's validation documents once; their sum is the run's validation metric. It writes a `mixture` event with every branch's loss, its lowest loss, its exposure (windows, tokens, passes), its share of the round and its next share. The checkpoint keeps the mixture's whole state, and the summary the exposure ledger.
 - **Status.** Mixtures stay opt-in until a pre-registered, matched comparison against `natural` and `stratified` passes (DATA-MIXTURE.md, "The gate").
