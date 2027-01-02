@@ -43,19 +43,19 @@ def spread(values):
     return max(values) - min(values)
 
 
-def by_arm(scores, arms):
+def by_arm(scores, arms, seeds=SEEDS):
     runs = scores.get("runs")
     if not isinstance(runs, list):
         raise ScoresError("scores need a list of runs")
     grouped = {arm: {} for arm in arms}
     for run in runs:
         arm, seed = run.get("arm"), run.get("seed")
-        if arm not in grouped or seed not in SEEDS or seed in grouped[arm]:
+        if arm not in grouped or seed not in seeds or seed in grouped[arm]:
             raise ScoresError(f"unexpected or repeated run {arm!r} seed {seed!r}")
         grouped[arm][seed] = run
-    if any(sorted(seeds) != SEEDS for seeds in grouped.values()):
-        raise ScoresError(f"every arm needs seeds {SEEDS}")
-    return {arm: [grouped[arm][s] for s in SEEDS] for arm in arms}
+    if any(sorted(found) != seeds for found in grouped.values()):
+        raise ScoresError(f"every arm needs seeds {seeds}")
+    return {arm: [grouped[arm][s] for s in seeds] for arm in arms}
 
 
 def mixture(scores):

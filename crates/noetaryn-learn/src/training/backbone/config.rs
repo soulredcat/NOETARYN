@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::backbone::{BackboneConfig, Hybrid, Objective};
 use crate::training::mixture::MixtureConfig;
-use crate::training::{cosine_lr, CorpusInput};
+use super::schedule::Schedule;
+use crate::training::CorpusInput;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +24,9 @@ pub struct BackboneTrainConfig {
     pub lr: f32,
     pub min_lr: f32,
     pub warmup_steps: u64,
+    /// The learning-rate schedule; a cosine when absent.
+    #[serde(default, skip_serializing_if = "Schedule::is_cosine")]
+    pub schedule: Schedule,
     pub log_every: u64,
     pub eval_every: u64,
     pub checkpoint_every: u64,
@@ -54,6 +58,7 @@ impl BackboneTrainConfig {
         if !unit(o.momentum) || !unit(o.beta1) || !unit(o.beta2) || !positive(o.eps) || !positive(o.grad_clip) || !(0.0..f32::INFINITY).contains(&o.weight_decay) || o.newton_schulz_steps == 0 {
             return Err("optimizer: momentum and betas in [0, 1), eps and clip positive, decay non-negative, at least one Newton-Schulz step".into());
         }
+        self.schedule.validate(self.steps, self.warmup_steps)?;
         if let Some(m) = &self.mixture {
             m.validate()?;
         }
@@ -66,6 +71,6 @@ impl BackboneTrainConfig {
 
     /// Learning rate of the update at `step`.
     pub fn lr_at(&self, step: u64) -> f32 {
-        cosine_lr(step, self.steps, self.warmup_steps, self.lr, self.min_lr)
+        self.schedule.lr(step, self.steps, self.warmup_steps, self.lr, self.min_lr)
     }
 }

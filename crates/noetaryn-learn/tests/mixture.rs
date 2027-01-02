@@ -3,7 +3,9 @@
 //! manifest, through the real command line on the CUDA engine: every
 //! evaluation records every branch, the summary holds the exposure ledger,
 //! a run stopped and resumed writes the same checkpoint as one that never
-//! stopped, and `validate-corpus` scores the backbone on a whole branch.
+//! stopped, a decay branched from a stable checkpoint writes the same
+//! checkpoint as the run planned with its length, and `validate-corpus`
+//! scores the backbone on a whole branch.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,7 +19,7 @@ use noetaryn_learn::backbone::{AttentionShape, BackboneConfig, BackboneLayout, D
 use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::tokens::TOKENS_FORMAT;
 use noetaryn_learn::model::Steps;
-use noetaryn_learn::training::backbone::BackboneTrainConfig;
+use noetaryn_learn::training::backbone::{BackboneTrainConfig, Cooldown, Schedule};
 use noetaryn_learn::training::mixture::{MixtureConfig, MixtureRule};
 use noetaryn_learn::training::TrainState;
 use noetaryn_store::formats::tokenshard::TokenShardWriter;
@@ -100,7 +102,7 @@ fn config(vocab: usize) -> BackboneTrainConfig {
         },
         optimizer: Hybrid::default(),
         objective: Objective { entropy: 0.1, deep_supervision: 0.3 },
-        seed: 3, steps: 4, batch_sequences: 4, micro_batch: 2, lr: 3e-3, min_lr: 3e-4, warmup_steps: 1,
+        seed: 3, steps: 4, batch_sequences: 4, micro_batch: 2, lr: 3e-3, min_lr: 3e-4, warmup_steps: 1, schedule: Schedule::Cosine,
         log_every: 1, eval_every: 1, checkpoint_every: 1, tokenizer: None, corpus: None,
         mixture: Some(MixtureConfig { by: vec!["subject".into()], rule: MixtureRule::Progress { rate: 1.0, smoothing: 0.5, floor: 0.2 }, max_epochs: 50.0 }),
     }
@@ -159,6 +161,24 @@ async fn a_mixed_run_records_its_branches_and_resumes_bitwise() {
     let plain = dir.path().join("plain");
     success(&train(&pg, &root, tokens, &plain, &config));
     assert!(!fs::read_to_string(plain.join("log.jsonl")).unwrap().contains("\"mixture\""), "a run without a mixture samples one stream");
+
+    // A decay branched from a stable checkpoint of a warmup-stable-decay
+    // run is the run planned with the branch's length.
+    let stable = BackboneTrainConfig { steps: 6, schedule: Schedule::Wsd { decay_steps: 2, cooldown: Cooldown::OneMinusSqrt }, ..unmixed.clone() };
+    let planned = BackboneTrainConfig { steps: 5, ..stable.clone() };
+    let (long, branched, straight) = (dir.path().join("long"), dir.path().join("branched"), dir.path().join("straight"));
+    fs::write(&file, serde_json::to_vec(&stable).unwrap()).unwrap();
+    success(&train(&pg, &root, tokens, &long, &[&config[..], &["--stop-at", "3"]].concat()));
+    let parent = long.join("checkpoint.safetensors");
+    let from = ["--branch-from", parent.to_str().unwrap(), "--decay-steps", "2"];
+    let decayed = train(&pg, &root, tokens, &branched, &from);
+    success(&decayed);
+    fs::write(&file, serde_json::to_vec(&planned).unwrap()).unwrap();
+    success(&train(&pg, &root, tokens, &straight, &config));
+    assert!(checkpoint(&branched) == checkpoint(&straight), "the branch differs from the run planned with its length");
+    let record: Value = serde_json::from_slice(&decayed.stdout).unwrap();
+    assert_eq!(record["run"]["branched_from"]["step"], 3);
+    assert!(!train(&pg, &root, tokens, &branched, &from).status.success(), "a branch into a directory that holds a run");
 
     // A comparison's decision set: every document of one branch, scored by
     // the backbone on the device under its exit rule.

@@ -3,7 +3,8 @@
 //! engine from a run configuration file, with validation and resumable
 //! checkpoints. The data arguments pin the run's data in its configuration;
 //! a configuration with a `mixture` trains on the branches of its token
-//! manifest under that mixture's rule.
+//! manifest under that mixture's rule. `--branch-from` starts a decay of
+//! its own length from a stable checkpoint of a warmup-stable-decay run.
 
 use std::fs;
 use std::io;
@@ -14,7 +15,7 @@ use noetaryn_learn::backbone::BackboneLayout;
 use noetaryn_learn::build_features;
 use noetaryn_learn::compute::cuda::backbone::BackboneStepper;
 use noetaryn_learn::corpus::dataset::emit;
-use noetaryn_learn::training::backbone::{load_backbone_checkpoint, train_backbone, train_backbone_mixed, BackboneTrainConfig};
+use noetaryn_learn::training::backbone::{branch, load_backbone_checkpoint, train_backbone, train_backbone_mixed, BackboneTrainConfig};
 use noetaryn_learn::training::mixture::MixtureState;
 use noetaryn_learn::training::{ensure_checkpoint_room, peak_rss_bytes, Event, TrainState};
 use noetaryn_store::Digest;
@@ -33,7 +34,7 @@ enum Input {
 pub(in crate::cli) struct BackboneTrainArgs {
     /// Configuration of a new run: JSON of the backbone, optimizer,
     /// objective and schedule.
-    #[arg(long, required_unless_present = "resume", conflicts_with = "resume")]
+    #[arg(long, required_unless_present_any = ["resume", "branch_from"], conflicts_with_all = ["resume", "branch_from"])]
     pub(super) config: Option<PathBuf>,
     /// Synthetic dataset directory (tokenizer v1).
     #[arg(long, conflicts_with = "tokens")]
@@ -60,8 +61,16 @@ pub(in crate::cli) struct BackboneTrainArgs {
     #[arg(long)]
     pub(super) out: PathBuf,
     /// Continue from `<out>/checkpoint.safetensors`.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "branch_from")]
     pub(super) resume: bool,
+    /// A stable checkpoint of a warmup-stable-decay run: train a decay of
+    /// `--decay-steps` steps from it into the new directory `--out`, with
+    /// the parent's configuration and data.
+    #[arg(long, requires = "decay_steps")]
+    pub(super) branch_from: Option<PathBuf>,
+    /// Length of the branched decay.
+    #[arg(long, requires = "branch_from")]
+    pub(super) decay_steps: Option<u64>,
     /// Stop early at this step (the schedule still spans the configured steps).
     #[arg(long)]
     pub(super) stop_at: Option<u64>,
@@ -76,7 +85,19 @@ pub(in crate::cli) struct BackboneTrainArgs {
 pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()> {
     fs::create_dir_all(&a.out)?;
     let ckpt = a.out.join("checkpoint.safetensors");
-    let resumed = a.resume.then(|| -> io::Result<_> { load_backbone_checkpoint(&fs::read(&ckpt)?) }).transpose()?;
+    let mut branched = Value::Null;
+    let resumed = match (&a.branch_from, a.resume) {
+        (Some(_), _) if ckpt.exists() => return Err(invalid("the output directory holds a run: branch into a new one")),
+        (Some(parent), _) => {
+            let bytes = fs::read(parent)?;
+            let mut loaded = load_backbone_checkpoint(&bytes)?;
+            loaded.config = branch(&loaded.config, loaded.state.step, a.decay_steps.unwrap_or(0)).map_err(|e| invalid(&e))?;
+            branched = json!({"checkpoint_sha256": Digest::of(&bytes).to_hex(), "step": loaded.state.step});
+            Some(loaded)
+        }
+        (None, true) => Some(load_backbone_checkpoint(&fs::read(&ckpt)?)?),
+        (None, false) => None,
+    };
     let mut cfg = match (&resumed, &a.config) {
         (Some(loaded), _) => loaded.config.clone(),
         (None, Some(path)) if !ckpt.exists() => serde_json::from_slice::<BackboneTrainConfig>(&fs::read(path)?).map_err(|e| invalid(&e.to_string()))?,
@@ -141,6 +162,9 @@ pub(in crate::cli) fn run_backbone_train(a: BackboneTrainArgs) -> io::Result<()>
         "build_features": build_features(),
         "resumed_from_step": state.step,
     });
+    if !branched.is_null() {
+        run["branched_from"] = branched;
+    }
     let record = match &data {
         Input::Stream(d) => d.record.clone(),
         Input::Mixed(d) => d.record.clone(),

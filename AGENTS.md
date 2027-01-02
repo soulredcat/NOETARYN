@@ -148,7 +148,7 @@ removed folder loses its row.
 | `crates/noetaryn-learn/src/compute/cuda/backbone/kernels/` | The engine's NVRTC kernels: row operations and the objective, the tiled attention core, the Gated DeltaNet-2 convolution, and the chunkwise recurrence and its adjoint over their shared chunk trees |
 | `crates/noetaryn-learn/src/compute/cuda/muon/` | The backbone's Muon/AdamW hybrid update on the device (FP32 Newton–Schulz products) and its parity check against the CPU reference |
 | `crates/noetaryn-learn/src/compute/cuda/blas/` | Matrix products through cuBLASLt: BF16 tensor-core or full-FP32 operands, FP32 accumulation, fused epilogues, the plan cache and the measured algorithm table |
-| `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend from one stream or a branch mixture, validation in bits per byte, and resumable checkpoints |
+| `crates/noetaryn-learn/src/training/backbone/` | Backbone training: the run configuration, the deterministic loop over a backend from one stream or a branch mixture, validation in bits per byte, learning-rate schedules with decays branched from stable checkpoints, and resumable checkpoints |
 | `crates/noetaryn-learn/src/training/` | Training state, the token stream, the deterministic loop and resumable checkpoints |
 | `crates/noetaryn-learn/src/training/mixture/` | The branch mixture of a training run: registered rules (natural, stratified, learning progress), epoch caps, deficit round-robin allotment, the exposure ledger and its checkpointed state |
 | `crates/noetaryn-learn/src/evaluation/` | Candidate-side scoring of both families (the backbone's reference scorer under its exit rule), the one reader of frozen candidates of either family, explicit target windows, interval statistics and pre-registered verdict rules |
@@ -189,7 +189,7 @@ removed folder loses its row.
 | `docs/experiments/` | Pre-registrations and protocols of experiments |
 | `docs/experiments/b1/` | Pre-registrations of the B1 Transformer runs: pilot, base, dialogue and the rounds of grounded tuning |
 | `docs/experiments/backbone/` | Pre-registrations of the backbone's qualification against the Transformer (R5) |
-| `docs/experiments/training/` | Pre-registrations of the training-data comparisons: the rules that mix the branches of the knowledge tree, and the quality tiers |
+| `docs/experiments/training/` | Pre-registrations of the training comparisons: the rules that mix the branches of the knowledge tree, the quality tiers, the schedule and the data of the decay phase |
 | `docs/research/` | Frontier research, one document per Brain component or data mechanism: publications, limitations, alternatives, the chosen method or original candidates, and its gate |
 | `docs/phases/` | Functional objectives and work records of the former B-phases, now carried by the phases of the plan |
 | `docs/operations/` | Operations, hardware policy, dependency inventory |
@@ -211,5 +211,5 @@ removed folder loses its row.
 | `tools/experiments/backbone/` | The backbone's disclosed three-seed pilot (learning rate and recursion depth, ADR-028) |
 | `tools/experiments/r5/` | R5: engine qualification, training of the backbone at matched tokens and compute, contract and independent evaluation |
 | `tools/experiments/b1/` | B1 registered base and dialogue training, resource monitoring, checkpoint recovery and reporting |
-| `tools/experiments/training/` | The registered decision rules of the training-data comparisons (MIXTURE-1, TIERS-1), applied to the runs' scores |
+| `tools/experiments/training/` | The registered decision rules of the training comparisons (MIXTURE-1, TIERS-1, SCHEDULE-1), applied to the runs' scores |
 | `tools/machine/` | Machine inventory (its output stays private) |

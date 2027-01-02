@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The registered decision rules of MIXTURE-1 and TIERS-1 on generated scores."""
+"""The registered decision rules of MIXTURE-1, TIERS-1 and SCHEDULE-1 on generated scores."""
 
 from pathlib import Path
 import sys
@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/experiments/training"))
 from verdict import ScoresError, beats, mixture, tiers
+from schedule import part1, part2
 
 BRANCHES = {"subject=physics": 800, "subject=chemistry": 400, "subject=tiny": 50}
 
@@ -72,6 +73,43 @@ class VerdictTests(unittest.TestCase):
         self.assertFalse(verdict["rules"]["K_top"])
         self.assertEqual(verdict["outcome"], "tier=high,top")
         self.assertEqual(tiers(tier_runs({"all": 1.5, "high": 1.4, "top": 1.2}, {"all": 1.6, "high": 1.6, "top": 1.6}, epochs=4.5))["outcome"], "whole tree")
+
+    def test_wsd_becomes_the_default_only_within_the_margin(self):
+        def runs(shift, losses=None):
+            out = []
+            for i, seed in enumerate(range(17, 27)):
+                base = 0.7620 + 0.0005 * (i % 3)
+                for arm, value in (("cosine", base), ("wsd", base + shift + 0.0002 * (i % 2))):
+                    out.append({"arm": arm, "seed": seed, "steps": 1500, "tokens": 24576000, "bits_per_byte": value,
+                                "losses": (losses or {}).get(arm, {"0": 5.6, "50": 3.1})})
+            return {"runs": out}
+
+        verdict = part1(runs(0.0))
+        self.assertEqual((verdict["outcome"], verdict["rules"]["W2"]), ("wsd", False))
+        self.assertTrue(part1(runs(-0.001))["rules"]["W2"], "a clearly better schedule is superior")
+        self.assertEqual(part1(runs(0.0008))["outcome"], "cosine", "beyond the margin")
+        verdict = part1(runs(0.0, losses={"wsd": {"0": 5.6, "50": 3.2}}))
+        self.assertEqual((verdict["valid"], verdict["outcome"]), (False, "cosine"), "the warmups differ")
+        with self.assertRaises(ScoresError):
+            part1({"runs": runs(0.0)["runs"][:-1]})
+
+    def test_a_decay_phase_candidate_needs_to_beat_the_control_and_keep_every_branch(self):
+        def anneals(values, stable=1.5, physics=None):
+            out = []
+            for arm, value in values.items():
+                for seed in (1, 2, 3):
+                    offset = 0.01 * seed
+                    branches = {n: {"documents": d, "bits_per_byte": value + offset} for n, d in BRANCHES.items()}
+                    if physics and arm in physics:
+                        branches["subject=physics"]["bits_per_byte"] = physics[arm] + offset
+                    out.append({"arm": arm, "seed": seed, "steps": 400, "tokens": 6553600, "whole": value + offset, "branches": branches})
+            return {"stable": stable, "runs": out}
+
+        verdict = part2(anneals({"control": 1.40, "tier=top": 1.30, "subject=physics": 1.39}))
+        self.assertEqual(verdict["outcome"], {"adopted": ["tier=top"], "shares": {"tier=top": 0.30}})
+        verdict = part2(anneals({"control": 1.40, "tier=top": 1.30}, physics={"tier=top": 1.60}))
+        self.assertEqual(verdict["outcome"]["adopted"], [], "a candidate that worsens a branch")
+        self.assertEqual(part2(anneals({"control": 1.40, "tier=top": 1.30}, stable=1.40))["outcome"]["adopted"], [], "the control did not decay")
 
 
 if __name__ == "__main__":

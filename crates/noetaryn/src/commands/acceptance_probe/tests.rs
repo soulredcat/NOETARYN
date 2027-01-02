@@ -8,7 +8,7 @@ use std::path::Path;
 use clap::Parser;
 use noetaryn_learn::backbone::{AttentionShape, BackboneConfig, BackboneLayout, DeltaShape, Hybrid, Objective, Recursion};
 use noetaryn_learn::model::{Layout, ModelConfig, Steps};
-use noetaryn_learn::training::backbone::{save_backbone_checkpoint, BackboneTrainConfig};
+use noetaryn_learn::training::backbone::{save_backbone_checkpoint, BackboneTrainConfig, Schedule};
 use noetaryn_learn::training::{checkpoint_bytes, TrainConfig, TrainState};
 use noetaryn_store::ObjectStore;
 use noetaryn_tokenizer::bpe::{fit, ChunkCounts, FIRST_MERGE};
@@ -46,7 +46,7 @@ fn backbone(path: &Path, bpe: &Bpe) -> (BackboneLayout, TrainState) {
             d_ff: 32, recursion: Recursion { inner: 1, outer: 1, halt_threshold: 0.5 }, steps: Steps::Shared,
         },
         optimizer: Hybrid::default(), objective: Objective { entropy: 0.0, deep_supervision: 0.0 }, seed: 5, steps: 1,
-        batch_sequences: 1, micro_batch: 1, lr: 1e-3, min_lr: 1e-4, warmup_steps: 0, log_every: 1, eval_every: 1,
+        batch_sequences: 1, micro_batch: 1, lr: 1e-3, min_lr: 1e-4, warmup_steps: 0, schedule: Schedule::Cosine, log_every: 1, eval_every: 1,
         checkpoint_every: 1, tokenizer: Some(bpe.digest()), corpus: None, mixture: None,
     };
     let layout = BackboneLayout::new(cfg.backbone.clone());
