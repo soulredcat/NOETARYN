@@ -110,7 +110,7 @@ NOE's own training starts only when its foundation is finished and rates at leas
 
 ## Scores of 2027-01-02
 
-NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions were below 7; deduplication, organization and the schedule have since been scored again, so four are, the foundation does not pass and training does not start. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
+NOE was scored after the anchors above were committed (5d57ba0). Seven of twelve dimensions were below 7; deduplication, organization and the schedule have since been scored again, so four are by their anchors, the foundation does not pass and training does not start. The reviewed rates next to the best repositories (below) put deduplication below 7 as well. Every dimension below 7 has a task that raises it; a dimension is scored again when its task reports evidence.
 
 How the rule for scores between anchors was applied: only the criteria of the upper anchor that the lower anchor does not already ask for are counted, which is the stricter of its two readings. For throughput, whose anchors are thresholds, each third of the interval between two thresholds counts as a third of the criteria.
 
@@ -193,3 +193,13 @@ How the rule for scores between anchors was applied: only the criteria of the up
 - Met: an incremental decoder that holds recurrent states, attention keys and values and convolution inputs, runs several sequences together, skips halted rows, matches the reference inference under both trace rules, and answers chain probes 4.3 times faster than recomputing the window, with identical outputs.
 - Missing for 10: continuous batching, captured kernel graphs, speculative decoding and quantized weights.
 - Limit: at the R5 shape the batch scorer's parity fails (iss-infer-r5-parity) while the decoder's passes; the fix routes document scoring through the decoder.
+
+## Rates next to the best repositories
+
+Every dimension is also rated with CodingFlowNode's `rate`: each part of the code is compared, criterion by criterion, with the three best open repositories that do its job, at fixed versions, and a rate counts only after another agent answered the same criteria without seeing the answers and the differences were settled (`rate_review`). A rate runs from 1 to 10 for how ready, mature and advanced the part is; a criterion weighs as many as the best repositories that meet it, so 10 means doing everything the best do. Proposal prop-foundation-rates asks the owner to let the foundation's gate count these rates beside the anchor scores.
+
+| Dimension | Rate | Ready | Mature | Advanced | The best three | Commit |
+|---|---|---|---|---|---|---|
+| 3. Deduplication | 5.7 | 8.7 | 5.1 | 3.3 | DataTrove 9.5, Dolma 8.5, NeMo Curator 8.2 | 7f5ce6d |
+
+- **Deduplication.** Ahead of all three: every candidate is confirmed by exact Jaccard, so no hash collision removes a document. Behind: no published corpus of billions of documents, memory that grows with the corpus, whole documents only (no paragraph or substring deduplication), one decision thread, no GPU, no semantic deduplication, and cross-run deduplication only against a pool of the same policy and reference. The review corrected seven answers, among them NOE's documentation, which stated no parameters; DATA.md states them since. t-dedup-paragraphs and t-dedup-scale close most of the rest.
